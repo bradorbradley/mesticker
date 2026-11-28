@@ -1,4 +1,5 @@
 import { getCreation, getGuest, markEmailed, type Creation, type Guest } from "@/lib/guests";
+import { hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
 import { LEGAL } from "@/lib/legal";
 
@@ -37,6 +38,7 @@ export function guestEmail(guest: Guest, c: Creation) {
 export async function sendGuestEmail(guest: Guest, c: Creation): Promise<{ sent: boolean; error?: string }> {
   const key = process.env.RESEND_API_KEY;
   if (!key || !FROM()) return { sent: false, error: "email not set up" };
+  if (!hasEmail(guest.email)) return { sent: false, error: "guest gave no email" };
   const { subject, html, unsub } = guestEmail(guest, c);
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",

@@ -271,7 +271,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   // event links (/booth/<slug>): same booth, free, event theme. Guests sign up when they scan a QR on their
   // phone: here when the booth's "use your phone" QR opened this page (?qr=1), or via /booth/snap and /booth/get.
   const eventSlug = useRef(event?.slug ?? null);
-  const [fromQr, setFromQr] = useState(false);
+  const [, setFromQr] = useState(false);
   useEffect(() => {
     const qr = new URLSearchParams(location.search).get("qr") === "1";
     setFromQr(qr);
@@ -280,7 +280,6 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   }, []);
   const [guest, setGuest] = useState<SavedGuest | null>(null);
   const [signupOpen, setSignupOpen] = useState(false);
-  const signupRef = useRef<(() => Promise<SavedGuest | null>) | null>(null);
   const [autoPrint, setAutoPrint] = useState(false);
   const guestRef = useRef(guest);
   guestRef.current = guest;
@@ -663,7 +662,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
           const guest = guestRef.current;
           if (guest) {
             const [user, domain] = guest.email.split("@");
-            setAutoEmailedTo(`${user.slice(0, 2)}•••@${domain}`);
+            setAutoEmailedTo(domain ? `${user.slice(0, 2)}•••@${domain}` : null);
           }
         }
         setGuides(sheetGuides);
@@ -871,7 +870,9 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                   sounds.unlock();
                   sounds.tap();
                   document.documentElement.requestFullscreen?.().catch(() => {});
-                  setStep("camera");
+                  // name (and optional email, the two choices) first, then the camera
+                  if (event.collectGuest && !guest) setSignupOpen(true);
+                  else setStep("camera");
                 }}
               />
             )}
@@ -884,7 +885,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                   sounds.unlock();
                   sounds.tap();
                   document.documentElement.requestFullscreen?.().catch(() => {});
-                  if (event?.collectGuest && fromQr && !guest) setSignupOpen(true);
+                  if (event?.collectGuest && !guest) setSignupOpen(true); // name (and email, consents) first, then the camera
                   else setStep("camera");
                 }}
               />
@@ -892,25 +893,12 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             {step === "camera" && (
               <BoothCamera
                 onBack={() => setStep("attract")}
-                onCapture={async (p) => {
-                  // events: name, email and the checkboxes are on this same page; they go in with the photo
-                  if (event?.collectGuest && !guestRef.current) {
-                    const g = await signupRef.current?.();
-                    if (!g) return;
-                    setGuest(g);
-                    guestRef.current = g;
-                    ACTIVE_NAME = g.name?.trim() || null;
-                    if (fromQrRef.current) saveGuest(event.slug, g);
-                  }
+                onCapture={(p) => {
                   setPairOpen(false);
                   setPhoto(p);
                   generate(p);
                 }}
-                aside={
-                  event?.collectGuest && !guest ? (
-                    <GuestForm event={event} compact cta="" submitRef={signupRef} namePlaceholder="First name" onDone={() => {}} />
-                  ) : undefined
-                }
+                big={!!event?.look}
                 onMobile={startPairing}
                 mascot={event?.look ? <HostsMascot look={event.look} style={{ height: u(20) }} className="self-start short:hidden portrait:hidden" /> : undefined}
               />

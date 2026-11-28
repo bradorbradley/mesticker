@@ -16,7 +16,7 @@ export default function GuestSignup({
   event,
   onDone,
   onCancel,
-  cta = "Print my stickers 🎄",
+  cta = "Next: take my photo 📸",
 }: {
   cta?: string;
   event: PartyEvent;
@@ -32,7 +32,7 @@ export default function GuestSignup({
             {event.name}
           </h1>
           <p className="t-body" style={{ marginTop: u(0.6) }}>
-            Your stickers are almost ready! Where should we send your sticker pack?
+            First, who are these stickers for? Your name goes on a few of them.
           </p>
         </div>
         <GuestForm event={event} cta={cta} onDone={onDone} />
@@ -71,13 +71,15 @@ export function GuestForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) && !!name.trim();
+  // the name goes on the stickers; the email is optional (it's how we send them)
+  const emailOk = !email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
+  const valid = !!name.trim() && emailOk;
 
   async function submit(e?: React.FormEvent): Promise<SavedGuest | null> {
     e?.preventDefault();
     if (busy) return null;
     if (!valid) {
-      setError("Add your name and email first 👆");
+      setError(name.trim() ? "That email doesn't look right" : "Add your name first 👆");
       return null;
     }
     primeMusic(event.look?.music); // this tap lets the welcome video play its music
@@ -87,7 +89,7 @@ export function GuestForm({
       const res = await fetch("/api/events/guest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ event: event.slug, email: email.trim(), name: name.trim() || null, terms: true, media, marketing }),
+        body: JSON.stringify({ event: event.slug, email: email.trim() || null, name: name.trim() || null, terms: true, media, marketing }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Couldn't save");
@@ -111,7 +113,7 @@ export function GuestForm({
     <form onSubmit={submit} className="flex w-full flex-col" style={{ gap: compact ? u(0.9) : u(1.4) }}>
       <div className={cn("grid gap-2", compact ? "grid-cols-2 short:grid-cols-2" : "grid-cols-1 short:grid-cols-2")}>
         <input type="text" autoComplete="given-name" required value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={namePlaceholder} aria-label="Name" className={input} />
-        <input type="email" inputMode="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" className={input} />
+        <input type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (optional)" aria-label="Email" className={input} />
       </div>
       <div className={cn("flex flex-col rounded-2xl bg-white/80 text-left text-[13px] leading-snug", compact && !submitRef && "short:flex-row short:gap-3", compact && "short:text-[11px] short:leading-tight")} style={{ gap: u(0.7), padding: compact ? "8px 12px" : 14 }}>
         <label className="flex items-start gap-2.5">
