@@ -108,6 +108,11 @@ const creationFrom = (r: Row): Creation => ({
   createdAt: iso(r.created_at)!,
 });
 
+/** Guests who gave no email get a private placeholder address (emails are unique per guest); never mailed. */
+const NO_EMAIL = "@no-email.mesticker.invalid";
+export const noEmailAddress = () => `guest-${randomUUID()}${NO_EMAIL}`;
+export const hasEmail = (email: string | null | undefined) => !!email && !email.endsWith(NO_EMAIL);
+
 export const validEmail = (e: unknown): e is string => typeof e === "string" && e.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
 
 /**
@@ -270,13 +275,13 @@ export async function markEmailed(orderId: string) {
 export async function pendingEmails(limit = 50): Promise<{ guest: Guest; creation: Creation }[]> {
   if (inMemory()) {
     const m = mem();
-    return [...m.creations.values()].filter((c) => !c.emailedAt && c.ready && c.guestId).slice(0, limit).map((c) => ({ creation: c, guest: m.guests.get(c.guestId!)! })).filter((x) => x.guest);
+    return [...m.creations.values()].filter((c) => !c.emailedAt && c.ready && c.guestId).slice(0, limit).map((c) => ({ creation: c, guest: m.guests.get(c.guestId!)! })).filter((x) => x.guest && hasEmail(x.guest.email));
   }
   await ensureTables();
   const rows = await getDb()`
     SELECT c.*, g.id AS g_id, g.email, g.name, g.token, g.media_consent, g.marketing_consent, g.unsubscribed_at, g.last_event, g.created_at AS g_created_at
     FROM guest_creations c JOIN event_guests g ON g.id = c.guest_id
-    WHERE c.emailed_at IS NULL AND c.ready ORDER BY c.created_at LIMIT ${limit}`;
+    WHERE c.emailed_at IS NULL AND c.ready AND g.email NOT LIKE ${"%" + NO_EMAIL} ORDER BY c.created_at LIMIT ${limit}`;
   return rows.map((r) => ({ creation: creationFrom(r as Row), guest: guestFrom({ ...(r as Row), id: r.g_id, created_at: r.g_created_at }) }));
 }
 
@@ -354,7 +359,7 @@ export async function guestLog(limit = 300): Promise<LogEntry[]> {
       .slice(0, limit)
       .map((c) => {
         const g = c.guestId ? mem().guests.get(c.guestId) : undefined;
-        return { ...c, name: g?.name ?? null, email: g?.email ?? null, mediaConsent: !!g?.mediaConsent, marketingConsent: !!g?.marketingConsent };
+        return { ...c, name: g?.name ?? null, email: hasEmail(g?.email) ? g!.email : null, mediaConsent: !!g?.mediaConsent, marketingConsent: !!g?.marketingConsent };
       });
   }
   await ensureTables();
@@ -362,7 +367,7 @@ export async function guestLog(limit = 300): Promise<LogEntry[]> {
     SELECT c.*, g.name, g.email, g.media_consent, g.marketing_consent
     FROM guest_creations c LEFT JOIN event_guests g ON g.id = c.guest_id
     ORDER BY c.created_at DESC LIMIT ${limit}`;
-  return rows.map((r) => ({ ...creationFrom(r as Row), name: (r.name as string) ?? null, email: (r.email as string) ?? null, mediaConsent: Boolean(r.media_consent), marketingConsent: Boolean(r.marketing_consent) }));
+  return rows.map((r) => ({ ...creationFrom(r as Row), name: (r.name as string) ?? null, email: hasEmail(r.email as string) ? (r.email as string) : null, mediaConsent: Boolean(r.media_consent), marketingConsent: Boolean(r.marketing_consent) }));
 }
 
 /** Has this guest (by their private token) made stickers at this event? (They may then see its album.) */

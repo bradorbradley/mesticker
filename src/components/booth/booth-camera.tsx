@@ -16,7 +16,10 @@ export default function BoothCamera({
   onMobile,
   mascot,
   aside,
+  big = false,
 }: {
+  /** a larger viewfinder (event booths) */
+  big?: boolean;
   /** shown with the camera on the same page, in place of the tips (e.g. the event's sign-up fields) */
   aside?: React.ReactNode;
   onCapture: (photo: string) => void;
@@ -157,8 +160,8 @@ export default function BoothCamera({
       className="flex h-full w-full items-center justify-center landscape:flex-row portrait:flex-col"
       style={{ gap: u(3), padding: `0 ${u(4)} ${u(2.5)}` }}
     >
-      {/* tips + mascot */}
-      <div className={aside ? "flex flex-col landscape:max-h-full landscape:w-[38%] landscape:overflow-y-auto portrait:w-full portrait:max-w-md portrait:items-center portrait:text-center" : "flex flex-col landscape:w-[30%] short:w-[22%] portrait:items-center portrait:text-center"} style={{ gap: aside ? u(0.8) : u(1.6) }}>
+      {/* tips + mascot (not in the big-camera layout: the viewfinder gets the room) */}
+      <div hidden={big} className={big ? "hidden" : aside ? "flex flex-col landscape:max-h-full landscape:w-[38%] landscape:overflow-y-auto portrait:w-full portrait:max-w-md portrait:items-center portrait:text-center" : "flex flex-col landscape:w-[30%] short:w-[22%] portrait:items-center portrait:text-center"} style={{ gap: aside ? u(0.8) : u(1.6) }}>
         <h2 className={aside ? "t-h2 short:hidden" : "t-h2"}>{shot ? <>Looking <span className="pop">good!</span></> : <>Strike a <span className="pop">pose!</span></>}</h2>
         {aside}
         {!shot && !aside && (
@@ -172,10 +175,11 @@ export default function BoothCamera({
       </div>
 
       {/* viewfinder */}
-      <div className="flex min-h-0 flex-col items-center justify-center short:flex-row landscape:h-full landscape:flex-1 portrait:w-full portrait:min-h-0 portrait:flex-1" style={{ gap: u(1.8) }}>
+      <div className="flex min-h-0 flex-col items-center justify-center short:flex-row landscape:h-full landscape:flex-1 portrait:w-full portrait:min-h-0 portrait:flex-1" style={{ gap: big ? u(1.2) : u(1.8) }}>
+        {big && <h2 className="t-h2 shrink-0 short:hidden" style={{ lineHeight: 1 }}>{shot ? <>Looking <span className="pop">good!</span></> : <>Strike a <span className="pop">pose!</span></>}</h2>}
         <div
           className="card relative aspect-square min-h-0 overflow-hidden bg-[var(--lav)]"
-          style={{ height: "min(100%, 82vw)", maxHeight: u(46), borderWidth: u(0.7) }}
+          style={{ height: big ? "min(100%, 94vw)" : "min(100%, 82vw)", maxHeight: big ? "none" : u(46), borderWidth: u(0.7) }}
         >
           {shot ? (
             // eslint-disable-next-line @next/next/no-img-element
