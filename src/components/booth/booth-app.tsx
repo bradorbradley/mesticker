@@ -280,6 +280,8 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   }, []);
   const [guest, setGuest] = useState<SavedGuest | null>(null);
   const [signupOpen, setSignupOpen] = useState(false);
+  const signupRef = useRef<(() => Promise<SavedGuest | null>) | null>(null);
+  const [autoPrint, setAutoPrint] = useState(false);
   const guestRef = useRef(guest);
   guestRef.current = guest;
   ACTIVE_NAME = guest?.name?.trim() || null;
@@ -570,7 +572,8 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
         localStorage.setItem("mesticker-booth-gen-ms", String(data.ms));
       } catch {}
       setStickerReady(true);
-      setStep("sheets");
+      if (ACTIVE_EVENT?.look && ACTIVE_EVENT.collectGuest && guestRef.current) setAutoPrint(true);
+      else setStep("sheets");
       sounds.success();
       uploadDigital(data.generatedImage);
     } catch (e) {
@@ -691,6 +694,15 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
     },
     [sticker, picked, emailOn, buildPrintFiles, event]
   );
+
+  // Events with the guest already signed up (on the camera page): the sheet goes to the printer the
+  // moment the cartoon is drawn, and the reveal shows on the wait screen. No extra tap, the line moves.
+  // (straight from the countdown to the wait screen: one screen change, not two in a row)
+  useEffect(() => {
+    if (!autoPrint || !sticker || step !== "generating") return;
+    setAutoPrint(false);
+    startPrint();
+  }, [autoPrint, sticker, step, startPrint]);
 
   const outOfPaper = settings !== null && settings.sheetsLeft <= 0;
   // the admin page's event switch (server) or this device's staff panel
@@ -880,11 +892,25 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             {step === "camera" && (
               <BoothCamera
                 onBack={() => setStep("attract")}
-                onCapture={(p) => {
+                onCapture={async (p) => {
+                  // events: name, email and the checkboxes are on this same page; they go in with the photo
+                  if (event?.collectGuest && !guestRef.current) {
+                    const g = await signupRef.current?.();
+                    if (!g) return;
+                    setGuest(g);
+                    guestRef.current = g;
+                    ACTIVE_NAME = g.name?.trim() || null;
+                    if (fromQrRef.current) saveGuest(event.slug, g);
+                  }
                   setPairOpen(false);
                   setPhoto(p);
                   generate(p);
                 }}
+                aside={
+                  event?.collectGuest && !guest ? (
+                    <GuestForm event={event} compact cta="" submitRef={signupRef} namePlaceholder="First name" onDone={() => {}} />
+                  ) : undefined
+                }
                 onMobile={startPairing}
                 mascot={event?.look ? <HostsMascot look={event.look} style={{ height: u(20) }} className="self-start short:hidden portrait:hidden" /> : undefined}
               />
@@ -900,7 +926,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                 }}
               />
             )}
-            {step === "sheets" && sticker && event?.look && (
+            {step === "sheets" && sticker && event?.look && !(event.collectGuest && guest) && (
               <EventReveal
                 sticker={sticker}
                 canRetry={tries < MAX_TRIES}
