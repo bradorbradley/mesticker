@@ -15,7 +15,10 @@ export default function BoothCamera({
   onBack,
   onMobile,
   mascot,
+  aside,
 }: {
+  /** shown with the camera on the same page, in place of the tips (e.g. the event's sign-up fields) */
+  aside?: React.ReactNode;
   onCapture: (photo: string) => void;
   onBack: () => void;
   /** show "Complete from another device" (QR → the guest snaps or uploads on their own phone; the sheet prints here) */
@@ -155,16 +158,17 @@ export default function BoothCamera({
       style={{ gap: u(3), padding: `0 ${u(4)} ${u(2.5)}` }}
     >
       {/* tips + mascot */}
-      <div className="flex flex-col landscape:w-[30%] short:w-[22%] portrait:items-center portrait:text-center" style={{ gap: u(1.6) }}>
-        <h2 className="t-h2">{shot ? <>Looking <span className="pop">good!</span></> : <>Strike a <span className="pop">pose!</span></>}</h2>
-        {!shot && (
+      <div className={aside ? "flex flex-col landscape:max-h-full landscape:w-[38%] landscape:overflow-y-auto portrait:w-full portrait:max-w-md portrait:items-center portrait:text-center" : "flex flex-col landscape:w-[30%] short:w-[22%] portrait:items-center portrait:text-center"} style={{ gap: aside ? u(0.8) : u(1.6) }}>
+        <h2 className={aside ? "t-h2 short:hidden" : "t-h2"}>{shot ? <>Looking <span className="pop">good!</span></> : <>Strike a <span className="pop">pose!</span></>}</h2>
+        {aside}
+        {!shot && !aside && (
           <ul className="t-lead short:hidden portrait:hidden" style={{ display: "grid", gap: u(0.8) }}>
             <li>⬆️ Look at the camera above the screen</li>
             <li>👯 Groups welcome — squeeze in!</li>
             <li>🤪 Big faces make the best stickers</li>
           </ul>
         )}
-        {mascot ?? <Mascot className="self-start short:hidden portrait:hidden" flash={flash} mood={count !== null ? "working" : "idle"} style={{ height: u(20) }} />}
+        {aside ? null : mascot ?? <Mascot className="self-start short:hidden portrait:hidden" flash={flash} mood={count !== null ? "working" : "idle"} style={{ height: u(20) }} />}
       </div>
 
       {/* viewfinder */}

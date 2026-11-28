@@ -729,9 +729,10 @@ export function EventDone({
 export type WaitInfo = { pct: number; label: string; detail?: string; done: boolean; etaSec: number };
 
 /**
- * Full-screen wait while the sheet prints: the story, then (if it's still printing) a save screen so
- * guests keep busy. A slim status bar and "I've got my stickers" float on top. On a booth screen
- * (not the guest's own phone) a QR gets the stickers onto their phone.
+ * Right after the cartoon is drawn (the sheet is already on its way to the printer): the reveal.
+ * The guest's cartoon big, and every other sticker popping in as it's drawn (beside it in landscape,
+ * below it in portrait). Nothing to do: they can watch the story and play the games, or walk off and
+ * come back for the sheet. A slim print status floats at the bottom.
  */
 export function EventWait({
   event,
@@ -740,8 +741,6 @@ export function EventWait({
   poses,
   name,
   info,
-  orderId,
-  handset,
   stickers,
   onDone,
 }: {
@@ -751,88 +750,82 @@ export function EventWait({
   poses: (string | null | false)[];
   name: string | null;
   info: WaitInfo;
-  orderId: string | null;
-  handset: boolean;
-  sheet: string | null;
+  orderId?: string | null;
+  handset?: boolean;
+  sheet?: string | null;
   stickers: string[];
   onDone: () => void;
 }) {
-  const [phase, setPhase] = useState<"video" | "games" | "save">("video");
-  const [run, setRun] = useState(0);
-  const [qr, setQr] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
-  const firstEta = useRef(info.etaSec);
-  useEffect(() => {
-    if (handset || !orderId) return;
-    QRCode.toDataURL(`${location.origin}/booth/mine/${orderId}`, { width: 320, margin: 1, color: { dark: "#3b1210", light: "#ffffff" } }).then(setQr).catch(() => {});
-  }, [handset, orderId]);
-
-  const unique = Array.from(new Set(stickers));
-  // the games' cast: every pose sticker and the hero (the hosts are added by the games)
-  const gameStickers = Array.from(new Set([...poses.filter((p): p is string => typeof p === "string"), ...(sticker ? [sticker] : [])]));
-
-  const save = async () => {
-    setSaved("Getting them ready…");
-    const { saveImages } = await import("./my-order-stickers");
-    setSaved(await saveImages(unique).catch(() => "Tip: press and hold a sticker to save it."));
-  };
+  const [phase, setPhase] = useState<"reveal" | "video">("reveal");
+  // the others: as printed once the sheet is built (name ribbons, borders), until then as they're drawn
+  const drawn: (string | null)[] = poses.filter((p) => p !== false).map((p) => (typeof p === "string" ? p : null));
+  const others: (string | null)[] = drawn.every(Boolean) && stickers.length > 1 ? stickers.slice(1) : drawn;
+  const left = others.filter((o) => !o).length;
 
   return (
     <div className="fixed inset-0 z-[60] overflow-hidden bg-[#2a0d0b]">
       {phase === "video" ? (
-        <WelcomeVideo key={run} event={event} look={look} sticker={sticker} poses={poses} name={name} etaSec={run ? undefined : firstEta.current} games={!run} onEnd={onDone} />
-      ) : phase === "games" ? (
-        <CarolGames stickers={gameStickers} hero={sticker ?? look.hosts[0].img} hosts={look.hosts.map((h) => ({ name: h.name, img: h.cut ?? h.img }))} name={name} durationMs={60000} onDone={onDone} />
+        <WelcomeVideo event={event} look={look} sticker={sticker} poses={poses} name={name} games onEnd={onDone} />
       ) : (
-        <div className="relative flex h-full w-full items-center text-center landscape:flex-row portrait:flex-col" style={{ gap: u(1.6), padding: "16px 16px 84px" }}>
+        <div className="relative flex h-full w-full landscape:flex-row landscape:items-center portrait:flex-col portrait:overflow-y-auto" style={{ gap: u(1.6), padding: "14px 16px 92px" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={look.scene} alt="" className="fixed inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
-          <FloatingStickers stickers={stickers} className="relative min-h-0 w-full flex-1 landscape:h-full" />
-          <div className="relative flex shrink-0 flex-col items-center landscape:w-[36%]" style={{ gap: u(1), maxWidth: 420 }}>
-          <h2 className="t-h2 !text-[#fbefd5]">Your stickers! 🎉</h2>
-          <p className="t-lead !text-[#f3dcb0]">Save all your stickers to your phone, ready to send to friends.</p>
-          {handset ? (
-            <button className="btn btn-lg btn-main relative" onClick={save}>
-              📲 Save my stickers to Photos
-            </button>
-          ) : (
-            qr && (
-              <div className="card relative flex items-center text-left" style={{ gap: u(1.2), padding: u(1.2) }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={qr} alt="Scan to get your stickers" style={{ width: `max(110px, ${u(13)})` }} />
-                <div className="t-h3" style={{ maxWidth: "9em" }}>
-                  📲 Scan to get your stickers on your phone
+          <Snow />
+          {/* the guest's cartoon */}
+          <div className="relative flex shrink-0 flex-col items-center text-center landscape:h-full landscape:w-[40%] landscape:justify-center">
+            <h2 className="carol-script !text-[#fbefd5]" style={{ fontFamily: "var(--font-carol), cursive", fontSize: `max(30px, ${u(4.4)})`, lineHeight: 1.05 }}>
+              {name ? `Look at you, ${name}!` : "Look at you!"}
+            </h2>
+            {sticker && (
+              <motion.img
+                src={sticker}
+                alt="Your cartoon"
+                className="die-cut min-h-0 object-contain landscape:max-h-[62%] portrait:max-h-[40vh]"
+                style={{ width: "min(100%, 520px)" }}
+                initial={{ scale: 0.3, rotate: -14, opacity: 0 }}
+                animate={{ scale: 1, rotate: -2, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 150, damping: 11 }}
+              />
+            )}
+            <div className="relative flex flex-wrap items-center justify-center" style={{ gap: u(0.8), marginTop: u(0.6) }}>
+              <button
+                className="btn btn-lg btn-main"
+                onClick={() => {
+                  primeMusic(look.music);
+                  setPhase("video");
+                }}
+              >
+                ▶ Story &amp; games while it prints
+              </button>
+            </div>
+            <p className="relative text-sm font-semibold !text-[#f3dcb0]" style={{ marginTop: 6 }}>
+              Or come back in a few minutes: your sheet is printing.
+            </p>
+          </div>
+          {/* every other sticker, as it's drawn */}
+          <div className="relative min-h-0 landscape:h-full landscape:flex-1 landscape:overflow-y-auto portrait:w-full">
+            <div className="text-center font-bold !text-[#fbefd5] landscape:text-left" style={{ fontSize: `max(15px, ${u(1.6)})`, marginBottom: 6 }}>
+              {left ? `Your sticker sheet · drawing ${left} more…` : "Your sticker sheet ✨"}
+            </div>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {others.map((src, k) => (
+                <div key={k} className="relative aspect-square">
+                  {src ? (
+                    <motion.img src={src} alt="" className="h-full w-full object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.4)]" initial={{ scale: 0, rotate: -12 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 220, damping: 13 }} />
+                  ) : (
+                    <motion.div className="flex h-full w-full items-center justify-center rounded-2xl border-2 border-dashed border-white/30 bg-white/15 text-3xl" animate={{ opacity: [0.35, 0.8, 0.35] }} transition={{ duration: 1.4, repeat: Infinity, delay: (k % 4) * 0.2 }}>
+                      🎁
+                    </motion.div>
+                  )}
                 </div>
-              </div>
-            )
-          )}
-          {saved && <p className="t-body relative !text-[#fbefd5]">{saved}</p>}
-          <button
-            className="btn btn-soft relative"
-            onClick={() => {
-              setRun((r) => r + 1);
-              setPhase("video");
-            }}
-          >
-            ▶ Watch the story again
-          </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
-      {/* QR in the corner during the story too (booth screens) */}
-      {phase === "video" && qr && (
-        <div className="absolute bottom-20 left-3 z-[51] flex items-center rounded-2xl bg-white/90 p-2 shadow-lg" style={{ gap: 8 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={qr} alt="Scan to get your stickers" style={{ width: `max(72px, ${u(8)})` }} />
-          <div className="text-left text-xs font-bold text-[#3b1210]" style={{ maxWidth: "7em" }}>
-            Scan for your stickers 📲
-          </div>
-        </div>
-      )}
-
-      {/* status + done, floating (the games have their own bars) */}
-      <div className={cn("inset-x-0 bottom-0 z-50 flex justify-center p-3", phase === "games" ? "hidden" : "absolute")} style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
+      {/* print status + done, floating (hidden under a game) */}
+      <div className="absolute inset-x-0 bottom-0 z-50 flex justify-center p-3" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
         <div className="flex w-full max-w-xl items-center rounded-full bg-black/55 py-2 pl-5 pr-2 text-white backdrop-blur" style={{ gap: 12 }}>
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold">{info.label}</div>
@@ -841,7 +834,7 @@ export function EventWait({
             </div>
           </div>
           <button className={info.done ? "btn btn-main shrink-0" : "btn btn-soft shrink-0 !py-2 text-sm"} onClick={onDone}>
-            {info.done ? "Got them! 🎉" : "I've got my stickers"}
+            {info.done ? "Got them! 🎉" : "Done"}
           </button>
         </div>
       </div>

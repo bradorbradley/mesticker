@@ -48,7 +48,22 @@ export default function GuestSignup({
  * The sign-up fields on their own (email, name, the two pre-ticked choices, the terms line), so they
  * can sit right on the reveal screen: one tap prints. The submit tap also unlocks the story's music.
  */
-export function GuestForm({ event, cta, onDone, compact = false, namePlaceholder = "First name" }: { event: PartyEvent; cta: string; onDone: (g: SavedGuest) => void; compact?: boolean; namePlaceholder?: string }) {
+export function GuestForm({
+  event,
+  cta,
+  onDone,
+  compact = false,
+  namePlaceholder = "First name",
+  submitRef,
+}: {
+  event: PartyEvent;
+  cta: string;
+  onDone: (g: SavedGuest) => void;
+  compact?: boolean;
+  namePlaceholder?: string;
+  /** no button of its own: the page submits it (e.g. the camera's "Use this!") and gets the guest, or null if it isn't filled in */
+  submitRef?: React.MutableRefObject<(() => Promise<SavedGuest | null>) | null>;
+}) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [media, setMedia] = useState(true);
@@ -58,9 +73,13 @@ export function GuestForm({ event, cta, onDone, compact = false, namePlaceholder
 
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) && !!name.trim();
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!valid || busy) return;
+  async function submit(e?: React.FormEvent): Promise<SavedGuest | null> {
+    e?.preventDefault();
+    if (busy) return null;
+    if (!valid) {
+      setError("Add your name and email first 👆");
+      return null;
+    }
     primeMusic(event.look?.music); // this tap lets the welcome video play its music
     setBusy(true);
     setError("");
@@ -72,12 +91,16 @@ export function GuestForm({ event, cta, onDone, compact = false, namePlaceholder
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Couldn't save");
-      onDone({ id: d.guestId, token: d.token, email: email.trim(), name: name.trim() });
+      const g = { id: d.guestId, token: d.token, email: email.trim(), name: name.trim() };
+      onDone(g);
+      return g;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save, try again");
       setBusy(false);
+      return null;
     }
   }
+  if (submitRef) submitRef.current = () => submit();
 
   const box = "mt-0.5 h-5 w-5 shrink-0 accent-[var(--purple,#7c5cfc)]";
   const input = cn(
@@ -90,7 +113,7 @@ export function GuestForm({ event, cta, onDone, compact = false, namePlaceholder
         <input type="text" autoComplete="given-name" required value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={namePlaceholder} aria-label="Name" className={input} />
         <input type="email" inputMode="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" className={input} />
       </div>
-      <div className={cn("flex flex-col rounded-2xl bg-white/80 text-left text-[13px] leading-snug", compact && "short:flex-row short:gap-3 short:text-[11px] short:leading-tight")} style={{ gap: u(0.7), padding: compact ? "8px 12px" : 14 }}>
+      <div className={cn("flex flex-col rounded-2xl bg-white/80 text-left text-[13px] leading-snug", compact && !submitRef && "short:flex-row short:gap-3", compact && "short:text-[11px] short:leading-tight")} style={{ gap: u(0.7), padding: compact ? "8px 12px" : 14 }}>
         <label className="flex items-start gap-2.5">
           <input type="checkbox" className={box} checked={media} onChange={(e) => setMedia(e.target.checked)} />
           <span>{CONSENT_TEXT.media}</span>
@@ -101,9 +124,11 @@ export function GuestForm({ event, cta, onDone, compact = false, namePlaceholder
         </label>
       </div>
       {error && <p className="text-center font-semibold text-[var(--pink,#e5487a)]">{error}</p>}
-      <button type="submit" className={cn("btn btn-lg btn-main justify-center", compact && "short:!py-2.5")} disabled={!valid || busy}>
-        {busy ? "One sec…" : cta}
-      </button>
+      {!submitRef && (
+        <button type="submit" className={cn("btn btn-lg btn-main justify-center", compact && "short:!py-2.5")} disabled={!valid || busy}>
+          {busy ? "One sec…" : cta}
+        </button>
+      )}
       <p className="t-body text-center" style={{ fontSize: `max(10px, ${u(0.95)})`, lineHeight: 1.3 }}>
         By continuing you agree to our{" "}
         <a href="/terms" target="_blank" className="underline">Terms</a> and{" "}
