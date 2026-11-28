@@ -56,6 +56,10 @@ interface ImageRevealSliderProps {
   className?: string;
   /** called once, when the guest drags the slider (nearly) all the way to the sticker side */
   onRevealed?: () => void;
+  /** no opening nudge: stay where `initial` put it */
+  noHint?: boolean;
+  /** a transparent sticker as the "after": show all of it on this backdrop (the photo doesn't show through) */
+  afterBg?: string;
 }
 
 export default function ImageRevealSlider({
@@ -67,6 +71,8 @@ export default function ImageRevealSlider({
   height = 420,
   className,
   onRevealed,
+  noHint = false,
+  afterBg,
 }: ImageRevealSliderProps) {
   const [position, setPosition] = useState(initial);
 
@@ -218,7 +224,7 @@ export default function ImageRevealSlider({
     };
   }, []);
 
-  const showHint = useSliderHint(allImagesLoaded, isDragging, (p) => {
+  const showHint = useSliderHint(allImagesLoaded && !noHint, isDragging, (p) => {
     setIsAnimating(true);
     setPosition(p);
     setTimeout(() => setIsAnimating(false), 300);
@@ -274,13 +280,15 @@ export default function ImageRevealSlider({
         src={afterSrc}
         alt={altAfter}
         className={cn(
-          "absolute inset-0 w-full h-full object-cover transition-all",
+          "absolute inset-0 w-full h-full transition-all",
+          afterBg ? "object-contain p-[3%]" : "object-cover",
           isAnimating ? "duration-300 ease-in-out" : "duration-0",
           !allImagesLoaded && "opacity-0"
         )}
         style={{
           clipPath: getClipPath(),
           transform: isDragging ? "translateZ(0)" : "none",
+          ...(afterBg ? { background: afterBg } : {}),
         }}
         draggable={false}
       />

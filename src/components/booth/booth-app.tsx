@@ -308,6 +308,15 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   // numbered guide per picked sheet, shown while printing
   const [guides, setGuides] = useState<string[] | null>(null);
   const [kit, setKit] = useState<KitItem[] | null>(null);
+  // the event sheet's fixed art (logo, pill, trim, this guest's decorations), for the on-screen sheet views
+  const eventSheetArt = event?.look
+    ? {
+        logo: kit?.find((k) => k.brand && k.n === 1)?.src ?? event.look.logo,
+        pill: kit?.filter((k) => k.brand && k.sheet === 0).at(-1)?.src ?? event.look.pill ?? PILL,
+        frame: event.look.frame,
+        decor: (event.look.decor ?? []).map((_, k) => decorPick(k)).filter((x): x is string => !!x),
+      }
+    : undefined;
   // one id per paid order, so reopening the kit never queues it twice
   const [printOrder, setPrintOrder] = useState<PrintOrder | null>(null);
   const [digitalUrl, setDigitalUrl] = useState<string | null>(null);
@@ -1002,6 +1011,8 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                           handset={handset}
                           sheet={printOrder?.sheetUrls?.[0] ?? null}
                           stickers={guestStickers}
+                          photo={photo}
+                          sheetArt={eventSheetArt}
                           onDone={() => setStep("done")}
                         />
                       )
@@ -1012,7 +1023,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             {step === "done" && event?.look && (
               <EventDone
                 stickers={guestStickers}
-                sheet={{ logo: kit?.find((k) => k.brand && k.n === 1)?.src ?? event.look.logo, pill: kit?.filter((k) => k.brand && k.sheet === 0).at(-1)?.src ?? event.look.pill ?? PILL, frame: event.look.frame, decor: (event.look.decor ?? []).map((_, k) => decorPick(k)).filter((x): x is string => !!x) }}
+                sheet={eventSheetArt}
                 orderId={printOrder?.id ?? null}
                 handset={handset}
                 albumUrl={guest?.token ? `/booth/album/${event.slug}?t=${encodeURIComponent(guest.token)}` : null}

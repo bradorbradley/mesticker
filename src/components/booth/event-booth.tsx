@@ -12,6 +12,7 @@ import type { PartyEvent } from "@/lib/party-events";
 import { u } from "./units";
 import { cn } from "@/lib/utils";
 import { LAYOUTS, SHEET_H, SHEET_W } from "@/lib/sheet-layouts";
+import ImageRevealSlider from "@/components/image-reveal";
 import { CarolGames } from "./games/carol-games";
 
 type Look = NonNullable<PartyEvent["look"]>;
@@ -576,7 +577,19 @@ export function EventGenerating({ look, photo, ready }: { look: Look; photo: str
  * Every sticker the guest got, big, floating with a little drift: the guest's own stickers (with
  * their name ribbons and white die-cut borders), not a tiny picture of the sheet.
  */
-export function FloatingStickers({ stickers, className, sheet }: { stickers: string[]; className?: string; sheet?: { logo?: string; pill?: string; frame?: string; decor?: string[] } }) {
+export function FloatingStickers({
+  stickers,
+  className,
+  sheet,
+  mode,
+}: {
+  /** in sheet order (hero first); null = still being drawn (a gift placeholder holds its spot) */
+  stickers: (string | null)[];
+  className?: string;
+  sheet?: { logo?: string; pill?: string; frame?: string; decor?: string[] };
+  /** "sheet": always laid out like the printed sheet, whatever the box's shape */
+  mode?: "sheet";
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
@@ -597,12 +610,12 @@ export function FloatingStickers({ stickers, className, sheet }: { stickers: str
   // inside the trim border), without the white sheet behind
   const full = !!(sheet?.logo && sheet?.pill);
   const slots = full ? LAYOUTS.event15 : LAYOUTS.event15.slice(1, -1);
-  const portrait = size.h >= size.w * 0.9 && stickers.length >= 6;
+  const portrait = mode === "sheet" || (size.h >= size.w * 0.9 && stickers.length >= 6);
   if (portrait) {
     const decor = full ? (sheet!.decor ?? []) : [];
     const own = slots.length - 2 - decor.length; // the guest's slots (between the logo and the decorations)
     const mine = stickers.slice(0, full ? own : slots.length);
-    const srcs = full ? [sheet!.logo!, ...mine, ...(mine.length === own ? decor : []), sheet!.pill!] : mine;
+    const srcs: (string | null)[] = full ? [sheet!.logo!, ...mine, ...(mine.length === own ? decor : []), sheet!.pill!] : mine;
     const used = full
       ? [slots[0], ...slots.slice(1, 1 + mine.length), ...(mine.length === own ? slots.slice(1 + own, 1 + own + decor.length) : []), slots[slots.length - 1]]
       : slots.slice(0, srcs.length);
@@ -619,8 +632,14 @@ export function FloatingStickers({ stickers, className, sheet }: { stickers: str
             const [x, y, w, h] = used[i];
             const brand = full && (i === 0 || i > mine.length);
             return (
-              <motion.div key={`${i}-${src.slice(-24)}`} className="absolute" style={{ left: (x - x0) * k, top: (y - y0) * k, width: w * k, height: h * k }} {...pop(i)}>
-                <motion.img src={src} alt="" className={img} {...(brand ? {} : float(i, h * k))} />
+              <motion.div key={`${i}-${src ? src.slice(-24) : "pending"}`} className="absolute" style={{ left: (x - x0) * k, top: (y - y0) * k, width: w * k, height: h * k }} {...pop(src ? i % 4 : 0)}>
+                {src ? (
+                  <motion.img src={src} alt="" className={img} {...(brand ? {} : float(i, h * k))} />
+                ) : (
+                  <motion.div className="flex h-full w-full items-center justify-center rounded-2xl border-2 border-dashed border-[#a3161c]/30 bg-white/40" style={{ fontSize: Math.min(w, h) * k * 0.3 }} animate={{ opacity: [0.4, 0.9, 0.4] }} transition={{ duration: 1.4, repeat: Infinity, delay: (i % 4) * 0.2 }}>
+                    🎁
+                  </motion.div>
+                )}
               </motion.div>
             );
           })}
@@ -630,7 +649,7 @@ export function FloatingStickers({ stickers, className, sheet }: { stickers: str
   }
 
   // landscape: the column count that gives the biggest stickers while showing every one
-  const list = Array.from(new Set([...(sheet?.logo ? [sheet.logo] : []), ...stickers, ...(sheet?.pill ? [sheet.pill] : [])])).slice(0, 15);
+  const list = Array.from(new Set([...(sheet?.logo ? [sheet.logo] : []), ...stickers.filter((x): x is string => !!x), ...(sheet?.pill ? [sheet.pill] : [])])).slice(0, 18);
   const n = list.length || 1;
   let cols = 1, cell = 0;
   for (let c = 1; c <= n; c++) {
@@ -743,7 +762,13 @@ export function EventWait({
   info,
   stickers,
   onDone,
+  photo,
+  sheetArt,
 }: {
+  /** the photo they took (the hero's slider reveals it) */
+  photo?: string | null;
+  /** the sheet's logo, pill, trim and decorations */
+  sheetArt?: { logo?: string; pill?: string; frame?: string; decor?: string[] };
   event: PartyEvent;
   look: Look;
   sticker: string | null;
@@ -758,68 +783,64 @@ export function EventWait({
 }) {
   const [phase, setPhase] = useState<"reveal" | "video">("reveal");
   // the others: as printed once the sheet is built (name ribbons, borders), until then as they're drawn
-  const drawn: (string | null)[] = poses.filter((p) => p !== false).map((p) => (typeof p === "string" ? p : null));
-  const others: (string | null)[] = drawn.every(Boolean) && stickers.length > 1 ? stickers.slice(1) : drawn;
-  const left = others.filter((o) => !o).length;
+  // the sheet, slot by slot: as printed once it's built (name ribbons, borders), until then as each is drawn
+  const order = event.sheet ?? poses.map((_, k) => k);
+  const drawn: (string | null)[] = [sticker, ...order.map((k) => (typeof poses[k] === "string" ? (poses[k] as string) : poses[k] === false ? sticker : null))];
+  const all: (string | null)[] = drawn.every(Boolean) && stickers.length > 1 ? stickers : drawn;
+  const left = all.filter((o) => !o).length;
+  // the hero's slider is as big as its column allows (square)
+  const heroBox = useRef<HTMLDivElement>(null);
+  const [side, setSide] = useState(0);
+  useEffect(() => {
+    const el = heroBox.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSide(Math.floor(Math.min(el.clientWidth, el.clientHeight || el.clientWidth))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [phase]);
 
   return (
     <div className="fixed inset-0 z-[60] overflow-hidden bg-[#2a0d0b]">
       {phase === "video" ? (
         <WelcomeVideo event={event} look={look} sticker={sticker} poses={poses} name={name} games onEnd={onDone} />
       ) : (
-        <div className="relative flex h-full w-full landscape:flex-row landscape:items-center portrait:flex-col portrait:overflow-y-auto" style={{ gap: u(1.6), padding: "14px 16px 92px" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={look.scene} alt="" className="fixed inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
+        <div className="theme-reveal relative flex h-full w-full landscape:flex-row landscape:items-stretch portrait:flex-col portrait:overflow-y-auto" style={{ gap: u(1.4), padding: "12px 16px 88px", background: "linear-gradient(#fbefd5, #f1d9ad)" }}>
           <Snow />
-          {/* the guest's cartoon */}
-          <div className="relative flex shrink-0 flex-col items-center text-center landscape:h-full landscape:w-[40%] landscape:justify-center">
-            <h2 className="carol-script !text-[#fbefd5]" style={{ fontFamily: "var(--font-carol), cursive", fontSize: `max(30px, ${u(4.4)})`, lineHeight: 1.05 }}>
+          {/* the guest's cartoon: slid all the way to the cartoon, drag back to see the photo */}
+          <div className="relative flex shrink-0 flex-col items-center text-center landscape:w-[44%] portrait:w-full" style={{ gap: u(0.8) }}>
+            <h2 className="shrink-0 short:hidden" style={{ fontFamily: "var(--font-carol), cursive", color: "#a3161c", fontSize: `max(28px, ${u(4)})`, lineHeight: 1.05 }}>
               {name ? `Look at you, ${name}!` : "Look at you!"}
             </h2>
-            {sticker && (
-              <motion.img
-                src={sticker}
-                alt="Your cartoon"
-                className="die-cut min-h-0 object-contain landscape:max-h-[62%] portrait:max-h-[40vh]"
-                style={{ width: "min(100%, 520px)" }}
-                initial={{ scale: 0.3, rotate: -14, opacity: 0 }}
-                animate={{ scale: 1, rotate: -2, opacity: 1 }}
-                transition={{ type: "spring", stiffness: 150, damping: 11 }}
-              />
-            )}
-            <div className="relative flex flex-wrap items-center justify-center" style={{ gap: u(0.8), marginTop: u(0.6) }}>
-              <button
-                className="btn btn-lg btn-main"
-                onClick={() => {
-                  primeMusic(look.music);
-                  setPhase("video");
-                }}
-              >
-                ▶ Story &amp; games while it prints
-              </button>
-            </div>
-            <p className="relative text-sm font-semibold !text-[#f3dcb0]" style={{ marginTop: 6 }}>
-              Or come back in a few minutes: your sheet is printing.
-            </p>
-          </div>
-          {/* every other sticker, as it's drawn */}
-          <div className="relative min-h-0 landscape:h-full landscape:flex-1 landscape:overflow-y-auto portrait:w-full">
-            <div className="text-center font-bold !text-[#fbefd5] landscape:text-left" style={{ fontSize: `max(15px, ${u(1.6)})`, marginBottom: 6 }}>
-              {left ? `Your sticker sheet · drawing ${left} more…` : "Your sticker sheet ✨"}
-            </div>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {others.map((src, k) => (
-                <div key={k} className="relative aspect-square">
-                  {src ? (
-                    <motion.img src={src} alt="" className="h-full w-full object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.4)]" initial={{ scale: 0, rotate: -12 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 220, damping: 13 }} />
+            <div ref={heroBox} className="flex w-full min-h-0 items-center justify-center landscape:flex-1 portrait:h-[min(92vw,46vh)]">
+              {sticker && side > 0 && (
+                <div style={{ width: side, height: side }}>
+                  {photo ? (
+                    <ImageRevealSlider beforeSrc={photo} afterSrc={sticker} altBefore="Photo" altAfter="Cartoon" initial={98} noHint afterBg="#fff8ea" height={side} className="!rounded-[26px] border-[5px] border-white" />
                   ) : (
-                    <motion.div className="flex h-full w-full items-center justify-center rounded-2xl border-2 border-dashed border-white/30 bg-white/15 text-3xl" animate={{ opacity: [0.35, 0.8, 0.35] }} transition={{ duration: 1.4, repeat: Infinity, delay: (k % 4) * 0.2 }}>
-                      🎁
-                    </motion.div>
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={sticker} alt="Your cartoon" className="h-full w-full object-contain" />
                   )}
                 </div>
-              ))}
+              )}
             </div>
+            <p className="shrink-0 text-xs font-semibold text-[#7a4a3a] short:hidden">◀ Drag to see your photo</p>
+            <button
+              className="btn btn-lg btn-main shrink-0 short:!py-2 short:text-sm"
+              onClick={() => {
+                primeMusic(look.music);
+                setPhase("video");
+              }}
+            >
+              ▶ Story &amp; games while it prints
+            </button>
+            <p className="shrink-0 text-sm font-semibold text-[#7a4a3a] short:hidden">Or come back in a few minutes: your sheet is printing.</p>
+          </div>
+          {/* the whole sheet, floating, each sticker landing as it's drawn */}
+          <div className="relative flex min-h-0 flex-col landscape:flex-1 portrait:w-full">
+            <div className="shrink-0 text-center font-bold text-[#7a2a22]" style={{ fontSize: `max(15px, ${u(1.6)})`, marginBottom: 4 }}>
+              {left ? `Your sticker sheet · drawing ${left} more…` : "Your sticker sheet ✨"}
+            </div>
+            <FloatingStickers stickers={all} sheet={sheetArt} mode="sheet" className="w-full landscape:min-h-0 landscape:flex-1 portrait:aspect-[1170/2010]" />
           </div>
         </div>
       )}
