@@ -149,6 +149,12 @@ export default function PrintAdmin() {
       try {
         for (let s = 0; s < total; s++) {
           if (printedSheets(order.id).includes(s)) continue;
+          // cancelled while it waited or between sheets: stop here, print nothing more of it
+          const { status } = await queue({ action: "check", id: order.id }).catch(() => ({ status: "printing" }));
+          if (status !== "printing") {
+            say(`Order ${order.id.slice(-6)} was cancelled: not printed`);
+            return;
+          }
           sent = false;
           setCurrent({ id: order.id, sheet: s + 1, sheets: total, text: "Getting the sheet ready", progress: null });
           const job: PrintJob = await api(`/api/booth/print-job?id=${encodeURIComponent(order.id)}&sheet=${s}${l.kind !== "USB" ? "&light=1" : ""}`);
@@ -171,7 +177,7 @@ export default function PrintAdmin() {
         // nothing reached the printer and it's early: back in line. Otherwise stop and show it, so a sheet never prints twice by itself.
         const retry = !sent && order.attempts < 3;
         say(`Order ${order.id.slice(-6)} ${retry ? "will retry" : "FAILED"}: ${msg(e)}`);
-        await queue({ action: retry ? "requeue" : "failed", id: order.id, error: msg(e).slice(0, 300) }).catch(() => {});
+        await queue({ action: retry ? "requeue" : "failed", retry: true, id: order.id, error: msg(e).slice(0, 300) }).catch(() => {});
         if (retry) await sleep(4000);
       } finally {
         setCurrent(null);
@@ -362,7 +368,20 @@ export default function PrintAdmin() {
       )}
 
       <section className="space-y-2">
-        <h2 className="font-bold">Waiting to print ({waiting.length})</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-bold">Waiting to print ({waiting.length})</h2>
+          <button
+            className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+            disabled={!waiting.length && !current}
+            onClick={async () => {
+              setAuto(false);
+              const r = await queue({ action: "cancel_all" }).catch((e) => (say(msg(e)), null));
+              if (r) say(`Stopped: ${r.cancelled} order(s) cancelled, auto print paused. A sheet already inside the printer finishes.`);
+            }}
+          >
+            ⛔ Stop &amp; cancel all
+          </button>
+        </div>
         {queueError && <p className="text-sm text-red-600">Can&apos;t reach the order list: {queueError}</p>}
         {!waiting.length && <p className="text-sm text-neutral-500">Nothing waiting.</p>}
         {waiting.map((o) => (
