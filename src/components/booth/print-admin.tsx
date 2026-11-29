@@ -34,6 +34,9 @@ const BOOTH_PATH = "/booth/christmascarol";
 const PAPER_KEY = "mesticker-paper-left";
 /** Set once this browser has held the printer: only the station reports station state. */
 const STATION_FLAG = "mesticker-is-station";
+const TABS_CHANNEL = "mesticker-station-tabs";
+/** a tab with the printer says so every 2s; this long without hearing it, that tab is gone */
+const OTHER_TAB_GONE_MS = 8000;
 const INK_KEY = "mesticker-ink-left";
 const readCount = (k: string): number | null => {
   try {
@@ -112,6 +115,10 @@ export default function PrintAdmin() {
   }, []);
   const [remote, setRemote] = useState<StationHealth | null>(null);
   const [remoteErr, setRemoteErr] = useState(false);
+  // Two admin tabs on the station laptop: only the one holding the printer reports. It says so to the other
+  // tabs of this browser every few seconds; a tab that hears it stays quiet and shows the station like a phone does.
+  const [otherTab, setOtherTab] = useState(false);
+  const heardPrinterAt = useRef(0);
   // paper and ink: the printer doesn't report them, so this page counts (set on load/swap, one less per sheet)
   const [paper, setPaperState] = useState<number | null>(null);
   const [ink, setInkState] = useState<number | null>(null);
@@ -142,6 +149,28 @@ export default function PrintAdmin() {
   // the print loop reads these, so it never works from a stale render
   const live = useRef({ key, link, auto, station: isStation, working: false });
   live.current = { ...live.current, key, link, auto, station: isStation };
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const ch = new BroadcastChannel(TABS_CHANNEL);
+    ch.onmessage = (e) => {
+      if (e.data === "has-printer" && !live.current.link) {
+        heardPrinterAt.current = Date.now();
+        setOtherTab(true);
+      }
+    };
+    const t = setInterval(() => {
+      if (live.current.link) ch.postMessage("has-printer");
+      else if (heardPrinterAt.current && Date.now() - heardPrinterAt.current > OTHER_TAB_GONE_MS) {
+        heardPrinterAt.current = 0;
+        setOtherTab(false);
+      }
+    }, 2000);
+    return () => {
+      clearInterval(t);
+      ch.close();
+    };
+  }, []);
   const lastDevice = useRef<{ kind: Kind; device: unknown } | null>(null);
 
   const reportRef = useRef<() => Record<string, unknown>>(() => ({}));
@@ -238,7 +267,9 @@ export default function PrintAdmin() {
         setPrinterLine(statusLine(st));
         say("Printer reconnected by USB (automatic)");
       } catch (e) {
-        say(`Couldn't reconnect by itself: ${msg(e)}. Tap Connect USB.`);
+        say(/claim/i.test(msg(e))
+          ? "The printer is busy in another tab or app on this computer. Use that tab, or close it and tap Connect USB here."
+          : `Couldn't reconnect by itself: ${msg(e)}. Tap Connect USB.`);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -312,8 +343,10 @@ export default function PrintAdmin() {
     let alive = true;
     let t: ReturnType<typeof setTimeout> | undefined;
     const beat = async () => {
-      // a device that has never held the printer doesn't speak for the station
-      if (live.current.link || live.current.station) {
+      // a device that has never held the printer doesn't speak for the station, and neither does a
+      // second tab while another tab of this browser has the printer
+      const quietTab = !live.current.link && Date.now() - heardPrinterAt.current < OTHER_TAB_GONE_MS;
+      if (live.current.link || (live.current.station && !quietTab)) {
         const ok = await queue({ action: "report", report: reportRef.current() }).then(
           () => true,
           () => false
@@ -332,7 +365,7 @@ export default function PrintAdmin() {
 
   // not the station: read what the station last reported (the same answer /api/booth/health gives a watcher)
   useEffect(() => {
-    if (link || isStation) {
+    if (link || (isStation && !otherTab)) {
       setRemote(null);
       return;
     }
@@ -356,7 +389,7 @@ export default function PrintAdmin() {
       alive = false;
       clearTimeout(t);
     };
-  }, [link, isStation]);
+  }, [link, isStation, otherTab]);
 
   // the loop: refresh the list, keep the printer, print what's paid
   useEffect(() => {
@@ -482,7 +515,7 @@ export default function PrintAdmin() {
           ? { emoji: "⏸️", tone: "from-neutral-600 to-neutral-800 text-white", title: "Paused", sub: waiting.length ? `${plural(waiting.length, "paid order")} waiting` : "Nothing prints until you start" }
           : { emoji: "✨", tone: "from-emerald-600 to-teal-600 text-white", title: "Ready to print", sub: waiting.length ? `${waiting.length} waiting, starting…` : "Waiting for the next order" };
   // another device (the owner's phone): the big card is the station's own report, not this device's
-  const remoteMode = !link && !isStation;
+  const remoteMode = !link && (!isStation || otherTab);
   const r = remote;
   const who = r?.device ?? "Print station";
   const seen = r?.heartbeatSeconds == null ? null : r.heartbeatSeconds < 90 ? `${r.heartbeatSeconds}s ago` : `${Math.round(r.heartbeatSeconds / 60)} min ago`;
@@ -549,7 +582,7 @@ export default function PrintAdmin() {
                   {p}
                 </p>
               ))}
-              <p className="text-xs font-semibold opacity-80">This device shows the print station live. It doesn&apos;t print itself.</p>
+              <p className="text-xs font-semibold opacity-80">{otherTab ? "Another tab on this computer has the printer. This tab shows it live: close it to keep one." : "This device shows the print station live. It doesn't print itself."}</p>
             </div>
           )}
           {current && (
@@ -743,7 +776,7 @@ export default function PrintAdmin() {
                 This device is the print station. Printer{link ? ` (${link.kind})` : ""}: {link ? printerLine : lastDevice.current ? printerLine : "Not connected"}
               </p>
             )}
-            {!link && isStation && (
+            {!link && isStation && !otherTab && (
               <button className="font-bold underline" onClick={() => setIsStation(false)}>
                 This device isn&apos;t the print station (show the station instead)
               </button>
