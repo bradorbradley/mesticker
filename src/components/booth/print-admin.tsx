@@ -233,6 +233,16 @@ export default function PrintAdmin() {
     [api, queue, say]
   );
 
+  // heartbeat: what this station sees, for the owner (and remote help) to read. On its own timer, not in
+  // the print loop, so it keeps going while a sheet prints (several minutes) and a quiet station means a dead one.
+  useEffect(() => {
+    if (!key) return;
+    const beat = () => queue({ action: "report", report: reportRef.current() }).catch(() => {});
+    beat();
+    const t = setInterval(beat, 5000);
+    return () => clearInterval(t);
+  }, [key, queue]);
+
   // the loop: refresh the list, keep the printer, print what's paid
   useEffect(() => {
     if (!key) return;
@@ -251,8 +261,6 @@ export default function PrintAdmin() {
           if (alive) setQueueError(msg(e));
         }
         const { link: l, auto: on } = live.current;
-        // heartbeat: what this station sees, for the owner (and remote help) to read
-        queue({ action: "report", report: reportRef.current() }).catch(() => {});
         if (!l && lastDevice.current && !live.current.working) {
           // dropped (phone slept, cable bumped): take it back without a tap when the browser allows
           try {

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { orderProgress } from "@/lib/booth-queue";
+import { warnIfStationQuiet } from "@/lib/station-health";
 
 /**
  * GET ?id=<order uuid> → where a guest's order is: in line (and how many
@@ -16,6 +17,8 @@ export async function GET(request: NextRequest) {
   try {
     const progress = await orderProgress(id);
     if (!progress) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    // a guest is watching an order the station should be on: check the station is still there
+    if (progress.verified && (progress.status === "queued" || progress.status === "printing")) after(() => warnIfStationQuiet("guest waiting"));
     return NextResponse.json(progress, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     console.error("[booth/order-status]", e);
