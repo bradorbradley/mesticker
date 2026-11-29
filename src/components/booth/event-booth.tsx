@@ -501,16 +501,17 @@ function Notes() {
 }
 
 function Snow() {
-  const flakes = Array.from({ length: 28 }, (_, i) => i);
+  const flakes = Array.from({ length: 16 }, (_, i) => i);
   return (
     <div className="pointer-events-none absolute inset-0 z-[5]">
       {flakes.map((i) => (
         <motion.span
           key={i}
           className="absolute block rounded-full bg-white/80"
-          style={{ left: `${(i * 37) % 100}%`, width: 4 + (i % 4) * 2, height: 4 + (i % 4) * 2 }}
-          initial={{ top: "-5%" }}
-          animate={{ top: "105%", x: [0, i % 2 ? 12 : -12, 0] }}
+          // transform only (GPU): animating `top` re-laid out the page every frame and made touch feel slow
+          style={{ left: `${(i * 37) % 100}%`, top: 0, width: 4 + (i % 4) * 2, height: 4 + (i % 4) * 2, willChange: "transform" }}
+          initial={{ y: "-5vh" }}
+          animate={{ y: "105vh", x: [0, i % 2 ? 12 : -12, 0] }}
           transition={{ duration: 6 + (i % 5), repeat: Infinity, delay: (i % 9) * 0.7, ease: "linear" }}
         />
       ))}
