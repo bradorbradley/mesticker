@@ -52,7 +52,18 @@ export default function PrintAdmin() {
   const [link, setLink] = useState<Link | null>(null);
   const [printerLine, setPrinterLine] = useState("Not connected");
   const [connecting, setConnecting] = useState(false);
-  const [auto, setAuto] = useState(true);
+  const [auto, setAutoState] = useState(true);
+  const setAuto = (on: boolean) => {
+    setAutoState(on);
+    try {
+      localStorage.setItem("mesticker-auto-print", on ? "1" : "0");
+    } catch {}
+  };
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("mesticker-auto-print") === "0") setAutoState(false);
+    } catch {}
+  }, []);
   const [eventFree, setEventFree] = useState<boolean | null>(null);
   const [savingEvent, setSavingEvent] = useState(false);
   const [current, setCurrent] = useState<Current | null>(null);
@@ -140,6 +151,29 @@ export default function PrintAdmin() {
       setConnecting(false);
     }
   }
+
+  // On load (and after a refresh): take back the USB printer this browser was already allowed to use,
+  // with no click and no pop-up. Only the very first connection on a laptop needs the Connect button.
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (!key || autoTried.current) return;
+    autoTried.current = true;
+    (async () => {
+      try {
+        const device = await usb.findGranted();
+        if (!device || live.current.link) return;
+        const next = await open("USB", device);
+        const st = await next.printer.status();
+        lastDevice.current = { kind: "USB", device };
+        setLink(next);
+        setPrinterLine(statusLine(st));
+        say("Printer reconnected by USB (automatic)");
+      } catch (e) {
+        say(`Couldn't reconnect by itself: ${msg(e)}. Tap Connect USB.`);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 
   const statusLine = (st: Status) => (st.alerts.length ? `Needs attention: ${describeAlerts(st.alerts)}` : st.state === 20 || st.state === 30 ? "Ready" : `${st.label} · ${st.subLabel}`);
 
@@ -325,6 +359,16 @@ export default function PrintAdmin() {
       <section className={`rounded-2xl p-4 text-white ${banner.tone}`}>
         <p className="text-2xl font-extrabold">{banner.text}</p>
         <p className="text-sm opacity-90">{banner.sub}</p>
+        {link && !auto && (
+          <button className="mt-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" onClick={() => setAuto(true)}>
+            ▶ Start printing
+          </button>
+        )}
+        {!link && can.usb && (
+          <button className="mt-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" disabled={connecting} onClick={() => connect("USB")}>
+            Connect USB
+          </button>
+        )}
         <p className="mt-1 text-xs opacity-80">
           {waiting.length} waiting · {printedCount.current} sheet{printedCount.current === 1 ? "" : "s"} printed since this page opened
         </p>
