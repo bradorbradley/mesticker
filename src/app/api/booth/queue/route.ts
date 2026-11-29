@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { awaitingPayment, bumpOrder, claimNext, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
+import { logHealth, stationHealth } from "@/lib/station-health";
 
 /**
  * Print queue for the booth's print station (the Mac next to the PixCut).
@@ -80,7 +81,8 @@ export async function POST(request: NextRequest) {
     // the station's heartbeat (every few seconds): what it sees right now
     if (action === "report") {
       const r = body.report ?? {};
-      await saveStationReport({
+      const prev = await loadStationReport().catch(() => null);
+      const report = {
         at: new Date().toISOString(),
         connected: r.connected === true,
         kind: typeof r.kind === "string" ? r.kind.slice(0, 30) : null,
@@ -92,7 +94,17 @@ export async function POST(request: NextRequest) {
         printedThisSession: Number(r.printedThisSession) || 0,
         log: Array.isArray(r.log) ? r.log.slice(0, 15).map((l: unknown) => String(l).slice(0, 200)) : [],
         agent: String(request.headers.get("user-agent") ?? "").slice(0, 160),
-      });
+      };
+      await saveStationReport(report);
+      // the floor's health in the runtime log: once a minute, and right away when the station's state changes
+      const changed = !prev
+        || prev.connected !== report.connected
+        || prev.printer !== report.printer
+        || prev.auto !== report.auto
+        || prev.alerts.join() !== report.alerts.join()
+        || (prev.current?.id ?? "") !== (report.current?.id ?? "");
+      const newMinute = !prev || Math.floor(Date.parse(prev.at) / 60_000) !== Math.floor(Date.parse(report.at) / 60_000);
+      if (changed || newMinute) after(() => stationHealth().then((h) => logHealth(h, changed ? "station changed" : "heartbeat")).catch(() => {}));
       return NextResponse.json({ ok: true });
     }
     // the station asks before each sheet: still mine to print?
