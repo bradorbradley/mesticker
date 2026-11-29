@@ -123,6 +123,7 @@ export function squareOf(t) {
  * Build the test sheet. `align` = the correction currently in use, so printing it again after
  * saving shows whether the correction worked (every ruler should then read 0).
  * Returns { jpeg, plt, preview, stats }.
+ * @param {{ align?: { downMm?: number, rightMm?: number } | null, light?: boolean }} [opts]
  */
 export async function buildCalibrationSheet({ align = null, light = false } = {}) {
   const fix = normalizeAlign(align);
