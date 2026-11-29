@@ -28,10 +28,17 @@ function ensureTable() {
   return ready;
 }
 
+/** Read only: until a correction is first saved there's no table, which means no correction. */
 export async function getPrinterAlign(): Promise<PrinterAlign> {
   if (!process.env.DATABASE_URL) return g.__printerAlign ?? ZERO;
-  await ensureTable();
-  const rows = await getDb()`SELECT down_mm, right_mm, updated_at FROM booth_printer WHERE id = 1`;
+  let rows: Record<string, unknown>[];
+  try {
+    rows = await getDb()`SELECT down_mm, right_mm, updated_at FROM booth_printer WHERE id = 1`;
+  } catch (e) {
+    const noTable = (e as { code?: string })?.code === "42P01" || /booth_printer.*does not exist/i.test(String((e as Error)?.message));
+    if (noTable) return ZERO;
+    throw e;
+  }
   if (!rows.length) return ZERO;
   return { ...normalizeAlign({ downMm: rows[0].down_mm, rightMm: rows[0].right_mm }), updatedAt: new Date(rows[0].updated_at as string).toISOString() };
 }
