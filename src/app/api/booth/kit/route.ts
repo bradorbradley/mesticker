@@ -8,6 +8,7 @@ import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 import { enqueue, type QueueItem } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 import { parseSheets } from "@/lib/booth-config";
+import { warnIfStationQuiet } from "@/lib/station-health";
 
 /**
  * A Liene kit: the numbered sheet guide + the 8 images (already uploaded),
@@ -99,6 +100,8 @@ async function queueOrder(order: OrderIn, kitUrl: string, guides: string[], item
   const verified = checkoutId ? await checkoutPaid(checkoutId, productId) : freeEventOrder || (await isFreeEvent());
   try {
     await enqueue({ id, boothId: process.env.BOOTH_ID || "booth-1", productId, checkoutId, verified, kitUrl, guideUrl: guides[0] ?? null, guides, items, frame: okUrl(order.frame) ? order.frame : null });
+    // a paid order on a station that's gone quiet: say so in the log (the station can't)
+    if (verified) after(() => warnIfStationQuiet("paid order arrived"));
     return true;
   } catch (e) {
     console.error("[booth/kit] enqueue failed:", e);

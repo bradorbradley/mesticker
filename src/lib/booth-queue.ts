@@ -460,3 +460,76 @@ export async function loadStationReport(): Promise<(StationReport & { secondsAgo
   const data = typeof rows[0].data === "string" ? JSON.parse(rows[0].data) : rows[0].data;
   return { ...(data as StationReport), secondsAgo: Number(rows[0].ago) };
 }
+
+/**
+ * Queue counts for the health check (src/lib/station-health.ts): no ids, no images.
+ * "Waiting" and "printing" count only orders the station is allowed to print (paid, or a free event).
+ */
+export interface QueueStats {
+  waiting: number;
+  oldestWaitSeconds: number | null;
+  printing: number;
+  /** the longest-running order on the printer, and how many sheets it has */
+  printingSeconds: number | null;
+  printingSheets: number;
+  doneLastHour: number;
+  /** failures in the last hour, not counting the owner's own cancels */
+  failedLastHour: number;
+  lastFailure: string | null;
+  /** orders confirmed paid by Stripe in the last hour (to compare with Stripe's own count) */
+  paidLastHour: number;
+}
+const OWNER_CANCEL = "cancelled by the owner";
+export async function queueStats(): Promise<QueueStats> {
+  const sheetsOf = (productId: string) => Math.max(1, productId.split("+").filter(Boolean).length);
+  if (inMemory()) {
+    const now = Date.now();
+    const all = [...memory().values()];
+    const hour = (iso: string | null) => !!iso && now - Date.parse(iso) < 3600_000;
+    const waiting = all.filter((o) => o.status === "queued" && o.verified);
+    const printing = all.filter((o) => o.status === "printing").sort((a, b) => (a.claimedAt ?? "").localeCompare(b.claimedAt ?? ""));
+    const failed = all.filter((o) => o.status === "failed" && hour(o.doneAt) && o.error !== OWNER_CANCEL).sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
+    const oldest = waiting.map((o) => Date.parse(o.createdAt)).sort((a, b) => a - b)[0];
+    return {
+      waiting: waiting.length,
+      oldestWaitSeconds: oldest ? Math.round((now - oldest) / 1000) : null,
+      printing: printing.length,
+      printingSeconds: printing[0]?.claimedAt ? Math.round((now - Date.parse(printing[0].claimedAt)) / 1000) : null,
+      printingSheets: printing[0] ? sheetsOf(printing[0].productId) : 0,
+      doneLastHour: all.filter((o) => o.status === "done" && hour(o.doneAt)).length,
+      failedLastHour: failed.length,
+      lastFailure: failed[0]?.error ?? null,
+      paidLastHour: all.filter((o) => o.verified && o.checkoutId && hour(o.createdAt)).length,
+    };
+  }
+  await ensureTable();
+  const sql = getDb();
+  const [counts, top, fail] = await Promise.all([
+    sql`SELECT
+          COUNT(*) FILTER (WHERE status = 'queued' AND verified)::int AS waiting,
+          EXTRACT(EPOCH FROM NOW() - MIN(created_at) FILTER (WHERE status = 'queued' AND verified))::int AS oldest_wait,
+          COUNT(*) FILTER (WHERE status = 'printing')::int AS printing,
+          COUNT(*) FILTER (WHERE status = 'done' AND done_at > NOW() - INTERVAL '1 hour')::int AS done_hour,
+          COUNT(*) FILTER (WHERE status = 'failed' AND done_at > NOW() - INTERVAL '1 hour' AND error IS DISTINCT FROM ${OWNER_CANCEL})::int AS failed_hour,
+          COUNT(*) FILTER (WHERE verified AND checkout_id IS NOT NULL AND created_at > NOW() - INTERVAL '1 hour')::int AS paid_hour
+        FROM booth_queue`,
+    sql`SELECT EXTRACT(EPOCH FROM NOW() - claimed_at)::int AS secs, product_id FROM booth_queue WHERE status = 'printing' ORDER BY claimed_at LIMIT 1`,
+    sql`SELECT error FROM booth_queue
+        WHERE status = 'failed' AND done_at > NOW() - INTERVAL '1 hour' AND error IS DISTINCT FROM ${OWNER_CANCEL}
+        ORDER BY done_at DESC LIMIT 1`,
+  ]);
+  const c = (counts[0] ?? {}) as Row;
+  const t = top[0] as Row | undefined;
+  const num = (v: unknown) => (v == null ? null : Number(v));
+  return {
+    waiting: Number(c.waiting) || 0,
+    oldestWaitSeconds: num(c.oldest_wait),
+    printing: Number(c.printing) || 0,
+    printingSeconds: t ? num(t.secs) : null,
+    printingSheets: t ? sheetsOf(String(t.product_id)) : 0,
+    doneLastHour: Number(c.done_hour) || 0,
+    failedLastHour: Number(c.failed_hour) || 0,
+    lastFailure: (fail[0] as Row | undefined)?.error ? String((fail[0] as Row).error) : null,
+    paidLastHour: Number(c.paid_hour) || 0,
+  };
+}
