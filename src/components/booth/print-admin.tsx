@@ -45,11 +45,15 @@ const ago = (iso: string | null) => {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 };
 
+type Remote = { connected: boolean; printer: string; auto: boolean; secondsAgo?: number; current: { id: string; text: string } | null };
+
 export default function PrintAdmin() {
   const [key, setKey] = useState<string | null>(null);
   const [keyDraft, setKeyDraft] = useState("");
   const [can, setCan] = useState({ usb: false, ble: false, fast: false });
   const [link, setLink] = useState<Link | null>(null);
+  /** on a remote (a phone): what the station by the printer last reported */
+  const [remote, setRemote] = useState<Remote | null>(null);
   const [printerLine, setPrinterLine] = useState("Not connected");
   const [connecting, setConnecting] = useState(false);
   const [auto, setAutoState] = useState(true);
@@ -199,6 +203,9 @@ export default function PrintAdmin() {
           setCurrent({ id: order.id, sheet: s + 1, sheets: total, text: "Sending to printer", progress: 0, preview: job.preview });
           queue({ action: "progress", id: order.id, stage: "printing", detail: "sending to the printer" }).catch(() => {});
           say(`  ${Math.round((Date.now() - t0) / 1000)}s  sheet ${s + 1} ready, sending`);
+          // each chunk is acknowledged by the printer, so the first try skips most of the vendor's pause
+          // between chunks (about 20s less before the printer starts); a retry goes back to the vendor's pace
+          (l.printer as unknown as { chunkDelayMs?: number }).chunkDelayMs = order.attempts > 1 ? 120 : 30;
           let lastText = "";
           await l.printer.printAndCut(unb64(job.jpeg), unb64(job.plt), {
             onStatus: (u) => {
@@ -235,13 +242,34 @@ export default function PrintAdmin() {
 
   // heartbeat: what this station sees, for the owner (and remote help) to read. On its own timer, not in
   // the print loop, so it keeps going while a sheet prints (several minutes) and a quiet station means a dead one.
+  // Only the device that has held the printer reports: a phone with this page open is a remote, and
+  // must not overwrite the laptop's "connected" with its own "not connected".
   useEffect(() => {
-    if (!key) return;
-    const beat = () => queue({ action: "report", report: reportRef.current() }).catch(() => {});
+    if (link) {
+      try {
+        localStorage.setItem("mesticker-is-station", "1");
+      } catch {}
+    }
+  }, [link]);
+  useEffect(() => {
+    const isStation = () => {
+      try {
+        return localStorage.getItem("mesticker-is-station") === "1";
+      } catch {
+        return false;
+      }
+    };
+    const beat = () => {
+      if (isStation()) queue({ action: "report", report: reportRef.current() }).catch(() => {});
+      else
+        api("/api/booth/queue?station=1")
+          .then((d: { station?: Remote | null }) => setRemote(d.station ?? null))
+          .catch(() => {});
+    };
     beat();
     const t = setInterval(beat, 5000);
     return () => clearInterval(t);
-  }, [key, queue]);
+  }, [queue, api]);
 
   // the loop: refresh the list, keep the printer, print what's paid
   useEffect(() => {
@@ -350,7 +378,16 @@ export default function PrintAdmin() {
   const waiting = orders.filter((o) => o.status === "queued" && o.id !== current?.id && o.verified);
   reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, log: log.slice(0, 15) });
   // one plain sentence about what's going on, big and colored
-  const banner = !link
+  const remoteLive = !link && !!remote?.connected && (remote.secondsAgo ?? 999) < 40;
+  const banner = remoteLive && remote
+    ? remote.current
+      ? { tone: "bg-violet-600", text: `Laptop is printing order ${remote.current.id.slice(-6)}`, sub: remote.current.text }
+      : remote.printer !== "Ready"
+        ? { tone: "bg-amber-500", text: "Printer needs attention", sub: remote.printer }
+        : !remote.auto
+          ? { tone: "bg-neutral-700", text: "Laptop is paused", sub: "Turn Auto-print on at the laptop." }
+          : { tone: "bg-green-600", text: "Laptop station ready", sub: "This device is a remote. Orders print from the laptop by the printer." }
+    : !link
     ? { tone: "bg-red-600", text: "Printer not connected", sub: "Tap Connect USB below. Close StixCut first." }
     : current
       ? { tone: "bg-violet-600", text: `Printing order ${current.id.slice(-6)}`, sub: current.text }
@@ -380,7 +417,7 @@ export default function PrintAdmin() {
             ▶ Start printing
           </button>
         )}
-        {!link && can.usb && (
+        {!link && !remoteLive && can.usb && (
           <button className="mt-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" disabled={connecting} onClick={() => connect("USB")}>
             Connect USB
           </button>

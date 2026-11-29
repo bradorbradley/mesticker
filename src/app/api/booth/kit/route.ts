@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
   const rate = checkRateLimit(`booth-kit:${getClientIP(request)}`, 200, 60 * 60 * 1000);
   if (!rate.allowed) return NextResponse.json({ error: "Slow down" }, { status: 429 });
   try {
-    const { guide, guides: guideList, items, order } = await request.json();
+    const { guide, guides: guideList, items, order, sinceSnapMs } = await request.json();
     if (!Array.isArray(items) || !items.length || items.length > 48) return NextResponse.json({ error: "Bad kit" }, { status: 400 });
     const num = (v: unknown) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : undefined);
     const clean: QueueItem[] = items.map((it: Record<string, unknown>, i: number) => {
@@ -133,6 +133,7 @@ export async function POST(request: NextRequest) {
     const origin = envOrigin && !envOrigin.includes("localhost") ? envOrigin.replace(/\/$/, "") : request.nextUrl.origin;
     const url = `${origin}/booth/kit?m=${encodeURIComponent(manifest)}`;
     const queued = order ? await queueOrder(order, url, guides, clean) : false;
+    if (order && typeof sinceSnapMs === "number") console.log(`[booth-timing] order ${String(order.id).slice(-6)} queued ${Math.round(sinceSnapMs / 1000)}s after the photo`);
     return NextResponse.json({ url, queued });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Kit failed" }, { status: 400 });

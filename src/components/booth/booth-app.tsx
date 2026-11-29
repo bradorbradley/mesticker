@@ -564,6 +564,11 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ image, styleId: styleRef.current, provider: modelRef.current.hero, theme: themeRef.current }),
     });
+    snapAt = Date.now();
+    // the sharp print copy starts with the snap (not after the cartoon shows), so the order isn't held
+    // waiting on it: up to 30s sooner at the printer. Needs a fixed style; "random" is only known after.
+    const earlyCopy = styleRef.current !== "random";
+    if (earlyCopy) startPrintCopy(image, styleRef.current);
     variantPhoto.current = image;
     peopleRef.current = 1;
     setPeople(1);
@@ -590,7 +595,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
       if (!res.ok) throw new Error(data.error || "Something went wrong");
       setSticker(data.generatedImage);
       setLastGen({ provider: data.provider, model: data.model, ms: data.ms });
-      startPrintCopy(image, data.stylePreset);
+      if (!earlyCopy) startPrintCopy(image, data.stylePreset);
       try {
         localStorage.setItem("mesticker-booth-gen-ms", String(data.ms));
       } catch {}
@@ -1185,7 +1190,7 @@ function TopBar({
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = STEP_LABELS.findIndex((s) => s.steps.includes(step));
   return (
-    <header className="flex shrink-0 items-center justify-between" style={{ height: `max(56px, ${u(6.5)})`, padding: `0 ${u(3)}`, gap: u(1.5) }}>
+    <header className="flex shrink-0 items-center justify-between short:!h-10" style={{ height: `max(56px, ${u(6.5)})`, padding: `0 ${u(3)}`, gap: u(1.5) }}>
       <div
         className="font-fun shrink-0 font-bold"
         style={{ fontSize: `max(17px, ${u(2.6)})` }}
@@ -1897,6 +1902,9 @@ type PrintOrder = {
   frame?: string;
 };
 
+/** when the current guest's photo was taken: how long snap-to-queue takes goes in the server log */
+let snapAt = 0;
+
 const newOrderId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `o-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -1920,6 +1928,7 @@ async function sendKit(guides: string[], kit: KitItem[], order: PrintOrder): Pro
       guides: guideUrls,
       items: kit.map((k) => ({ sheet: k.sheet, n: k.n, url: urlOf.get(k.src), x: k.x, y: k.y, w: k.w, h: k.h, ...(k.brand ? { brand: true } : {}) })),
       order,
+      sinceSnapMs: snapAt ? Date.now() - snapAt : null,
     }),
   });
   const data = await res.json();

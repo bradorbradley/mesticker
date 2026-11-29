@@ -20,7 +20,7 @@ export const SHEET = { w: 1200, h: 2100, padX: 8, padY: 14, rasterW: 1216, raste
 export const MAX_JPEG_BYTES = 1024 * 1024;
 
 const CHUNK_EXTLEN = 4075; // 4096-byte transfers including the header line
-const CHUNK_DELAY_MS = 120; // matches the vendor app's pacing
+const CHUNK_DELAY_MS = 120; // the vendor app's pacing; every chunk is acknowledged, so `chunkDelayMs` on the instance may go lower
 // Constant hash seen in captures; the firmware does not appear to verify it.
 const CAPTURED_HASH = '26b8714aea78792854637621ad5cf1c4ed31ad1f';
 const CAPTURED_UUID = 'f45d69a1da22727c26aa863ea657de8b32a501f2';
@@ -217,7 +217,8 @@ export class PixCut {
       }
       if (/\bER\b/.test(ack)) throw new Error(`printer refused chunk ${i + 1}: ${ack.trim()}`);
       onProgress((i + 1) / chunks.length);
-      if (CHUNK_DELAY_MS) await sleep(CHUNK_DELAY_MS);
+      const pause = this.chunkDelayMs ?? CHUNK_DELAY_MS;
+      if (pause) await sleep(pause);
     }
   }
 
