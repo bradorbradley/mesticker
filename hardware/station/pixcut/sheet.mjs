@@ -187,9 +187,9 @@ export async function buildSheet(sheet, { light = false, needGuide = true, frame
 
   // preview for a human: the print with the cut lines in magenta
   const svgPaths = cut.contours.map((c) => `<path d="M${c.outer.map((p) => `${p.x},${p.y}`).join("L")}Z" fill="none" stroke="#ff00aa" stroke-width="2"/>`).join("");
-  const preview = await sharp(Buffer.from(data), { raw: { width: SHEET.w, height: SHEET.h, channels: 4 } })
-    .flatten({ background: "#ffffff" })
-    .composite([{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${SHEET.w}" height="${SHEET.h}">${svgPaths}</svg>`) }])
+  // (the printed trim is in it too, so what the operator sees is what prints)
+  const preview = await sharp({ create: { width: SHEET.w, height: SHEET.h, channels: 4, background: "#ffffff" } })
+    .composite([...under, { input: stickersPng, left: 0, top: 0 }, { input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${SHEET.w}" height="${SHEET.h}">${svgPaths}</svg>`) }])
     .png()
     .toBuffer();
 
