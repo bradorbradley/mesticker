@@ -14,6 +14,7 @@ import * as ble from "../../../hardware/station/pixcut/ble.mjs";
 import * as fast from "../../../hardware/station/pixcut/stream.mjs";
 import { PixCut, describeAlerts } from "../../../hardware/station/pixcut/protocol.mjs";
 import type { QueueOrder } from "@/lib/booth-queue";
+import { LOW_SUPPLY, PRINTS_PER_INK, SHEETS_PER_LOAD } from "@/lib/supplies";
 
 type Status = { state: number; sub: number; alerts: number[]; label: string; subLabel: string };
 type JobUpdate = { phase: string; text: string; progress?: number };
@@ -27,6 +28,25 @@ type Current = { id: string; sheet: number; sheets: number; text: string; progre
 type PrintJob = { ok: boolean; issues: string[]; jpeg?: string; plt?: string; preview?: string; error?: string };
 
 const KEY = "mesticker-station-key";
+/** "Open booth" opens tonight's event booth; the regular one is under Behind the scenes. */
+const BOOTH_PATH = "/booth/christmascarol";
+const PAPER_KEY = "mesticker-paper-left";
+const INK_KEY = "mesticker-ink-left";
+const readCount = (k: string): number | null => {
+  try {
+    const v = localStorage.getItem(k);
+    const n = v == null || v === "" ? NaN : Number(v);
+    return Number.isFinite(n) ? Math.max(0, Math.round(n)) : null;
+  } catch {
+    return null;
+  }
+};
+const saveCount = (k: string, n: number | null) => {
+  try {
+    if (n == null) localStorage.removeItem(k);
+    else localStorage.setItem(k, String(n));
+  } catch {}
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -70,7 +90,34 @@ export default function PrintAdmin() {
   const [orders, setOrders] = useState<QueueOrder[]>([]);
   const [queueError, setQueueError] = useState("");
   const [log, setLog] = useState<string[]>([]);
-  const [booth, setBooth] = useState(false);
+  const [booth, setBooth] = useState<string | null>(null);
+  const [beatOk, setBeatOk] = useState<boolean | null>(null);
+  // paper and ink: the printer doesn't report them, so this page counts (set on load/swap, one less per sheet)
+  const [paper, setPaperState] = useState<number | null>(null);
+  const [ink, setInkState] = useState<number | null>(null);
+  useEffect(() => {
+    setPaperState(readCount(PAPER_KEY));
+    setInkState(readCount(INK_KEY));
+  }, []);
+  const setPaper = (n: number) => {
+    const v = Math.max(0, Math.min(99, Math.round(n)));
+    saveCount(PAPER_KEY, v);
+    setPaperState(v);
+  };
+  const setInk = (n: number) => {
+    const v = Math.max(0, Math.min(99, Math.round(n)));
+    saveCount(INK_KEY, v);
+    setInkState(v);
+  };
+  const usedSheet = useCallback(() => {
+    const less = (k: string) => (n: number | null) => {
+      const v = n == null ? null : Math.max(0, n - 1);
+      saveCount(k, v);
+      return v;
+    };
+    setPaperState(less(PAPER_KEY));
+    setInkState(less(INK_KEY));
+  }, []);
 
   // the print loop reads these, so it never works from a stale render
   const live = useRef({ key, link, auto, working: false });
@@ -216,6 +263,7 @@ export default function PrintAdmin() {
           });
           localStorage.setItem(printedKey(order.id), JSON.stringify([...printedSheets(order.id), s]));
           printedCount.current += 1;
+          usedSheet();
         }
         await queue({ action: "done", id: order.id });
         localStorage.removeItem(printedKey(order.id));
@@ -230,7 +278,7 @@ export default function PrintAdmin() {
         setCurrent(null);
       }
     },
-    [api, queue, say]
+    [api, queue, say, usedSheet]
   );
 
   // heartbeat: what this station sees, for the owner (and remote help) to read. On its own timer, not in
@@ -242,8 +290,13 @@ export default function PrintAdmin() {
     let alive = true;
     let t: ReturnType<typeof setTimeout> | undefined;
     const beat = async () => {
-      await queue({ action: "report", report: reportRef.current() }).catch(() => {});
-      if (alive) t = setTimeout(beat, 5000);
+      const ok = await queue({ action: "report", report: reportRef.current() }).then(
+        () => true,
+        () => false
+      );
+      if (!alive) return;
+      setBeatOk(ok);
+      t = setTimeout(beat, 5000);
     };
     beat();
     return () => {
@@ -339,189 +392,267 @@ export default function PrintAdmin() {
 
   if (key === null) {
     return (
-      <main className="mx-auto max-w-md space-y-4 p-6 text-neutral-900">
-        <h1 className="text-2xl font-extrabold">Booth admin</h1>
-        <p className="text-sm text-neutral-600">Enter the station key to run the printer from this device.</p>
-        <input className="w-full rounded-xl border border-neutral-300 p-3" type="password" placeholder="Station key" value={keyDraft} onChange={(e) => setKeyDraft(e.target.value)} />
-        <button
-          className="w-full rounded-xl bg-violet-600 p-3 font-semibold text-white disabled:opacity-40"
-          disabled={!keyDraft.trim()}
-          onClick={() => {
-            localStorage.setItem(KEY, keyDraft.trim());
-            setKey(keyDraft.trim());
-          }}
-        >
-          Continue
-        </button>
+      <main className="booth min-h-dvh">
+        <div className="mx-auto max-w-md space-y-4 p-6">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/booth/mascot.webp" alt="" className="die-cut mx-auto h-32 object-contain" />
+          <h1 className="font-fun text-center text-3xl font-bold">
+            <span className="pop">Print floor</span>
+          </h1>
+          <p className="text-center text-sm font-semibold text-[var(--ink-2)]">Enter the station key to run the printer from this device.</p>
+          <input className="w-full select-text rounded-2xl border-2 border-[#e4dcff] bg-white p-3 text-base" type="password" placeholder="Station key" value={keyDraft} onChange={(e) => setKeyDraft(e.target.value)} />
+          <button
+            className="btn btn-main w-full"
+            disabled={!keyDraft.trim()}
+            onClick={() => {
+              localStorage.setItem(KEY, keyDraft.trim());
+              setKey(keyDraft.trim());
+            }}
+          >
+            Continue
+          </button>
+        </div>
       </main>
     );
   }
 
   const waiting = orders.filter((o) => o.status === "queued" && o.id !== current?.id && o.verified);
-  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, log: log.slice(0, 15) });
-  // one plain sentence about what's going on, big and colored
-  const banner = !link
-    ? { tone: "bg-red-600", text: "Printer not connected", sub: "Tap Connect USB below. Close StixCut first." }
+  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, paperLeft: paper, inkLeft: ink, log: log.slice(0, 15) });
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  // the one big answer to "is it OK?", colored, with the one thing to tap
+  const hero = !link
+    ? { emoji: "🔌", tone: "from-red-600 to-pink-600 text-white", title: "Printer not connected", sub: lastDevice.current ? printerLine : "Close StixCut, then tap Connect." }
     : current
-      ? { tone: "bg-violet-600", text: `Printing order ${current.id.slice(-6)}`, sub: current.text }
+      ? { emoji: "🖨️", tone: "from-[#7c5cfc] to-[#d63a83] text-white", title: `Printing sheet ${current.sheet} of ${current.sheets}`, sub: current.text }
       : printerLine !== "Ready"
-        ? { tone: "bg-amber-500", text: "Printer needs attention", sub: printerLine }
+        ? { emoji: "⚠️", tone: "from-amber-300 to-orange-400 text-[var(--ink)]", title: "Printer needs attention", sub: printerLine }
         : !auto
-          ? { tone: "bg-neutral-700", text: "Paused", sub: `${waiting.length} waiting. Turn Auto-print on to start.` }
-          : { tone: "bg-green-600", text: "Ready", sub: waiting.length ? `${waiting.length} waiting, starting…` : "Waiting for the next order" };
+          ? { emoji: "⏸️", tone: "from-neutral-600 to-neutral-800 text-white", title: "Paused", sub: waiting.length ? `${plural(waiting.length, "paid order")} waiting` : "Nothing prints until you start" }
+          : { emoji: "✨", tone: "from-emerald-600 to-teal-600 text-white", title: "Ready to print", sub: waiting.length ? `${waiting.length} waiting, starting…` : "Waiting for the next order" };
+  const online = queueError || beatOk === false ? false : beatOk;
+  const oldest = waiting.reduce<string | null>((m, o) => (!m || o.createdAt < m ? o.createdAt : m), null);
   const recent = orders.filter((o) => o.status !== "queued").sort((a, b) => (b.doneAt ?? b.claimedAt ?? b.createdAt).localeCompare(a.doneAt ?? a.claimedAt ?? a.createdAt)).slice(0, 12);
   const dot = link ? (printerLine === "Ready" ? "bg-green-500" : current ? "bg-violet-500" : "bg-amber-500") : "bg-red-500";
-  const btn = "rounded-xl px-4 py-3 text-base font-semibold disabled:opacity-40";
+  const heroBtn = "rounded-full bg-white px-6 py-3 font-fun text-lg font-bold text-[var(--ink)] shadow-md active:translate-y-0.5 disabled:opacity-50";
+  const ghostBtn = "rounded-full border-2 border-white/70 px-5 py-2.5 font-fun text-base font-semibold disabled:opacity-50";
+  const lowPaper = paper != null && paper <= LOW_SUPPLY;
+  const lowInk = ink != null && ink <= LOW_SUPPLY;
 
   return (
-    <main className="mx-auto max-w-2xl space-y-4 p-4 pb-24 text-neutral-900">
-      <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold">Booth admin</h1>
-        <button className={`${btn} bg-pink-600 text-white`} onClick={() => setBooth(true)}>
-          Open booth
-        </button>
-      </header>
-
-      <section className={`rounded-2xl p-4 text-white ${banner.tone}`}>
-        <p className="text-2xl font-extrabold">{banner.text}</p>
-        <p className="text-sm opacity-90">{banner.sub}</p>
-        {link && !auto && (
-          <button className="mt-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" onClick={() => setAuto(true)}>
-            ▶ Start printing
-          </button>
-        )}
-        {!link && can.usb && (
-          <button className="mt-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" disabled={connecting} onClick={() => connect("USB")}>
-            Connect USB
-          </button>
-        )}
-        <p className="mt-1 text-xs opacity-80">
-          {waiting.length} waiting · {printedCount.current} sheet{printedCount.current === 1 ? "" : "s"} printed since this page opened
-        </p>
-      </section>
-
-      <section className="space-y-3 rounded-2xl border border-neutral-200 p-4">
-        <div className="flex items-center gap-2">
-          <span className={`h-3 w-3 rounded-full ${dot}`} />
-          <p className="font-semibold">Printer{link ? ` (${link.kind})` : ""}</p>
-          <p className="text-sm text-neutral-600">{link ? printerLine : lastDevice.current ? printerLine : "Not connected"}</p>
-        </div>
-        {!link && (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <button className={`${btn} bg-violet-600 text-white`} disabled={connecting || !can.ble} onClick={() => connect("Bluetooth")}>
-                Connect Bluetooth
-              </button>
-              <button className={`${btn} bg-violet-600 text-white`} disabled={connecting || !can.usb} onClick={() => connect("USB")}>
-                Connect USB
-              </button>
+    <main className="booth min-h-dvh">
+      <div className="mx-auto max-w-2xl space-y-4 p-4 pb-24">
+        <header className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/booth/mascot.webp" alt="" className="die-cut h-12 w-12 shrink-0 object-contain" />
+            <div className="min-w-0">
+              <h1 className="font-fun text-2xl font-bold leading-none">
+                <span className="pop">Print floor</span>
+              </h1>
+              <p className="truncate text-xs font-semibold text-[var(--ink-2)]">MeSticker booth admin</p>
             </div>
-            {can.fast && (
-              <button className={`${btn} w-full bg-pink-600 text-white`} disabled={connecting} onClick={() => connect("Fast Bluetooth")}>
-                Fast connect (app)
-              </button>
-            )}
-            {!can.ble && !can.usb && <p className="text-sm text-neutral-600">This browser can&apos;t reach a printer. On iPhone or iPad, open this page in the free Bluefy browser. On Android or a laptop, use Chrome.</p>}
-            <p className="text-xs text-neutral-500">Close StixCut and the Liene app first: only one thing can hold the printer.</p>
-          </>
-        )}
-        <label className="flex items-center justify-between text-sm">
-          <span>
-            <b>Auto-print paid orders</b>
-            <br />
-            <span className="text-neutral-600">{auto ? "On: orders print as soon as they are paid" : "Paused: orders wait in line"}</span>
-          </span>
-          <input type="checkbox" className="h-6 w-6" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
-        </label>
-        <label className="flex items-center justify-between text-sm">
-          <span>
-            <b>Free event (prepaid)</b>
-            <br />
-            <span className="text-neutral-600">
-              {eventFree == null ? "Checking…" : eventFree ? "On: no payment on any booth or guest phone. Everything prints." : "Off: guests pay on their phone"}
-            </span>
-          </span>
-          <input type="checkbox" className="h-6 w-6" disabled={eventFree == null || savingEvent} checked={!!eventFree} onChange={(e) => saveEvent(e.target.checked)} />
-        </label>
-      </section>
-
-      {current && (
-        <section className="flex gap-4 rounded-2xl border-2 border-violet-500 p-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {current.preview && <img src={current.preview} alt="Sheet being printed, cut lines in pink" className="w-28 rounded-lg border border-neutral-200" />}
-          <div className="flex-1 space-y-2">
-            <p className="font-bold">
-              Printing order {current.id.slice(-6)} · sheet {current.sheet} of {current.sheets}
-            </p>
-            <p className="text-sm text-neutral-700">{current.text}</p>
-            {current.progress != null && (
-              <div className="h-3 overflow-hidden rounded-full bg-neutral-200">
-                <div className="h-full bg-violet-600 transition-all" style={{ width: `${Math.round(current.progress * 100)}%` }} />
-              </div>
-            )}
           </div>
-        </section>
-      )}
-
-      <section className="space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-bold">Waiting to print ({waiting.length})</h2>
-          <button
-            className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
-            disabled={!waiting.length && !current}
-            onClick={async () => {
-              setAuto(false);
-              const r = await queue({ action: "cancel_all" }).catch((e) => (say(msg(e)), null));
-              if (r) say(`Stopped: ${r.cancelled} order(s) cancelled, auto print paused. A sheet already inside the printer finishes.`);
-            }}
-          >
-            ⛔ Stop &amp; cancel all
+          <button className="btn btn-main shrink-0" onClick={() => setBooth(BOOTH_PATH)}>
+            🎄 Open booth
           </button>
+        </header>
+
+        <section className={`rounded-[28px] bg-gradient-to-br p-5 shadow-lg ${hero.tone}`}>
+          <div className="flex items-center gap-4">
+            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-white/25 text-4xl">{hero.emoji}</div>
+            <div className="min-w-0 flex-1">
+              <p className="font-fun text-3xl font-bold leading-tight">{hero.title}</p>
+              <p className="text-base font-semibold opacity-90">{hero.sub}</p>
+            </div>
+          </div>
+          {current && (
+            <div className="mt-4 flex items-center gap-4 rounded-2xl bg-white/15 p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {current.preview && <img src={current.preview} alt="Sheet being printed, cut lines in pink" className="w-20 rounded-lg border-2 border-white/70 bg-white" />}
+              <div className="flex-1 space-y-2">
+                <p className="text-sm font-semibold">Order {current.id.slice(-6)}</p>
+                {current.progress != null && (
+                  <div className="h-3 overflow-hidden rounded-full bg-white/30">
+                    <div className="h-full rounded-full bg-white transition-all" style={{ width: `${Math.round(current.progress * 100)}%` }} />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {link && !auto && !current && (
+            <button className={`${heroBtn} mt-4 w-full`} onClick={() => setAuto(true)}>
+              ▶ Start printing
+            </button>
+          )}
+          {!link && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {can.usb && (
+                <button className={heroBtn} disabled={connecting} onClick={() => connect("USB")}>
+                  Connect USB
+                </button>
+              )}
+              {can.ble && (
+                <button className={ghostBtn} disabled={connecting} onClick={() => connect("Bluetooth")}>
+                  Bluetooth
+                </button>
+              )}
+              {can.fast && (
+                <button className={ghostBtn} disabled={connecting} onClick={() => connect("Fast Bluetooth")}>
+                  Fast connect (app)
+                </button>
+              )}
+              {!can.ble && !can.usb && !can.fast && <p className="text-sm font-semibold">This browser can&apos;t reach a printer. On iPhone or iPad, open this page in the free Bluefy browser. On Android or a laptop, use Chrome.</p>}
+            </div>
+          )}
+        </section>
+
+        <div className="flex flex-wrap gap-2">
+          <Chip on={online} text={online === false ? "Station offline: can't reach the site" : online ? "Station online" : "Checking the site…"} />
+          <Chip on={!!link && printerLine === "Ready"} warn={!!link && printerLine !== "Ready"} text={link ? `Printer on ${link.kind}` : "Printer off"} />
+          <Chip on={auto} warn={!auto} text={auto ? "Auto-print on" : "Auto-print paused"} />
+          {eventFree != null && <Chip on text={eventFree ? "🎁 Free event" : "💳 Guests pay"} />}
         </div>
-        {queueError && <p className="text-sm text-red-600">Can&apos;t reach the order list: {queueError}</p>}
-        {!waiting.length && <p className="text-sm text-neutral-500">Nothing waiting.</p>}
-        {waiting.map((o, k) => (
-          <OrderRow
-            key={o.id}
-            o={o}
-            actions={
-              <>
-                {k > 0 && (
-                  <button className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold" onClick={() => queue({ action: "bump", id: o.id }).catch((e) => say(msg(e)))}>
-                    Print next
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Tile label="Waiting" value={String(waiting.length)} note={oldest ? `oldest ${ago(oldest)}` : "nobody in line"} />
+          <Tile label="Printed" value={String(printedCount.current)} note="since this page opened" />
+          <SupplyTile
+            label="Paper"
+            value={paper}
+            unit="sheets left"
+            tone={paper === 0 ? "bad" : lowPaper ? "warn" : undefined}
+            resetLabel={`Loaded ${SHEETS_PER_LOAD}`}
+            onReset={() => {
+              setPaper(SHEETS_PER_LOAD);
+              say(`Paper: loaded ${SHEETS_PER_LOAD} sheets`);
+            }}
+            onSet={setPaper}
+            ask="How many sheets are in the printer right now?"
+          />
+          <SupplyTile
+            label="Ink"
+            value={ink}
+            approx
+            unit="prints left"
+            tone={ink === 0 ? "bad" : lowInk ? "warn" : undefined}
+            resetLabel="New ink"
+            onReset={() => {
+              setInk(PRINTS_PER_INK);
+              say(`Ink: new cartridge, about ${PRINTS_PER_INK} prints`);
+            }}
+            onSet={setInk}
+            ask={`About how many prints are left in this cartridge? (a new one is about ${PRINTS_PER_INK})`}
+          />
+        </div>
+        {(lowPaper || lowInk) && (
+          <p className="rounded-2xl bg-amber-100 p-3 text-sm font-bold text-amber-900">
+            {[lowPaper && (paper === 0 ? "Out of paper: load more, then tap Loaded." : `Paper low: ${plural(paper ?? 0, "sheet")} left.`), lowInk && (ink === 0 ? "Ink may be out: swap it, then tap New ink." : `Ink low: about ${plural(ink ?? 0, "print")} left.`)]
+              .filter(Boolean)
+              .join(" ")}
+          </p>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Toggle on={auto} title="Auto-print" sub={auto ? "Paid orders print by themselves" : "Paused: orders wait in line"} onChange={setAuto} />
+          <Toggle
+            on={!!eventFree}
+            disabled={eventFree == null || savingEvent}
+            title="Free event"
+            sub={eventFree == null ? "Checking…" : eventFree ? "No payment anywhere, everything prints" : "Guests pay on their phone"}
+            onChange={(on) => {
+              if (on && !window.confirm("Turn on Free event? Every booth and guest phone skips payment, and everything prints.")) return;
+              saveEvent(on);
+            }}
+          />
+        </div>
+
+        <section className="card space-y-2 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-fun text-xl font-bold">Waiting to print ({waiting.length})</h2>
+            <button
+              className="rounded-full border-2 border-red-300 px-4 py-2 text-sm font-bold text-red-700 disabled:opacity-40"
+              disabled={!waiting.length && !current}
+              onClick={async () => {
+                if (!window.confirm(`Stop printing and cancel ${waiting.length + (current ? 1 : 0)} order(s)? Auto-print pauses. Guests who paid would need a refund in Stripe.`)) return;
+                setAuto(false);
+                const r = await queue({ action: "cancel_all" }).catch((e) => (say(msg(e)), null));
+                if (r) say(`Stopped: ${r.cancelled} order(s) cancelled, auto print paused. A sheet already inside the printer finishes.`);
+              }}
+            >
+              ⛔ Stop &amp; cancel all
+            </button>
+          </div>
+          {queueError && <p className="text-sm font-semibold text-red-600">Can&apos;t reach the order list: {queueError}</p>}
+          {!waiting.length && <p className="text-sm font-semibold text-[var(--ink-2)]">Nothing waiting. New paid orders show up here.</p>}
+          {waiting.map((o, k) => (
+            <OrderRow
+              key={o.id}
+              o={o}
+              actions={
+                <>
+                  {k > 0 && (
+                    <button className="rounded-full border-2 border-[#e4dcff] px-3 py-1.5 text-sm font-bold" onClick={() => queue({ action: "bump", id: o.id }).catch((e) => say(msg(e)))}>
+                      Print next
+                    </button>
+                  )}
+                  <button className="rounded-full border-2 border-red-200 px-3 py-1.5 text-sm font-bold text-red-700" onClick={() => queue({ action: "cancel", id: o.id }).then(() => say(`Order ${o.id.slice(-6)} cancelled`)).catch((e) => say(msg(e)))}>
+                    Cancel
+                  </button>
+                </>
+              }
+            />
+          ))}
+        </section>
+
+        <section className="card space-y-2 p-4">
+          <h2 className="font-fun text-xl font-bold">Recent</h2>
+          {!recent.length && <p className="text-sm font-semibold text-[var(--ink-2)]">No orders yet.</p>}
+          {recent.map((o) => (
+            <OrderRow key={o.id} o={o} onReprint={o.status === "printing" && current?.id === o.id ? undefined : () => reprint(o)} />
+          ))}
+        </section>
+
+        <GuestsPanel api={api} say={say} />
+
+        <details className="card p-4">
+          <summary className="cursor-pointer font-fun text-lg font-bold">Behind the scenes</summary>
+          <div className="mt-3 space-y-3 text-sm">
+            <p className="font-semibold text-[var(--ink-2)]">
+              <span className={`mr-1.5 inline-block h-2.5 w-2.5 rounded-full ${dot}`} />
+              Printer{link ? ` (${link.kind})` : ""}: {link ? printerLine : lastDevice.current ? printerLine : "Not connected"}
+            </p>
+            {link && (
+              <div className="flex flex-wrap gap-2">
+                {can.usb && link.kind !== "USB" && (
+                  <button className="btn btn-soft" disabled={connecting} onClick={() => connect("USB")}>
+                    Switch to USB
                   </button>
                 )}
-                <button className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700" onClick={() => queue({ action: "cancel", id: o.id }).then(() => say(`Order ${o.id.slice(-6)} cancelled`)).catch((e) => say(msg(e)))}>
-                  Cancel
-                </button>
-              </>
-            }
-          />
-        ))}
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="font-bold">Recent</h2>
-        {!recent.length && <p className="text-sm text-neutral-500">No orders yet.</p>}
-        {recent.map((o) => (
-          <OrderRow key={o.id} o={o} onReprint={o.status === "printing" && current?.id === o.id ? undefined : () => reprint(o)} />
-        ))}
-      </section>
-
-      <GuestsPanel api={api} say={say} />
-
-      <details>
-        <summary className="text-sm font-bold">Log</summary>
-        <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-neutral-100 p-3 text-xs">{log.join("\n") || "Nothing yet."}</pre>
-        <a className="text-sm underline" href="/booth/printer">
-          Printer test page
-        </a>
-      </details>
+                {can.ble && link.kind !== "Bluetooth" && (
+                  <button className="btn btn-soft" disabled={connecting} onClick={() => connect("Bluetooth")}>
+                    Switch to Bluetooth
+                  </button>
+                )}
+              </div>
+            )}
+            <p className="text-xs font-semibold text-[var(--ink-2)]">Close StixCut and the Liene app first: only one thing can hold the printer.</p>
+            <div className="flex flex-wrap gap-3">
+              <button className="font-bold underline" onClick={() => setBooth("/booth")}>
+                Open the regular booth
+              </button>
+              <a className="font-bold underline" href="/booth/printer">
+                Printer test page
+              </a>
+            </div>
+            <pre className="max-h-64 select-text overflow-auto whitespace-pre-wrap rounded-xl bg-[var(--lav)] p-3 text-xs">{log.join("\n") || "Nothing yet."}</pre>
+          </div>
+        </details>
+      </div>
 
       {booth && (
         <div className="fixed inset-0 z-50 bg-white">
-          <iframe src="/booth" title="MeSticker booth" allow="camera; microphone; fullscreen; clipboard-write" className="h-full w-full border-0" />
-          <button onClick={() => setBooth(false)} className="fixed right-2 top-2 z-50 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white" aria-label="Back to admin">
+          <iframe src={booth} title="MeSticker booth" allow="camera; microphone; fullscreen; clipboard-write" className="h-full w-full border-0" />
+          <button onClick={() => setBooth(null)} className="fixed right-2 top-2 z-50 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white" aria-label="Back to admin">
             <span className={`h-2.5 w-2.5 rounded-full ${dot}`} />
             {current ? `Printing ${current.sheet}/${current.sheets}` : link ? (waiting.length ? `${waiting.length} waiting` : "Printer") : "Printer off"}
           </button>
@@ -531,12 +662,83 @@ export default function PrintAdmin() {
   );
 }
 
+function Chip({ on, warn, text }: { on: boolean | null; warn?: boolean; text: string }) {
+  const color = on == null ? "bg-neutral-300" : warn ? "bg-amber-400" : on ? "bg-green-500" : "bg-red-500";
+  return (
+    <span className="chip flex items-center gap-1.5 bg-white shadow-sm">
+      <span className={`h-2.5 w-2.5 rounded-full ${color}`} />
+      {text}
+    </span>
+  );
+}
+
+function Tile({ label, value, note, tone }: { label: string; value: string; note: string; tone?: "warn" | "bad" }) {
+  const ring = tone === "bad" ? "ring-4 ring-red-300" : tone === "warn" ? "ring-4 ring-amber-300" : "";
+  return (
+    <div className={`card p-3 ${ring}`}>
+      <p className="text-xs font-bold uppercase tracking-wide text-[var(--ink-2)]">{label}</p>
+      <p className="font-fun text-4xl font-bold leading-tight">{value}</p>
+      <p className="text-xs font-semibold text-[var(--ink-2)]">{note}</p>
+    </div>
+  );
+}
+
+/** Paper or ink: the count, one tap to reset after a load or swap, and ± or tap the number to fix it. */
+function SupplyTile(p: { label: string; value: number | null; approx?: boolean; unit: string; tone?: "warn" | "bad"; resetLabel: string; onReset: () => void; onSet: (n: number) => void; ask: string }) {
+  const ring = p.tone === "bad" ? "ring-4 ring-red-300" : p.tone === "warn" ? "ring-4 ring-amber-300" : "";
+  const small = "grid h-8 w-8 place-items-center rounded-full border-2 border-[#e4dcff] text-lg font-bold leading-none disabled:opacity-30";
+  return (
+    <div className={`card space-y-1 p-3 ${ring}`}>
+      <p className="text-xs font-bold uppercase tracking-wide text-[var(--ink-2)]">{p.label}</p>
+      <div className="flex items-center gap-2">
+        <button
+          className="font-fun text-4xl font-bold leading-tight"
+          title="Tap to set"
+          onClick={() => {
+            const answer = window.prompt(p.ask, p.value == null ? "" : String(p.value));
+            const n = answer == null || answer.trim() === "" ? NaN : Number(answer);
+            if (Number.isFinite(n)) p.onSet(n);
+          }}
+        >
+          {p.value == null ? "?" : `${p.approx ? "~" : ""}${p.value}`}
+        </button>
+        <div className="ml-auto flex gap-1">
+          <button className={small} aria-label={`One less ${p.label.toLowerCase()}`} disabled={!p.value} onClick={() => p.onSet((p.value ?? 0) - 1)}>
+            −
+          </button>
+          <button className={small} aria-label={`One more ${p.label.toLowerCase()}`} onClick={() => p.onSet((p.value ?? 0) + 1)}>
+            +
+          </button>
+        </div>
+      </div>
+      <p className="text-xs font-semibold text-[var(--ink-2)]">{p.value == null ? "Tap the ? to set" : p.unit}</p>
+      <button className="w-full rounded-full bg-[var(--lav)] px-3 py-1.5 text-sm font-bold" onClick={p.onReset}>
+        {p.resetLabel}
+      </button>
+    </div>
+  );
+}
+
+function Toggle({ on, title, sub, disabled, onChange }: { on: boolean; title: string; sub: string; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} className="card flex w-full items-center justify-between gap-3 p-4 text-left disabled:opacity-60">
+      <span className="min-w-0">
+        <span className="block font-fun text-lg font-bold">{title}</span>
+        <span className="block text-sm font-semibold text-[var(--ink-2)]">{sub}</span>
+      </span>
+      <span className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${on ? "bg-green-500" : "bg-neutral-300"}`}>
+        <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${on ? "left-7" : "left-1"}`} />
+      </span>
+    </button>
+  );
+}
+
 function OrderRow({ o, onReprint, actions }: { o: QueueOrder; onReprint?: () => void; actions?: React.ReactNode }) {
   const n = sheetsOf(o);
   const tone = o.status === "failed" ? "text-red-600" : o.status === "done" ? "text-green-700" : "text-neutral-700";
   const label = o.status === "queued" ? `${o.verified ? "Paid" : "Ordered"} ${ago(o.createdAt)}` : o.status === "printing" ? "Printing" : o.status === "done" ? `Printed ${ago(o.doneAt)}` : `Failed: ${o.error ?? "unknown"}`;
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-neutral-200 p-2">
+    <div className="flex items-center gap-3 rounded-2xl border-2 border-[#efeaff] bg-white p-2">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {o.guides[0] ? <img src={o.guides[0]} alt="" className="h-16 w-10 rounded object-cover" /> : <div className="h-16 w-10 rounded bg-neutral-100" />}
       <div className="min-w-0 flex-1">
@@ -548,7 +750,7 @@ function OrderRow({ o, onReprint, actions }: { o: QueueOrder; onReprint?: () => 
       </div>
       {actions}
       {onReprint && (
-        <button className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold" onClick={onReprint}>
+        <button className="rounded-full border-2 border-[#e4dcff] px-3 py-1.5 text-sm font-bold" onClick={onReprint}>
           {o.status === "failed" ? "Try again" : "Reprint"}
         </button>
       )}
@@ -605,8 +807,8 @@ function GuestsPanel({ api, say }: { api: (path: string, init?: RequestInit) => 
 
   if (!stats) return null;
   return (
-    <section className="space-y-2 rounded-2xl border border-neutral-200 p-4 text-sm">
-      <h2 className="font-bold">Event guests</h2>
+    <section className="card space-y-2 p-4 text-sm font-semibold">
+      <h2 className="font-fun text-xl font-bold">Event guests</h2>
       <p>
         {stats.total} signed up · {stats.media} OK to feature on social · {stats.marketing} OK to email offers
       </p>
@@ -617,11 +819,11 @@ function GuestsPanel({ api, say }: { api: (path: string, init?: RequestInit) => 
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button className="rounded-lg border border-neutral-300 px-3 py-2 font-semibold" onClick={download}>
+        <button className="btn btn-soft" onClick={download}>
           Download guest list
         </button>
         {mail?.ready && mail.pending > 0 && (
-          <button className="rounded-lg bg-violet-600 px-3 py-2 font-semibold text-white disabled:opacity-40" disabled={busy} onClick={sendPending}>
+          <button className="btn btn-main" disabled={busy} onClick={sendPending}>
             Send waiting emails
           </button>
         )}

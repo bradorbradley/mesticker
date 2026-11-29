@@ -82,6 +82,7 @@ export async function POST(request: NextRequest) {
     // the station's heartbeat (every few seconds): what it sees right now
     if (action === "report") {
       const r = body.report ?? {};
+      const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(999, Math.round(v))) : null);
       const prev = await loadStationReport().catch(() => null);
       const report = {
         at: new Date().toISOString(),
@@ -93,6 +94,8 @@ export async function POST(request: NextRequest) {
         current: r.current && typeof r.current === "object" ? { id: String(r.current.id ?? ""), sheet: Number(r.current.sheet) || 0, sheets: Number(r.current.sheets) || 0, text: String(r.current.text ?? "").slice(0, 120) } : null,
         waiting: Number(r.waiting) || 0,
         printedThisSession: Number(r.printedThisSession) || 0,
+        paperLeft: count(r.paperLeft),
+        inkLeft: count(r.inkLeft),
         log: Array.isArray(r.log) ? r.log.slice(0, 15).map((l: unknown) => String(l).slice(0, 200)) : [],
         agent: String(request.headers.get("user-agent") ?? "").slice(0, 160),
       };

@@ -447,6 +447,9 @@ export interface StationReport {
   current: { id: string; sheet: number; sheets: number; text: string } | null;
   waiting: number;
   printedThisSession: number;
+  /** the admin page's own counts (src/lib/supplies.ts): null until someone sets them */
+  paperLeft?: number | null;
+  inkLeft?: number | null;
   log: string[];
   agent: string;
 }

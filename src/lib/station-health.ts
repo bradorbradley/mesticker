@@ -1,5 +1,6 @@
 import { loadStationReport, queueStats, type QueueStats } from "@/lib/booth-queue";
 import { paidNotQueued } from "@/lib/booth-paid";
+import { LOW_SUPPLY } from "@/lib/supplies";
 
 /**
  * One plain answer to "is the print floor OK right now?", built from the station's heartbeat
@@ -43,6 +44,9 @@ export interface StationHealth {
   queue: QueueStats;
   /** guests who paid more than 2 min ago whose order never reached the print queue */
   paidNotQueued: number;
+  /** sheets and prints left by the admin page's count; null when nobody set it */
+  paperLeft: number | null;
+  inkLeft: number | null;
 }
 
 const ids = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|cs_(live|test)_[A-Za-z0-9]+/gi;
@@ -74,6 +78,13 @@ export async function stationHealth(): Promise<StationHealth> {
   if (queue.waiting > 0 && queue.printing === 0 && (queue.oldestWaitSeconds ?? 0) > WAIT_STUCK_SECONDS && !problems.length)
     problems.push(`${queue.waiting} paid order${queue.waiting > 1 ? "s" : ""} waiting ${mins(queue.oldestWaitSeconds ?? 0)} and nothing printing`);
   if (queue.failedLastHour > 0) problems.push(`${queue.failedLastHour} order${queue.failedLastHour > 1 ? "s" : ""} failed in the last hour${queue.lastFailure ? `: ${clean(queue.lastFailure, 100)}` : ""}`);
+  // supplies last: low is worth knowing, but never hides a stuck order
+  const paper = station?.paperLeft ?? null;
+  const ink = station?.inkLeft ?? null;
+  if (station && !offline) {
+    if (paper != null && paper <= LOW_SUPPLY) problems.push(paper === 0 ? "Out of paper by the station's count: load more and tap Loaded on the admin page" : `Paper low: ${paper} sheet${paper > 1 ? "s" : ""} left in the printer`);
+    if (ink != null && ink <= LOW_SUPPLY) problems.push(ink === 0 ? "Ink may be out by the station's count: swap the cartridge and tap New ink" : `Ink low: about ${ink} print${ink > 1 ? "s" : ""} left`);
+  }
 
   const state: FloorState = !station && queue.waiting === 0 && queue.printing === 0 && !missing.count
     ? "unknown"
@@ -100,12 +111,14 @@ export async function stationHealth(): Promise<StationHealth> {
     printingNow: station?.current ? `sheet ${station.current.sheet} of ${station.current.sheets}: ${clean(station.current.text, 60)}` : null,
     queue: { ...queue, lastFailure: clean(queue.lastFailure, 100) },
     paidNotQueued: missing.count,
+    paperLeft: offline ? null : paper,
+    inkLeft: offline ? null : ink,
   };
 }
 
 /** One runtime-log line: info when all is well, a warning when something needs a person. */
 export function logHealth(h: StationHealth, why: string) {
-  const line = `[station-health] ${JSON.stringify({ why, state: h.state, urgent: h.urgent, problems: h.problems, hb: h.heartbeatSeconds, printer: h.printer, auto: h.autoPrint, waiting: h.queue.waiting, oldestWait: h.queue.oldestWaitSeconds, printing: h.queue.printing, printingFor: h.queue.printingSeconds, done1h: h.queue.doneLastHour, failed1h: h.queue.failedLastHour, paid1h: h.queue.paidLastHour, missing: h.paidNotQueued })}`;
+  const line = `[station-health] ${JSON.stringify({ why, state: h.state, urgent: h.urgent, problems: h.problems, hb: h.heartbeatSeconds, printer: h.printer, auto: h.autoPrint, waiting: h.queue.waiting, oldestWait: h.queue.oldestWaitSeconds, printing: h.queue.printing, printingFor: h.queue.printingSeconds, done1h: h.queue.doneLastHour, failed1h: h.queue.failedLastHour, paid1h: h.queue.paidLastHour, missing: h.paidNotQueued, paper: h.paperLeft, ink: h.inkLeft })}`;
   if (h.problems.length) console.warn(line);
   else console.log(line);
 }
