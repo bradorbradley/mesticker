@@ -17,7 +17,10 @@ export default function GuestSignup({
   onDone,
   onCancel,
   cta = "Next: take my photo 📸",
+  initial,
 }: {
+  /** what they typed before (coming back to fix a typo) */
+  initial?: { name?: string; email?: string };
   cta?: string;
   event: PartyEvent;
   onDone: (g: SavedGuest) => void;
@@ -35,7 +38,7 @@ export default function GuestSignup({
             First, who are these stickers for? Your name goes on a few of them.
           </p>
         </div>
-        <GuestForm event={event} cta={cta} onDone={onDone} />
+        <GuestForm event={event} cta={cta} onDone={onDone} initial={initial} />
         <button type="button" className="t-body underline" onClick={onCancel}>
           Back
         </button>
@@ -55,7 +58,9 @@ export function GuestForm({
   compact = false,
   namePlaceholder = "First name",
   submitRef,
+  initial,
 }: {
+  initial?: { name?: string; email?: string };
   event: PartyEvent;
   cta: string;
   onDone: (g: SavedGuest) => void;
@@ -64,8 +69,8 @@ export function GuestForm({
   /** no button of its own: the page submits it (e.g. the camera's "Use this!") and gets the guest, or null if it isn't filled in */
   submitRef?: React.MutableRefObject<(() => Promise<SavedGuest | null>) | null>;
 }) {
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
+  const [email, setEmail] = useState(initial?.email ?? "");
+  const [name, setName] = useState(initial?.name ?? "");
   const [media, setMedia] = useState(true);
   const [marketing, setMarketing] = useState(true);
   const [busy, setBusy] = useState(false);

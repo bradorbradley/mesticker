@@ -280,6 +280,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   }, []);
   const [guest, setGuest] = useState<SavedGuest | null>(null);
   const [signupOpen, setSignupOpen] = useState(false);
+  const [signupDraft, setSignupDraft] = useState<{ name: string; email: string } | null>(null);
   const [autoPrint, setAutoPrint] = useState(false);
   const guestRef = useRef(guest);
   guestRef.current = guest;
@@ -417,6 +418,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
     setSignupOpen(false);
     printAfterSignup.current = false;
     if (!fromQrRef.current) setGuest(null);
+    setSignupDraft(null);
     resetVariants();
     setOperatorOpen(false);
     printCopy.current = null;
@@ -901,7 +903,17 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             )}
             {step === "camera" && (
               <BoothCamera
-                onBack={() => setStep("attract")}
+                onBack={() => {
+                  setStep("attract");
+                  // events: back goes to the name screen (what they typed is still there to fix)
+                  if (event?.collectGuest && guest && !fromQrRef.current) {
+                    setSignupDraft({ name: guest.name ?? "", email: guest.email ?? "" });
+                    setGuest(null);
+                    guestRef.current = null;
+                    ACTIVE_NAME = null;
+                    setSignupOpen(true);
+                  }
+                }}
                 onCapture={(p) => {
                   setPairOpen(false);
                   setPhoto(p);
@@ -1037,6 +1049,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
         {signupOpen && event && (
           <GuestSignup
             event={event}
+            initial={signupDraft ?? undefined}
             onCancel={() => setSignupOpen(false)}
             onDone={(g) => {
               setGuest(g);
