@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { isFreeEvent } from "@/lib/booth-event";
 import { getStripe } from "@/lib/stripe";
+import { confirmBoothPayment } from "@/lib/booth-paid";
 import { BOOTH_STYLE, STICKERS_PER_SHEET, bundlePrice, getSheet, parseSheets } from "@/lib/booth-config";
 
 /**
@@ -10,8 +11,14 @@ import { BOOTH_STYLE, STICKERS_PER_SHEET, bundlePrice, getSheet, parseSheets } f
  *          code, the guest pays on their own phone (Apple Pay / Google Pay / card).
  *   GET ?id=cs_… → { paid } — the booth polls this until the guest has paid.
  *
- * No webhook needed: the booth only cares whether this one session is paid.
+ * No webhook needed: the booth only cares whether this one session is paid. The moment
+ * it sees the payment, its order on the print queue is marked paid, and if the booth never
+ * sent the order, that's flagged (src/lib/booth-paid.ts). The guest's phone does the same
+ * from /booth/paid, so a booth tab that closed mid-payment is caught too.
  */
+
+// after() below waits out the grace time when a paid order isn't on the queue yet
+export const maxDuration = 180;
 
 function appOrigin(request: NextRequest) {
   if (process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes("localhost")) {
@@ -51,7 +58,7 @@ export async function POST(request: NextRequest) {
       ],
       metadata: { source: "booth", boothId, styleId: BOOTH_STYLE, sheets: sheets.join("+") },
       payment_intent_data: { metadata: { source: "booth", boothId } },
-      success_url: `${origin}/booth/paid`,
+      success_url: `${origin}/booth/paid?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/booth/paid?canceled=1`,
       expires_at: Math.floor(Date.now() / 1000) + 31 * 60, // Stripe minimum is 30 min
     });
@@ -72,6 +79,7 @@ export async function GET(request: NextRequest) {
   }
   try {
     const session = await getStripe().checkout.sessions.retrieve(id);
+    if (session.payment_status === "paid") after(() => confirmBoothPayment(session, "booth screen", { watch: true }));
     return NextResponse.json({
       paid: session.payment_status === "paid",
       status: session.status, // open | complete | expired

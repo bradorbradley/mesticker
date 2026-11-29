@@ -1,4 +1,5 @@
 import { loadStationReport, queueStats, type QueueStats } from "@/lib/booth-queue";
+import { paidNotQueued } from "@/lib/booth-paid";
 
 /**
  * One plain answer to "is the print floor OK right now?", built from the station's heartbeat
@@ -12,6 +13,9 @@ import { loadStationReport, queueStats, type QueueStats } from "@/lib/booth-queu
  *    so it can be read from the Vercel logs too.
  *  - The booth's order routes log a `[station-health]` warning when a paid order is waiting on a
  *    station that has gone quiet, because a station that's off can't report that itself.
+ *
+ * It also counts payments whose order never reached the queue (src/lib/booth-paid.ts), which
+ * no station can see: those come first, since a guest has paid and nothing will print.
  */
 
 /** No heartbeat for this long: the admin page is closed, the laptop slept or lost Wi-Fi. */
@@ -37,6 +41,8 @@ export interface StationHealth {
   autoPrint: boolean | null;
   printingNow: string | null;
   queue: QueueStats;
+  /** guests who paid more than 2 min ago whose order never reached the print queue */
+  paidNotQueued: number;
 }
 
 const ids = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|cs_(live|test)_[A-Za-z0-9]+/gi;
@@ -44,8 +50,16 @@ const clean = (s: string | null | undefined, max = 120) => (s ? s.replace(ids, "
 const mins = (s: number) => (s < 90 ? `${s}s` : `${Math.round(s / 60)} min`);
 
 export async function stationHealth(): Promise<StationHealth> {
-  const [station, queue] = await Promise.all([loadStationReport().catch(() => null), queueStats()]);
+  const [station, queue, missing] = await Promise.all([
+    loadStationReport().catch(() => null),
+    queueStats(),
+    paidNotQueued().catch(() => ({ count: 0, oldestSeconds: null, sheets: 0 })),
+  ]);
   const problems: string[] = [];
+  if (missing.count)
+    problems.push(
+      `${missing.count === 1 ? "A guest" : `${missing.count} guests`} paid ${mins(missing.oldestSeconds ?? 0)} ago and the order never reached the print queue (${missing.sheets} sheet${missing.sheets > 1 ? "s" : ""}): check the booth screen, or refund in Stripe`
+    );
   const heartbeat = station?.secondsAgo ?? null;
   const offline = heartbeat == null || heartbeat > HEARTBEAT_STALE_SECONDS;
   const busy = queue.printing > 0 && (queue.printingSeconds ?? 0) <= SHEET_STUCK_SECONDS * Math.max(1, queue.printingSheets);
@@ -61,7 +75,7 @@ export async function stationHealth(): Promise<StationHealth> {
     problems.push(`${queue.waiting} paid order${queue.waiting > 1 ? "s" : ""} waiting ${mins(queue.oldestWaitSeconds ?? 0)} and nothing printing`);
   if (queue.failedLastHour > 0) problems.push(`${queue.failedLastHour} order${queue.failedLastHour > 1 ? "s" : ""} failed in the last hour${queue.lastFailure ? `: ${clean(queue.lastFailure, 100)}` : ""}`);
 
-  const state: FloorState = !station && queue.waiting === 0 && queue.printing === 0
+  const state: FloorState = !station && queue.waiting === 0 && queue.printing === 0 && !missing.count
     ? "unknown"
     : offline
       ? "offline"
@@ -76,7 +90,7 @@ export async function stationHealth(): Promise<StationHealth> {
   return {
     at: new Date().toISOString(),
     state,
-    urgent: problems.length > 0 && (queue.waiting > 0 || queue.printing > 0 || queue.failedLastHour > 0),
+    urgent: problems.length > 0 && (missing.count > 0 || queue.waiting > 0 || queue.printing > 0 || queue.failedLastHour > 0),
     problems,
     heartbeatSeconds: heartbeat,
     connected: station ? station.connected : null,
@@ -85,12 +99,13 @@ export async function stationHealth(): Promise<StationHealth> {
     autoPrint: station ? station.auto : null,
     printingNow: station?.current ? `sheet ${station.current.sheet} of ${station.current.sheets}: ${clean(station.current.text, 60)}` : null,
     queue: { ...queue, lastFailure: clean(queue.lastFailure, 100) },
+    paidNotQueued: missing.count,
   };
 }
 
 /** One runtime-log line: info when all is well, a warning when something needs a person. */
 export function logHealth(h: StationHealth, why: string) {
-  const line = `[station-health] ${JSON.stringify({ why, state: h.state, urgent: h.urgent, problems: h.problems, hb: h.heartbeatSeconds, printer: h.printer, auto: h.autoPrint, waiting: h.queue.waiting, oldestWait: h.queue.oldestWaitSeconds, printing: h.queue.printing, printingFor: h.queue.printingSeconds, done1h: h.queue.doneLastHour, failed1h: h.queue.failedLastHour, paid1h: h.queue.paidLastHour })}`;
+  const line = `[station-health] ${JSON.stringify({ why, state: h.state, urgent: h.urgent, problems: h.problems, hb: h.heartbeatSeconds, printer: h.printer, auto: h.autoPrint, waiting: h.queue.waiting, oldestWait: h.queue.oldestWaitSeconds, printing: h.queue.printing, printingFor: h.queue.printingSeconds, done1h: h.queue.doneLastHour, failed1h: h.queue.failedLastHour, paid1h: h.queue.paidLastHour, missing: h.paidNotQueued })}`;
   if (h.problems.length) console.warn(line);
   else console.log(line);
 }
