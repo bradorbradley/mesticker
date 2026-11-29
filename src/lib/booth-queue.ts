@@ -199,6 +199,38 @@ export async function awaitingPayment(): Promise<Pick<QueueOrder, "id" | "checko
   return (rows as Row[]).map((r) => ({ id: r.id as string, checkoutId: r.checkout_id as string, productId: r.product_id as string }));
 }
 
+/**
+ * A payment was seen (the booth screen, the guest's paid page or Stripe's webhook): mark the
+ * checkout's order paid right away, for exactly these sheets, instead of waiting for the
+ * station's own Stripe check when it claims. Returns how many orders the checkout has on the
+ * queue; 0 means the booth never sent it.
+ */
+export async function verifyCheckout(checkoutId: string, productId: string): Promise<number> {
+  if (inMemory()) {
+    const mine = [...memory().values()].filter((o) => o.checkoutId === checkoutId);
+    for (const o of mine) if (o.productId === productId) o.verified = true;
+    return mine.length;
+  }
+  await ensureTable();
+  const sql = getDb();
+  await sql`UPDATE booth_queue SET verified = TRUE WHERE checkout_id = ${checkoutId} AND product_id = ${productId} AND NOT verified`;
+  const rows = await sql`SELECT COUNT(*)::int AS n FROM booth_queue WHERE checkout_id = ${checkoutId}`;
+  return Number((rows[0] as Row | undefined)?.n) || 0;
+}
+
+/** Of these checkouts, the ones with no order on the queue at all. */
+export async function checkoutsNotQueued(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  if (inMemory()) {
+    const queued = new Set([...memory().values()].map((o) => o.checkoutId));
+    return ids.filter((id) => !queued.has(id));
+  }
+  await ensureTable();
+  const rows = await getDb()`SELECT DISTINCT checkout_id FROM booth_queue WHERE checkout_id = ANY(${ids}::text[])`;
+  const queued = new Set((rows as Row[]).map((r) => r.checkout_id as string));
+  return ids.filter((id) => !queued.has(id));
+}
+
 export async function markVerified(id: string) {
   if (inMemory()) {
     const o = memory().get(id);
@@ -424,6 +456,9 @@ export interface StationReport {
   current: { id: string; sheet: number; sheets: number; text: string } | null;
   waiting: number;
   printedThisSession: number;
+  /** the admin page's own counts (src/lib/supplies.ts): null until someone sets them */
+  paperLeft?: number | null;
+  inkLeft?: number | null;
   log: string[];
   agent: string;
 }

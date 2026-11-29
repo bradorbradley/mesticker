@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { awaitingPayment, bumpOrder, claimNext, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 import { logHealth, stationHealth } from "@/lib/station-health";
+import { alertMissingPaid } from "@/lib/booth-paid";
 
 /**
  * Print queue for the booth's print station (the Mac next to the PixCut).
@@ -80,6 +81,7 @@ export async function POST(request: NextRequest) {
     // the station's heartbeat (every few seconds): what it sees right now
     if (action === "report") {
       const r = body.report ?? {};
+      const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(999, Math.round(v))) : null);
       const prev = await loadStationReport().catch(() => null);
       const report = {
         at: new Date().toISOString(),
@@ -91,6 +93,8 @@ export async function POST(request: NextRequest) {
         current: r.current && typeof r.current === "object" ? { id: String(r.current.id ?? ""), sheet: Number(r.current.sheet) || 0, sheets: Number(r.current.sheets) || 0, text: String(r.current.text ?? "").slice(0, 120) } : null,
         waiting: Number(r.waiting) || 0,
         printedThisSession: Number(r.printedThisSession) || 0,
+        paperLeft: count(r.paperLeft),
+        inkLeft: count(r.inkLeft),
         log: Array.isArray(r.log) ? r.log.slice(0, 15).map((l: unknown) => String(l).slice(0, 200)) : [],
         agent: String(request.headers.get("user-agent") ?? "").slice(0, 160),
       };
@@ -104,6 +108,8 @@ export async function POST(request: NextRequest) {
         || (prev.current?.id ?? "") !== (report.current?.id ?? "");
       const newMinute = !prev || Math.floor(Date.parse(prev.at) / 60_000) !== Math.floor(Date.parse(report.at) / 60_000);
       if (changed || newMinute) after(() => stationHealth().then((h) => logHealth(h, changed ? "station changed" : "heartbeat")).catch(() => {}));
+      // a guest who paid but whose order never arrived: the station can't see it, so check on its heartbeat
+      if (newMinute) after(() => alertMissingPaid("station heartbeat").catch(() => 0));
       return NextResponse.json({ ok: true });
     }
     // the station asks before each sheet: still mine to print?
