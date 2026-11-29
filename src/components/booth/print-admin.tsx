@@ -14,6 +14,7 @@ import * as ble from "../../../hardware/station/pixcut/ble.mjs";
 import * as fast from "../../../hardware/station/pixcut/stream.mjs";
 import { PixCut, describeAlerts } from "../../../hardware/station/pixcut/protocol.mjs";
 import type { QueueOrder } from "@/lib/booth-queue";
+import CutAlignment from "@/components/booth/cut-alignment";
 
 type Status = { state: number; sub: number; alerts: number[]; label: string; subLabel: string };
 type JobUpdate = { phase: string; text: string; progress?: number };
@@ -123,6 +124,36 @@ export default function PrintAdmin() {
     return data;
   }, []);
   const queue = useCallback((body: Record<string, unknown>) => api("/api/booth/queue", { method: "POST", body: JSON.stringify(body) }), [api]);
+
+  /** Cut alignment test sheet: waits for the sheet in progress, then holds the printer like an order does. */
+  const printTest = useCallback(
+    async (onText: (text: string) => void) => {
+      for (let i = 0; live.current.working; i++) {
+        if (i === 0) onText("Waiting for the sheet that's printing");
+        if (i > 900) throw new Error("The printer stayed busy, try again");
+        await sleep(1000);
+      }
+      const l = live.current.link;
+      if (!l) throw new Error("Connect the printer first");
+      live.current.working = true;
+      try {
+        const st = await l.printer.status();
+        if (!(st.state === 20 || st.state === 30) || st.alerts.length) throw new Error(`Printer isn't ready: ${st.alerts.length ? describeAlerts(st.alerts) : `${st.label} · ${st.subLabel}`}`);
+        onText("Getting the test sheet ready");
+        const job: PrintJob = await api(`/api/booth/print-job?calibration=1${l.kind !== "USB" ? "&light=1" : ""}`);
+        if (!job.jpeg || !job.plt) throw new Error(job.error ?? "The test sheet didn't build");
+        say("Alignment test: sending to the printer");
+        await l.printer.printAndCut(unb64(job.jpeg), unb64(job.plt), {
+          onStatus: (u) => onText(u.phase === "upload" ? `Sending to the printer ${Math.round((u.progress ?? 0) * 100)}%` : u.text.replace(/^job \d+: /, "")),
+        });
+        printedCount.current += 1;
+        say("Alignment test printed");
+      } finally {
+        live.current.working = false;
+      }
+    },
+    [api, say]
+  );
 
   const open = useCallback(async (kind: Kind, device: unknown): Promise<Link> => {
     if (kind === "USB") {
@@ -534,6 +565,8 @@ export default function PrintAdmin() {
           <OrderRow key={o.id} o={o} onReprint={o.status === "printing" && current?.id === o.id ? undefined : () => reprint(o)} />
         ))}
       </section>
+
+      <CutAlignment api={api} say={say} printTest={printTest} canPrint={!!link} />
 
       <GuestsPanel api={api} say={say} />
 

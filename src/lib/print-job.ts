@@ -9,6 +9,8 @@ import type { QueueOrder } from "@/lib/booth-queue";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { buildSheet } from "../../hardware/station/pixcut/sheet.mjs";
 import { cleanStickerBuffer } from "../../hardware/station/pixcut/clean.mjs";
+import { buildCalibrationSheet } from "../../hardware/station/pixcut/calibration.mjs";
+import { printerAlignOrZero } from "@/lib/printer-settings";
 
 export interface PrintJob {
   ok: boolean;
@@ -39,17 +41,38 @@ export async function buildPrintJob(order: QueueOrder, index: number, light: boo
   const placements = items.map((it) => ({ n: it.n, file: cleaned.get(it.url), x: it.x ?? null, y: it.y ?? null, w: it.w, h: it.h }));
   const design = order.productId.split("+")[index] ?? null;
   const frame = order.frame ? await loadImageBuffer(order.frame).catch(() => null) : null;
-  const built = await buildSheet({ sheet: index + 1, design, placements }, { light, needGuide: false, frame });
+  const { align, warning } = await printerAlignOrZero();
+  const built = await buildSheet({ sheet: index + 1, design, placements }, { light, needGuide: false, frame, align });
   const { qc } = built;
-  if (!built.jpeg || !built.plt || !built.preview) return { ok: false, issues: qc.issues, warnings: qc.warnings };
+  const warnings = warning ? [...qc.warnings, warning] : qc.warnings;
+  if (!built.jpeg || !built.plt || !built.preview) return { ok: false, issues: qc.issues, warnings };
   const preview = await sharp(built.preview).resize({ width: 480 }).jpeg({ quality: 78 }).toBuffer();
   return {
     ok: qc.ok,
     issues: qc.issues,
-    warnings: qc.warnings,
+    warnings,
     jpeg: built.jpeg.toString("base64"),
     plt: built.plt.toString("base64"),
     preview: `data:image/jpeg;base64,${preview.toString("base64")}`,
     stats: qc.stats,
+  };
+}
+
+/**
+ * The cut alignment test sheet (calibration.mjs), cut with the correction currently saved,
+ * so printing it again after saving shows whether the correction worked.
+ */
+export async function buildCalibrationJob(light: boolean): Promise<PrintJob> {
+  const { align, warning } = await printerAlignOrZero();
+  const built = await buildCalibrationSheet({ align, light });
+  const preview = await sharp(built.preview).resize({ width: 480 }).jpeg({ quality: 78 }).toBuffer();
+  return {
+    ok: true,
+    issues: [],
+    warnings: warning ? [warning] : [],
+    jpeg: built.jpeg.toString("base64"),
+    plt: built.plt.toString("base64"),
+    preview: `data:image/jpeg;base64,${preview.toString("base64")}`,
+    stats: built.stats,
   };
 }
