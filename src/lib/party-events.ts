@@ -27,7 +27,8 @@ export interface PartyEvent {
     /** printed trim around the sheet (transparent PNG, 1170x2010: the printable area) */
     frame?: string;
     /** the hosts as chibi characters: the booth's mascots and the welcome video's cast */
-    hosts: { name: string; img: string; cut?: string }[];
+    /** img: shown in the booth (name on the robe); cut: the same with a white sticker edge; ref: the plain drawing the group stickers are drawn from */
+    hosts: { name: string; img: string; cut?: string; ref?: string }[];
     /** a cameo in the welcome video (e.g. Santa) */
     cameo?: { name: string; img: string; cut?: string };
     /** welcome video backdrops: the party (home) and the adventure */
@@ -68,14 +69,21 @@ export const PARTY_EVENTS: Record<string, PartyEvent> = {
       frame: "/events/carol/frame.png",
       hosts: [
         // Fred and Alex are the twins; Augustine has the dark curly hair
-        { name: "Fred", img: "/events/carol/host-left.webp", cut: "/events/carol/host-left-cut.webp" },
-        { name: "Augustine", img: "/events/carol/host-middle.webp", cut: "/events/carol/host-middle-cut.webp" },
-        { name: "Alex", img: "/events/carol/host-right.webp", cut: "/events/carol/host-right-cut.webp" },
+        { name: "Fred", img: "/events/carol/host-left-name.webp", cut: "/events/carol/host-left-cut.webp", ref: "/events/carol/host-left.webp" },
+        { name: "Augustine", img: "/events/carol/host-middle-name.webp", cut: "/events/carol/host-middle-cut.webp", ref: "/events/carol/host-middle.webp" },
+        { name: "Alex", img: "/events/carol/host-right-name.webp", cut: "/events/carol/host-right-cut.webp", ref: "/events/carol/host-right.webp" },
       ],
       cameo: { name: "Santa", img: "/events/carol/host-santa.webp", cut: "/events/carol/host-santa-cut.webp" },
       scene: "/events/carol/scene.webp",
       scenes: { street: "/events/carol/scene-street.webp", roof: "/events/carol/scene-roof.webp" },
       music: "/events/carol/music.mp3",
+      // little stickers that fill the gaps: beside the logo (top) and beside the pill (bottom)
+      decor: [
+        ["/events/carol/decor/tree.webp", "/events/carol/decor/gifts.webp", "/events/carol/decor/ornaments.webp"],
+        ["/events/carol/decor/wreath.webp", "/events/carol/decor/cookie.webp", "/events/carol/decor/holly.webp"],
+        ["/events/carol/decor/merry.webp", "/events/carol/decor/canes.webp"],
+        ["/events/carol/decor/canes.webp", "/events/carol/decor/holly.webp", "/events/carol/decor/gifts.webp"],
+      ],
       invite: "/events/carol/invite.jpg",
     },
     // the order matters: the sheet and the story use these by index (0–2 name stickers, then 3–5 groups)

@@ -60,7 +60,7 @@ const groupRefs = (kind: VariantKind, i: number) => {
   const ev = ACTIVE_EVENT;
   const g = kind === "pose" && ev?.poses ? ev.groups?.[i - ev.poses.length] : undefined;
   if (!g || !ev?.look) return {};
-  return { refs: g.with === "cameo" && ev.look.cameo ? [ev.look.cameo.img] : ev.look.hosts.map((h) => h.img) };
+  return { refs: g.with === "cameo" && ev.look.cameo ? [ev.look.cameo.img] : ev.look.hosts.map((h) => h.ref ?? h.img) };
 };
 /**
  * A typed name as it goes on a sticker: tidy spaces, each word capitalized ("bradley freeman" →
