@@ -67,17 +67,19 @@ export const LAYOUTS = {
     [185, 1800, 800, 190, 0],
   ] as Slot[],
   /**
-   * A booked event's sheet inside its trim border, few and big (small printed stickers were too
-   * small to enjoy): the event logo, the guest's hero and the guest singing with the hosts, 3 name
-   * stickers, a wide group sticker (stockings) and a round one (Santa's sleigh), then the handle
-   * pill between the bottom bows. 30px+ of paper between all.
+   * A booked event's sheet inside its trim border, few and big: the event logo, the guest's hero and
+   * the guest singing with the hosts, 3 name stickers, a wide group sticker (stockings) and a round
+   * one (Santa's sleigh), 4 little decorations in the gaps (beside the logo, beside the pill), then
+   * the handle pill. Order: logo, hero, carols, names ×3, stockings, sleigh, decor ×4 (top-left,
+   * top-right, bottom-left, bottom-right), pill. 30px+ of paper between all.
    */
   event15: [
-    [185, 45, 800, 265, 0],
+    [265, 45, 640, 265, 0],
     [55, 340, 520, 570, 0], [605, 340, 510, 570, 0],
     [55, 940, 340, 410, 0], [425, 940, 320, 410, 0], [775, 940, 340, 410, 0],
     [55, 1380, 610, 420, 0], [695, 1380, 420, 420, 0],
-    [285, 1835, 600, 135, 0],
+    [55, 150, 180, 160, 0], [935, 150, 180, 160, 0], [150, 1830, 170, 140, 0], [850, 1830, 170, 140, 0],
+    [350, 1835, 470, 135, 0],
   ] as Slot[],
   /**
    * A booked event's sheet: the event's logo sticker across the top (slot 1), the guest's hero
@@ -101,7 +103,7 @@ export const LAYOUT_INFO: Record<LayoutId, string> = {
   pack12: "12 slots, no tilt: a ~2.2\" hero top-left, two ~1.1\" beside it, then three rows of three (~1.1–1.3\"). Best for 12 stickers: you + 7 poses + repeats.",
   big1: "1 slot: a single ~3.6\" sticker.",
   pack13: "13 slots, no tilt: pack12 slightly tighter, plus a wide slot along the bottom for the @mesticker.fun handle pill.",
-  event15: "9 slots inside an event's trim border, big: logo, hero, carols with the hosts, 3 name stickers, stockings with the hosts, Santa's sleigh, the handle pill.",
+  event15: "13 slots inside an event's trim border: logo, hero, carols with the hosts, 3 name stickers, stockings with the hosts, Santa's sleigh, 4 little decorations, the handle pill.",
   event11: "11 slots, no tilt: an event logo across the top, a ~2.1\" hero, 8 poses, and the handle pill along the bottom.",
 };
 
