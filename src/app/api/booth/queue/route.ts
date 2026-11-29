@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { awaitingPayment, bumpOrder, claimNext, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 import { logHealth, stationHealth } from "@/lib/station-health";
+import { alertMissingPaid } from "@/lib/booth-paid";
 
 /**
  * Print queue for the booth's print station (the Mac next to the PixCut).
@@ -105,6 +106,8 @@ export async function POST(request: NextRequest) {
         || (prev.current?.id ?? "") !== (report.current?.id ?? "");
       const newMinute = !prev || Math.floor(Date.parse(prev.at) / 60_000) !== Math.floor(Date.parse(report.at) / 60_000);
       if (changed || newMinute) after(() => stationHealth().then((h) => logHealth(h, changed ? "station changed" : "heartbeat")).catch(() => {}));
+      // a guest who paid but whose order never arrived: the station can't see it, so check on its heartbeat
+      if (newMinute) after(() => alertMissingPaid("station heartbeat").catch(() => 0));
       return NextResponse.json({ ok: true });
     }
     // the station asks before each sheet: still mine to print?

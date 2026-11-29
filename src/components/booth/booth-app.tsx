@@ -644,7 +644,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
       // 1) right away, with what's drawn so far, so Pay is ready in a few seconds (the station
       //    fills any gaps if this tab gets paused while paying on the same phone) ...
       const quick = await buildPrintFiles(sheets, true);
-      await sendKit(quick.guides, quick.kit, order);
+      await sendKitRetrying(quick.guides, quick.kit, order, [1500, 3000]);
       // 2) ... then the full kit, same order, once every sheet sticker is drawn
       buildPrintFiles(sheets)
         .then((full) => prepared.current?.orderId === orderId && sendKit(full.guides, full.kit, order))
@@ -1926,6 +1926,22 @@ async function sendKit(guides: string[], kit: KitItem[], order: PrintOrder): Pro
   return !!data.queued;
 }
 
+/**
+ * sendKit, tried again on a failed upload or a refused queue (spotty party Wi-Fi), so a paid order
+ * doesn't hang on one dropped request. `waits` are the pauses before each retry.
+ */
+async function sendKitRetrying(guides: string[], kit: KitItem[], order: PrintOrder, waits: number[]): Promise<boolean> {
+  for (let i = 0; ; i++) {
+    try {
+      if (await sendKit(guides, kit, order)) return true;
+    } catch (e) {
+      if (i >= waits.length) throw e;
+    }
+    if (i >= waits.length) return false;
+    await new Promise((r) => setTimeout(r, waits[i]));
+  }
+}
+
 /** What /api/booth/order-status returns. */
 type OrderProgress = {
   status: "queued" | "printing" | "done" | "failed";
@@ -1991,7 +2007,7 @@ function PrintKit({ guides, kit, order, onDone, waitWith }: { guides: string[] |
     let alive = true;
     (async () => {
       try {
-        const queued = await sendKit(guides, kit, order);
+        const queued = await sendKitRetrying(guides, kit, order, [2000, 4000, 8000, 15000]);
         if (alive) setSent(queued ? "queued" : "error");
       } catch {
         if (alive) setSent("error");

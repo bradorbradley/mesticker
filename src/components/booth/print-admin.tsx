@@ -235,12 +235,21 @@ export default function PrintAdmin() {
 
   // heartbeat: what this station sees, for the owner (and remote help) to read. On its own timer, not in
   // the print loop, so it keeps going while a sheet prints (several minutes) and a quiet station means a dead one.
+  // Each beat is set after the last one's reply, not with setInterval: Chrome slows a repeating timer on a
+  // hidden page (lid closed, screen off) to once a minute after 5 minutes, which would read as a dead station.
   useEffect(() => {
     if (!key) return;
-    const beat = () => queue({ action: "report", report: reportRef.current() }).catch(() => {});
+    let alive = true;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const beat = async () => {
+      await queue({ action: "report", report: reportRef.current() }).catch(() => {});
+      if (alive) t = setTimeout(beat, 5000);
+    };
     beat();
-    const t = setInterval(beat, 5000);
-    return () => clearInterval(t);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
   }, [key, queue]);
 
   // the loop: refresh the list, keep the printer, print what's paid

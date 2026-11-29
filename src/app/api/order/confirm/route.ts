@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { generatePrint } from "@/lib/generation";
 import { composeSheet } from "@/lib/sheet-composer";
 import { uploadImage } from "@/lib/storage";
+import { confirmBoothPaymentById } from "@/lib/booth-paid";
 
 interface CartBlobItem {
   composedImageUrl: string;
@@ -111,8 +112,9 @@ export async function POST(request: NextRequest) {
       const paymentIntent = event.data.object;
       const meta = paymentIntent.metadata;
 
-      // Booth sales print on-site; nothing to fulfill here.
+      // Booth sales print on-site; nothing to fulfill here, just tell the print queue it's paid.
       if (meta?.source === "booth") {
+        after(() => confirmBoothPaymentById(paymentIntent.id, "stripe webhook"));
         return NextResponse.json({ received: true });
       }
 
