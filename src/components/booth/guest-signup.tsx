@@ -28,13 +28,13 @@ export default function GuestSignup({
 }) {
   return (
     <div className="absolute inset-0 z-50 overflow-y-auto bg-[var(--cream,#fffaf3)]">
-      <div className="mx-auto flex w-full max-w-md flex-col short:max-w-3xl" style={{ gap: u(1.6), padding: `${u(2.5)} ${u(2)} ${u(4)}` }}>
+      <div className="mx-auto flex w-full max-w-md flex-col short:max-w-3xl short:!gap-2 short:!px-4 short:!py-2" style={{ gap: u(1.6), padding: `${u(2.5)} ${u(2)} ${u(4)}` }}>
         <div className="text-center">
           <div className="short:hidden" style={{ fontSize: `max(40px, ${u(5)})` }}>🎄</div>
-          <h1 className="font-fun font-bold" style={{ fontSize: `max(28px, ${u(3.4)})`, lineHeight: 1.1 }}>
+          <h1 className="font-fun font-bold short:!text-[22px]" style={{ fontSize: `max(28px, ${u(3.4)})`, lineHeight: 1.1 }}>
             {event.name}
           </h1>
-          <p className="t-body" style={{ marginTop: u(0.6) }}>
+          <p className="t-body short:!mt-0 short:text-[12px]" style={{ marginTop: u(0.6) }}>
             First, who are these stickers for? Your name goes on a few of them.
           </p>
         </div>
@@ -120,7 +120,7 @@ export function GuestForm({
         <input type="text" autoComplete="given-name" required value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={namePlaceholder} aria-label="Name" className={input} />
         <input type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (optional)" aria-label="Email" className={input} />
       </div>
-      <div className={cn("flex flex-col rounded-2xl bg-white/80 text-left text-[13px] leading-snug", compact && !submitRef && "short:flex-row short:gap-3", compact && "short:text-[11px] short:leading-tight")} style={{ gap: u(0.7), padding: compact ? "8px 12px" : 14 }}>
+      <div className={cn("flex flex-col rounded-2xl bg-white/80 text-left text-[13px] leading-snug", !submitRef && "short:flex-row short:gap-3", "short:!px-3 short:!py-1.5 short:text-[11px] short:leading-tight")} style={{ gap: u(0.7), padding: compact ? "8px 12px" : 14 }}>
         <label className="flex items-start gap-2.5">
           <input type="checkbox" className={box} checked={media} onChange={(e) => setMedia(e.target.checked)} />
           <span>{CONSENT_TEXT.media}</span>
@@ -132,11 +132,11 @@ export function GuestForm({
       </div>
       {error && <p className="text-center font-semibold text-[var(--pink,#e5487a)]">{error}</p>}
       {!submitRef && (
-        <button type="submit" className={cn("btn btn-lg btn-main justify-center", compact && "short:!py-2.5")} disabled={!valid || busy}>
+        <button type="submit" className={cn("btn btn-lg btn-main justify-center", "short:!py-2.5")} disabled={!valid || busy}>
           {busy ? "One sec…" : cta}
         </button>
       )}
-      <p className="t-body text-center" style={{ fontSize: `max(10px, ${u(0.95)})`, lineHeight: 1.3 }}>
+      <p className="t-body text-center short:!text-[10px] short:!leading-tight" style={{ fontSize: `max(10px, ${u(0.95)})`, lineHeight: 1.3 }}>
         By continuing you agree to our{" "}
         <a href="/terms" target="_blank" className="underline">Terms</a> and{" "}
         <a href="/privacy" target="_blank" className="underline">Privacy Policy</a> and confirm you&apos;re 18+ (or a parent or guardian of everyone in the photo).
