@@ -42,9 +42,8 @@ export default function GuestLog() {
   }, []);
 
   const load = useCallback(async () => {
-    if (!key) return;
     setError("");
-    const r = await fetch("/api/events/guests?log=1", { headers: { authorization: `Bearer ${key}` }, cache: "no-store" }).catch(() => null);
+    const r = await fetch("/api/events/guests?log=1", { headers: key ? { authorization: `Bearer ${key}` } : {}, cache: "no-store" }).catch(() => null);
     if (!r?.ok) return setError(r?.status === 401 ? "Wrong station key." : "Couldn't load the guests.");
     setLog((await r.json()).log);
   }, [key]);
@@ -56,12 +55,12 @@ export default function GuestLog() {
 
   const reprint = async (e: Entry) => {
     setNote((n) => ({ ...n, [e.orderId]: "Sending…" }));
-    const r = await fetch("/api/booth/queue", { method: "POST", headers: { "Content-Type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify({ action: "requeue", id: e.orderId }) }).catch(() => null);
+    const r = await fetch("/api/booth/queue", { method: "POST", headers: { "Content-Type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ action: "requeue", id: e.orderId }) }).catch(() => null);
     setNote((n) => ({ ...n, [e.orderId]: r?.ok ? "In the print queue ✓" : r?.status === 404 ? "This order is no longer in the queue" : "Couldn't queue it" }));
     load();
   };
 
-  if (key === null || (!log && error)) {
+  if (!log && error && false) {
     return (
       <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-3 p-6">
         <h1 className="text-2xl font-bold">Guest log</h1>

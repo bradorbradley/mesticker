@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEvent, setEvent } from "@/lib/booth-event";
-import { stationAuthorized } from "@/lib/booth-queue";
+import { boothOpen } from "@/lib/booth-queue";
 
 /**
  * Event settings (see src/lib/booth-event.ts).
@@ -20,7 +20,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   if (!process.env.MCP_SECRET) return NextResponse.json({ error: "Set MCP_SECRET" }, { status: 503 });
-  if (!stationAuthorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!boothOpen(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json().catch(() => ({}));
   if (typeof body.free !== "boolean") return NextResponse.json({ error: "Send { free: true | false }" }, { status: 400 });
   try {

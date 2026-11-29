@@ -160,7 +160,7 @@ export default function PrintAdmin() {
   }, []);
 
   const api = useCallback(async (path: string, init?: RequestInit) => {
-    const res = await fetch(path, { ...init, headers: { "content-type": "application/json", authorization: `Bearer ${live.current.key}` } });
+    const res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...(live.current.key ? { authorization: `Bearer ${live.current.key}` } : {}) } });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? `Server said ${res.status}`);
     return data;
@@ -203,7 +203,7 @@ export default function PrintAdmin() {
   // with no click and no pop-up. Only the very first connection on a laptop needs the Connect button.
   const autoTried = useRef(false);
   useEffect(() => {
-    if (!key || autoTried.current) return;
+    if (autoTried.current) return;
     autoTried.current = true;
     (async () => {
       try {
@@ -307,7 +307,6 @@ export default function PrintAdmin() {
 
   // the loop: refresh the list, keep the printer, print what's paid
   useEffect(() => {
-    if (!key) return;
     let alive = true;
     (async () => {
       while (alive) {
@@ -390,7 +389,7 @@ export default function PrintAdmin() {
     await queue({ action: "requeue", id: o.id }).catch((e) => say(msg(e)));
   }
 
-  if (key === null) {
+  if (key === null && false) {
     return (
       <main className="booth min-h-dvh">
         <div className="mx-auto max-w-md space-y-4 p-6">
