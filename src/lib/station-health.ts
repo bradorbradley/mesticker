@@ -47,10 +47,21 @@ export interface StationHealth {
   /** sheets and prints left by the admin page's count; null when nobody set it */
   paperLeft: number | null;
   inkLeft: number | null;
+  /** what kind of device the station is ("Windows laptop", "iPhone"…), from its browser; null before it reports */
+  device: string | null;
 }
 
 const ids = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|cs_(live|test)_[A-Za-z0-9]+/gi;
 const clean = (s: string | null | undefined, max = 120) => (s ? s.replace(ids, "…").slice(0, max) : null);
+const deviceOf = (agent: string | null | undefined) =>
+  !agent ? null
+    : /iPhone/.test(agent) ? "iPhone"
+    : /iPad/.test(agent) ? "iPad"
+    : /Android/.test(agent) ? "Android phone"
+    : /Windows/.test(agent) ? "Windows laptop"
+    : /CrOS/.test(agent) ? "Chromebook"
+    : /Macintosh|Mac OS X/.test(agent) ? "Mac"
+    : "Browser";
 const mins = (s: number) => (s < 90 ? `${s}s` : `${Math.round(s / 60)} min`);
 
 export async function stationHealth(): Promise<StationHealth> {
@@ -113,6 +124,7 @@ export async function stationHealth(): Promise<StationHealth> {
     paidNotQueued: missing.count,
     paperLeft: offline ? null : paper,
     inkLeft: offline ? null : ink,
+    device: deviceOf(station?.agent),
   };
 }
 

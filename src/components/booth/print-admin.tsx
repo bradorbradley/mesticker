@@ -15,6 +15,7 @@ import * as fast from "../../../hardware/station/pixcut/stream.mjs";
 import { PixCut, describeAlerts } from "../../../hardware/station/pixcut/protocol.mjs";
 import type { QueueOrder } from "@/lib/booth-queue";
 import { LOW_SUPPLY, PRINTS_PER_INK, SHEETS_PER_LOAD } from "@/lib/supplies";
+import type { StationHealth } from "@/lib/station-health";
 
 type Status = { state: number; sub: number; alerts: number[]; label: string; subLabel: string };
 type JobUpdate = { phase: string; text: string; progress?: number };
@@ -31,6 +32,8 @@ const KEY = "mesticker-station-key";
 /** "Open booth" opens tonight's event booth; the regular one is under Behind the scenes. */
 const BOOTH_PATH = "/booth/christmascarol";
 const PAPER_KEY = "mesticker-paper-left";
+/** Set once this browser has held the printer: only the station reports station state. */
+const STATION_FLAG = "mesticker-is-station";
 const INK_KEY = "mesticker-ink-left";
 const readCount = (k: string): number | null => {
   try {
@@ -92,6 +95,23 @@ export default function PrintAdmin() {
   const [log, setLog] = useState<string[]>([]);
   const [booth, setBooth] = useState<string | null>(null);
   const [beatOk, setBeatOk] = useState<boolean | null>(null);
+  // Only the device that holds the printer is the station. Any other device (the owner's phone) shows the
+  // station's own last report instead of its own, and never sends a heartbeat that would overwrite it.
+  const [isStation, setIsStationState] = useState(false);
+  useEffect(() => {
+    try {
+      setIsStationState(localStorage.getItem(STATION_FLAG) === "1");
+    } catch {}
+  }, []);
+  const setIsStation = useCallback((on: boolean) => {
+    try {
+      if (on) localStorage.setItem(STATION_FLAG, "1");
+      else localStorage.removeItem(STATION_FLAG);
+    } catch {}
+    setIsStationState(on);
+  }, []);
+  const [remote, setRemote] = useState<StationHealth | null>(null);
+  const [remoteErr, setRemoteErr] = useState(false);
   // paper and ink: the printer doesn't report them, so this page counts (set on load/swap, one less per sheet)
   const [paper, setPaperState] = useState<number | null>(null);
   const [ink, setInkState] = useState<number | null>(null);
@@ -120,8 +140,8 @@ export default function PrintAdmin() {
   }, []);
 
   // the print loop reads these, so it never works from a stale render
-  const live = useRef({ key, link, auto, working: false });
-  live.current = { ...live.current, key, link, auto };
+  const live = useRef({ key, link, auto, station: isStation, working: false });
+  live.current = { ...live.current, key, link, auto, station: isStation };
   const lastDevice = useRef<{ kind: Kind; device: unknown } | null>(null);
 
   const reportRef = useRef<() => Record<string, unknown>>(() => ({}));
@@ -190,6 +210,7 @@ export default function PrintAdmin() {
       const st = await next.printer.status();
       lastDevice.current = { kind, device };
       setLink(next);
+      setIsStation(true);
       setPrinterLine(statusLine(st));
       say(`Printer connected by ${kind}`);
     } catch (e) {
@@ -213,6 +234,7 @@ export default function PrintAdmin() {
         const st = await next.printer.status();
         lastDevice.current = { kind: "USB", device };
         setLink(next);
+        setIsStation(true);
         setPrinterLine(statusLine(st));
         say("Printer reconnected by USB (automatic)");
       } catch (e) {
@@ -290,13 +312,16 @@ export default function PrintAdmin() {
     let alive = true;
     let t: ReturnType<typeof setTimeout> | undefined;
     const beat = async () => {
-      const ok = await queue({ action: "report", report: reportRef.current() }).then(
-        () => true,
-        () => false
-      );
-      if (!alive) return;
-      setBeatOk(ok);
-      t = setTimeout(beat, 5000);
+      // a device that has never held the printer doesn't speak for the station
+      if (live.current.link || live.current.station) {
+        const ok = await queue({ action: "report", report: reportRef.current() }).then(
+          () => true,
+          () => false
+        );
+        if (!alive) return;
+        setBeatOk(ok);
+      }
+      if (alive) t = setTimeout(beat, 5000);
     };
     beat();
     return () => {
@@ -304,6 +329,34 @@ export default function PrintAdmin() {
       clearTimeout(t);
     };
   }, [key, queue]);
+
+  // not the station: read what the station last reported (the same answer /api/booth/health gives a watcher)
+  useEffect(() => {
+    if (link || isStation) {
+      setRemote(null);
+      return;
+    }
+    let alive = true;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const r = await fetch("/api/booth/health", { cache: "no-store" });
+        const h = (await r.json()) as StationHealth;
+        if (alive && h && typeof h.state === "string") {
+          setRemote(h);
+          setRemoteErr(false);
+        }
+      } catch {
+        if (alive) setRemoteErr(true);
+      }
+      if (alive) t = setTimeout(tick, 4000);
+    };
+    tick();
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [link, isStation]);
 
   // the loop: refresh the list, keep the printer, print what's paid
   useEffect(() => {
@@ -428,14 +481,39 @@ export default function PrintAdmin() {
         : !auto
           ? { emoji: "⏸️", tone: "from-neutral-600 to-neutral-800 text-white", title: "Paused", sub: waiting.length ? `${plural(waiting.length, "paid order")} waiting` : "Nothing prints until you start" }
           : { emoji: "✨", tone: "from-emerald-600 to-teal-600 text-white", title: "Ready to print", sub: waiting.length ? `${waiting.length} waiting, starting…` : "Waiting for the next order" };
+  // another device (the owner's phone): the big card is the station's own report, not this device's
+  const remoteMode = !link && !isStation;
+  const r = remote;
+  const who = r?.device ?? "Print station";
+  const seen = r?.heartbeatSeconds == null ? null : r.heartbeatSeconds < 90 ? `${r.heartbeatSeconds}s ago` : `${Math.round(r.heartbeatSeconds / 60)} min ago`;
+  const remoteHero = !r
+    ? { emoji: "📡", tone: "from-neutral-600 to-neutral-800 text-white", title: remoteErr ? "Can't reach the site" : "Checking the station…", sub: remoteErr ? "Check this device's internet" : "One moment" }
+    : r.state === "printing"
+      ? { emoji: "🖨️", tone: "from-[#7c5cfc] to-[#d63a83] text-white", title: `${who} is printing`, sub: r.printingNow ? `Printing ${r.printingNow}` : "A sheet is printing" }
+      : r.state === "ready"
+        ? { emoji: "✨", tone: "from-emerald-600 to-teal-600 text-white", title: `${who} is ready`, sub: r.queue.waiting ? `${r.queue.waiting} waiting, starting…` : "Waiting for the next order" }
+        : r.state === "paused"
+          ? { emoji: "⏸️", tone: "from-neutral-600 to-neutral-800 text-white", title: `${who} is paused`, sub: "Auto-print is off on the station" }
+          : r.state === "attention"
+            ? { emoji: "⚠️", tone: "from-amber-300 to-orange-400 text-[var(--ink)]", title: `${who} needs attention`, sub: r.problems[0] ?? r.printer ?? "" }
+            : r.state === "offline"
+              ? { emoji: "🔌", tone: "from-red-600 to-pink-600 text-white", title: `${who} is offline`, sub: seen ? `Last heard from ${seen}` : "It hasn't checked in" }
+              : { emoji: "🛰️", tone: "from-neutral-600 to-neutral-800 text-white", title: "No print station yet", sub: "Open this page on the laptop with the printer and connect it" };
+  const shown = remoteMode ? remoteHero : hero;
+  const stationProblems = remoteMode && r ? r.problems.filter((p) => p !== shown.sub) : [];
   const online = queueError || beatOk === false ? false : beatOk;
   const oldest = waiting.reduce<string | null>((m, o) => (!m || o.createdAt < m ? o.createdAt : m), null);
   const recent = orders.filter((o) => o.status !== "queued").sort((a, b) => (b.doneAt ?? b.claimedAt ?? b.createdAt).localeCompare(a.doneAt ?? a.claimedAt ?? a.createdAt)).slice(0, 12);
-  const dot = link ? (printerLine === "Ready" ? "bg-green-500" : current ? "bg-violet-500" : "bg-amber-500") : "bg-red-500";
+  const dot = remoteMode
+    ? !r || r.state === "offline" || r.state === "unknown" ? "bg-red-500" : r.state === "printing" ? "bg-violet-500" : r.state === "ready" ? "bg-green-500" : "bg-amber-500"
+    : link ? (printerLine === "Ready" ? "bg-green-500" : current ? "bg-violet-500" : "bg-amber-500") : "bg-red-500";
   const heroBtn = "rounded-full bg-white px-6 py-3 font-fun text-lg font-bold text-[var(--ink)] shadow-md active:translate-y-0.5 disabled:opacity-50";
   const ghostBtn = "rounded-full border-2 border-white/70 px-5 py-2.5 font-fun text-base font-semibold disabled:opacity-50";
-  const lowPaper = paper != null && paper <= LOW_SUPPLY;
-  const lowInk = ink != null && ink <= LOW_SUPPLY;
+  const paperNow = remoteMode ? (r?.paperLeft ?? null) : paper;
+  const inkNow = remoteMode ? (r?.inkLeft ?? null) : ink;
+  const lowPaper = paperNow != null && paperNow <= LOW_SUPPLY;
+  const lowInk = inkNow != null && inkNow <= LOW_SUPPLY;
+  const stationUp = !!r && r.state !== "offline" && r.state !== "unknown";
 
   return (
     <main className="booth min-h-dvh">
@@ -456,14 +534,24 @@ export default function PrintAdmin() {
           </button>
         </header>
 
-        <section className={`rounded-[28px] bg-gradient-to-br p-5 shadow-lg ${hero.tone}`}>
+        <section className={`rounded-[28px] bg-gradient-to-br p-5 shadow-lg ${shown.tone}`}>
           <div className="flex items-center gap-4">
-            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-white/25 text-4xl">{hero.emoji}</div>
+            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-white/25 text-4xl">{shown.emoji}</div>
             <div className="min-w-0 flex-1">
-              <p className="font-fun text-3xl font-bold leading-tight">{hero.title}</p>
-              <p className="text-base font-semibold opacity-90">{hero.sub}</p>
+              <p className="font-fun text-3xl font-bold leading-tight">{shown.title}</p>
+              <p className="text-base font-semibold opacity-90">{shown.sub}</p>
             </div>
           </div>
+          {remoteMode && (
+            <div className="mt-4 space-y-2">
+              {stationProblems.map((p) => (
+                <p key={p} className="rounded-2xl bg-white/20 px-3 py-2 text-sm font-bold">
+                  {p}
+                </p>
+              ))}
+              <p className="text-xs font-semibold opacity-80">This device shows the print station live. It doesn&apos;t print itself.</p>
+            </div>
+          )}
           {current && (
             <div className="mt-4 flex items-center gap-4 rounded-2xl bg-white/15 p-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -483,7 +571,7 @@ export default function PrintAdmin() {
               ▶ Start printing
             </button>
           )}
-          {!link && (
+          {!link && !remoteMode && (
             <div className="mt-4 flex flex-wrap gap-2">
               {can.usb && (
                 <button className={heroBtn} disabled={connecting} onClick={() => connect("USB")}>
@@ -505,21 +593,31 @@ export default function PrintAdmin() {
           )}
         </section>
 
-        <div className="flex flex-wrap gap-2">
-          <Chip on={online} text={online === false ? "Station offline: can't reach the site" : online ? "Station online" : "Checking the site…"} />
-          <Chip on={!!link && printerLine === "Ready"} warn={!!link && printerLine !== "Ready"} text={link ? `Printer on ${link.kind}` : "Printer off"} />
-          <Chip on={auto} warn={!auto} text={auto ? "Auto-print on" : "Auto-print paused"} />
-          {eventFree != null && <Chip on text={eventFree ? "🎁 Free event" : "💳 Guests pay"} />}
-        </div>
+        {remoteMode ? (
+          <div className="flex flex-wrap gap-2">
+            <Chip on={r ? stationUp : null} text={!r ? "Checking…" : stationUp ? `Station online · seen ${seen}` : seen ? `Station offline · last seen ${seen}` : "Station never checked in"} />
+            {stationUp && <Chip on={r?.connected === true && r.printer === "Ready"} warn={r?.connected === true && r.printer !== "Ready"} text={r?.connected ? `Printer on ${r.connection ?? "?"}` : "Printer off"} />}
+            {stationUp && r?.autoPrint != null && <Chip on={r.autoPrint} warn={!r.autoPrint} text={r.autoPrint ? "Auto-print on" : "Auto-print paused"} />}
+            {eventFree != null && <Chip on text={eventFree ? "🎁 Free event" : "💳 Guests pay"} />}
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Chip on={online} text={online === false ? "Station offline: can't reach the site" : online ? "Station online" : "Checking the site…"} />
+            <Chip on={!!link && printerLine === "Ready"} warn={!!link && printerLine !== "Ready"} text={link ? `Printer on ${link.kind}` : "Printer off"} />
+            <Chip on={auto} warn={!auto} text={auto ? "Auto-print on" : "Auto-print paused"} />
+            {eventFree != null && <Chip on text={eventFree ? "🎁 Free event" : "💳 Guests pay"} />}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Tile label="Waiting" value={String(waiting.length)} note={oldest ? `oldest ${ago(oldest)}` : "nobody in line"} />
-          <Tile label="Printed" value={String(printedCount.current)} note="since this page opened" />
+          {remoteMode ? <Tile label="Printed" value={r ? String(r.queue.doneLastHour) : "?"} note="orders in the last hour" /> : <Tile label="Printed" value={String(printedCount.current)} note="since this page opened" />}
           <SupplyTile
             label="Paper"
-            value={paper}
+            readOnly={remoteMode}
+            value={paperNow}
             unit="sheets left"
-            tone={paper === 0 ? "bad" : lowPaper ? "warn" : undefined}
+            tone={paperNow === 0 ? "bad" : lowPaper ? "warn" : undefined}
             resetLabel={`Loaded ${SHEETS_PER_LOAD}`}
             onReset={() => {
               setPaper(SHEETS_PER_LOAD);
@@ -530,10 +628,11 @@ export default function PrintAdmin() {
           />
           <SupplyTile
             label="Ink"
-            value={ink}
+            readOnly={remoteMode}
+            value={inkNow}
             approx
             unit="prints left"
-            tone={ink === 0 ? "bad" : lowInk ? "warn" : undefined}
+            tone={inkNow === 0 ? "bad" : lowInk ? "warn" : undefined}
             resetLabel="New ink"
             onReset={() => {
               setInk(PRINTS_PER_INK);
@@ -545,14 +644,18 @@ export default function PrintAdmin() {
         </div>
         {(lowPaper || lowInk) && (
           <p className="rounded-2xl bg-amber-100 p-3 text-sm font-bold text-amber-900">
-            {[lowPaper && (paper === 0 ? "Out of paper: load more, then tap Loaded." : `Paper low: ${plural(paper ?? 0, "sheet")} left.`), lowInk && (ink === 0 ? "Ink may be out: swap it, then tap New ink." : `Ink low: about ${plural(ink ?? 0, "print")} left.`)]
+            {[lowPaper && (paperNow === 0 ? "Out of paper: load more, then tap Loaded." : `Paper low: ${plural(paperNow ?? 0, "sheet")} left.`), lowInk && (inkNow === 0 ? "Ink may be out: swap it, then tap New ink." : `Ink low: about ${plural(inkNow ?? 0, "print")} left.`)]
               .filter(Boolean)
               .join(" ")}
           </p>
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Toggle on={auto} title="Auto-print" sub={auto ? "Paid orders print by themselves" : "Paused: orders wait in line"} onChange={setAuto} />
+          {remoteMode ? (
+            <Toggle on={r?.autoPrint === true} disabled title="Auto-print" sub={`${r?.autoPrint === false ? "Paused" : "On"} on the station. Change it there.`} onChange={() => {}} />
+          ) : (
+            <Toggle on={auto} title="Auto-print" sub={auto ? "Paid orders print by themselves" : "Paused: orders wait in line"} onChange={setAuto} />
+          )}
           <Toggle
             on={!!eventFree}
             disabled={eventFree == null || savingEvent}
@@ -570,12 +673,13 @@ export default function PrintAdmin() {
             <h2 className="font-fun text-xl font-bold">Waiting to print ({waiting.length})</h2>
             <button
               className="rounded-full border-2 border-red-300 px-4 py-2 text-sm font-bold text-red-700 disabled:opacity-40"
-              disabled={!waiting.length && !current}
+              disabled={!waiting.length && !current && !(remoteMode && r?.queue.printing)}
               onClick={async () => {
-                if (!window.confirm(`Stop printing and cancel ${waiting.length + (current ? 1 : 0)} order(s)? Auto-print pauses. Guests who paid would need a refund in Stripe.`)) return;
-                setAuto(false);
-                const r = await queue({ action: "cancel_all" }).catch((e) => (say(msg(e)), null));
-                if (r) say(`Stopped: ${r.cancelled} order(s) cancelled, auto print paused. A sheet already inside the printer finishes.`);
+                const n = remoteMode ? waiting.length + (r?.queue.printing ?? 0) : waiting.length + (current ? 1 : 0);
+                if (!window.confirm(`Stop printing and cancel ${n} order(s)?${remoteMode ? "" : " Auto-print pauses."} Guests who paid would need a refund in Stripe.`)) return;
+                if (!remoteMode) setAuto(false);
+                const res = await queue({ action: "cancel_all" }).catch((e) => (say(msg(e)), null));
+                if (res) say(`Stopped: ${res.cancelled} order(s) cancelled${remoteMode ? "" : ", auto print paused"}. A sheet already inside the printer finishes.`);
               }}
             >
               ⛔ Stop &amp; cancel all
@@ -616,10 +720,34 @@ export default function PrintAdmin() {
         <details className="card p-4">
           <summary className="cursor-pointer font-fun text-lg font-bold">Behind the scenes</summary>
           <div className="mt-3 space-y-3 text-sm">
-            <p className="font-semibold text-[var(--ink-2)]">
-              <span className={`mr-1.5 inline-block h-2.5 w-2.5 rounded-full ${dot}`} />
-              Printer{link ? ` (${link.kind})` : ""}: {link ? printerLine : lastDevice.current ? printerLine : "Not connected"}
-            </p>
+            {remoteMode ? (
+              <div className="space-y-2">
+                <p className="font-semibold text-[var(--ink-2)]">This device is a remote view. To print from it instead, connect the printer here (close it on the station first):</p>
+                <div className="flex flex-wrap gap-2">
+                  {can.usb && (
+                    <button className="btn btn-soft" disabled={connecting} onClick={() => connect("USB")}>
+                      Connect USB here
+                    </button>
+                  )}
+                  {can.ble && (
+                    <button className="btn btn-soft" disabled={connecting} onClick={() => connect("Bluetooth")}>
+                      Connect Bluetooth here
+                    </button>
+                  )}
+                  {!can.usb && !can.ble && <span className="font-semibold text-[var(--ink-2)]">This browser can&apos;t reach a printer.</span>}
+                </div>
+              </div>
+            ) : (
+              <p className="font-semibold text-[var(--ink-2)]">
+                <span className={`mr-1.5 inline-block h-2.5 w-2.5 rounded-full ${dot}`} />
+                This device is the print station. Printer{link ? ` (${link.kind})` : ""}: {link ? printerLine : lastDevice.current ? printerLine : "Not connected"}
+              </p>
+            )}
+            {!link && isStation && (
+              <button className="font-bold underline" onClick={() => setIsStation(false)}>
+                This device isn&apos;t the print station (show the station instead)
+              </button>
+            )}
             {link && (
               <div className="flex flex-wrap gap-2">
                 {can.usb && link.kind !== "USB" && (
@@ -653,7 +781,9 @@ export default function PrintAdmin() {
           <iframe src={booth} title="MeSticker booth" allow="camera; microphone; fullscreen; clipboard-write" className="h-full w-full border-0" />
           <button onClick={() => setBooth(null)} className="fixed right-2 top-2 z-50 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white" aria-label="Back to admin">
             <span className={`h-2.5 w-2.5 rounded-full ${dot}`} />
-            {current ? `Printing ${current.sheet}/${current.sheets}` : link ? (waiting.length ? `${waiting.length} waiting` : "Printer") : "Printer off"}
+            {remoteMode
+              ? r?.state === "printing" ? "Station printing" : stationUp ? (waiting.length ? `${waiting.length} waiting` : "Station ready") : "Station offline"
+              : current ? `Printing ${current.sheet}/${current.sheets}` : link ? (waiting.length ? `${waiting.length} waiting` : "Printer") : "Printer off"}
           </button>
         </div>
       )}
@@ -683,8 +813,16 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
 }
 
 /** Paper or ink: the count, one tap to reset after a load or swap, and ± or tap the number to fix it. */
-function SupplyTile(p: { label: string; value: number | null; approx?: boolean; unit: string; tone?: "warn" | "bad"; resetLabel: string; onReset: () => void; onSet: (n: number) => void; ask: string }) {
+function SupplyTile(p: { label: string; value: number | null; approx?: boolean; unit: string; tone?: "warn" | "bad"; resetLabel: string; onReset: () => void; onSet: (n: number) => void; ask: string; readOnly?: boolean }) {
   const ring = p.tone === "bad" ? "ring-4 ring-red-300" : p.tone === "warn" ? "ring-4 ring-amber-300" : "";
+  if (p.readOnly)
+    return (
+      <div className={`card p-3 ${ring}`}>
+        <p className="text-xs font-bold uppercase tracking-wide text-[var(--ink-2)]">{p.label}</p>
+        <p className="font-fun text-4xl font-bold leading-tight">{p.value == null ? "?" : `${p.approx ? "~" : ""}${p.value}`}</p>
+        <p className="text-xs font-semibold text-[var(--ink-2)]">{p.value == null ? "not set on the station" : `${p.unit}, counted on the station`}</p>
+      </div>
+    );
   const small = "grid h-8 w-8 place-items-center rounded-full border-2 border-[#e4dcff] text-lg font-bold leading-none disabled:opacity-30";
   return (
     <div className={`card space-y-1 p-3 ${ring}`}>
