@@ -197,11 +197,20 @@ export default function PrintAdmin() {
           const job: PrintJob = await api(`/api/booth/print-job?id=${encodeURIComponent(order.id)}&sheet=${s}${l.kind !== "USB" ? "&light=1" : ""}`);
           if (!job.ok || !job.jpeg || !job.plt) throw new Error(`Sheet ${s + 1} failed its check: ${job.issues.join("; ")}`);
           setCurrent({ id: order.id, sheet: s + 1, sheets: total, text: "Sending to printer", progress: 0, preview: job.preview });
-          queue({ action: "progress", id: order.id, stage: "printing" }).catch(() => {});
+          queue({ action: "progress", id: order.id, stage: "printing", detail: "sending to the printer" }).catch(() => {});
+          say(`  ${Math.round((Date.now() - t0) / 1000)}s  sheet ${s + 1} ready, sending`);
+          let lastText = "";
           await l.printer.printAndCut(unb64(job.jpeg), unb64(job.plt), {
             onStatus: (u) => {
               if (u.phase === "upload" && (u.progress ?? 0) >= 1) sent = true;
               if (u.phase === "run") sent = true;
+              // every change in what the printer is doing: timed in the log, and shown on the guest's screen
+              const text = u.phase === "upload" ? "sending to the printer" : u.text.replace(/^job \d+: /, "");
+              if (text !== lastText) {
+                lastText = text;
+                say(`  ${Math.round((Date.now() - t0) / 1000)}s  ${text}`);
+                queue({ action: "progress", id: order.id, stage: "printing", detail: text.split(" · ").slice(0, 2).join(" · ") }).catch(() => {});
+              }
               setCurrent((c) => c && { ...c, text: u.phase === "upload" ? "Sending to printer" : u.text.replace(/^job \d+: /, ""), progress: u.phase === "upload" ? (u.progress ?? 0) : null });
             },
           });

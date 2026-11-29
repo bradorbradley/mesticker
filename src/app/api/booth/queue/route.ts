@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
     if (action === "progress") {
       const stage = String(body.stage ?? "") as QueueStage;
       if (!body.id || !QUEUE_STAGES.includes(stage)) return NextResponse.json({ error: "progress needs id and stage (preparing|printing)" }, { status: 400 });
-      return NextResponse.json({ ok: await setStage(String(body.id), stage) });
+      return NextResponse.json({ ok: await setStage(String(body.id), stage, typeof body.detail === "string" ? body.detail.slice(0, 80) : null) });
     }
     // the owner's stop button: everything waiting or printing is cancelled (nothing prints until reprinted by hand)
     if (action === "cancel_all") {
