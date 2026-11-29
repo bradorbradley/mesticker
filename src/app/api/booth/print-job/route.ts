@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrder, stationAuthorized } from "@/lib/booth-queue";
+import { getOrder, boothOpen } from "@/lib/booth-queue";
 import { buildPrintJob, sheetCount } from "@/lib/print-job";
 
 /**
@@ -15,7 +15,7 @@ export const maxDuration = 60;
 
 export async function GET(request: NextRequest) {
   if (!process.env.MCP_SECRET) return NextResponse.json({ error: "Queue is off: set MCP_SECRET" }, { status: 503 });
-  if (!stationAuthorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!boothOpen(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const q = request.nextUrl.searchParams;
   const id = q.get("id");
   const sheet = Number(q.get("sheet") ?? 0);

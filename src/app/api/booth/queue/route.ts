@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { awaitingPayment, bumpOrder, claimNext, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
+import { awaitingPayment, bumpOrder, claimNext, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 import { logHealth, stationHealth } from "@/lib/station-health";
 
@@ -27,8 +27,7 @@ const CANCELLED = "cancelled by the owner";
 const STATUSES: QueueStatus[] = ["queued", "printing", "done", "failed"];
 
 function guard(request: NextRequest) {
-  if (!process.env.MCP_SECRET) return NextResponse.json({ error: "Queue is off: set MCP_SECRET" }, { status: 503 });
-  if (!stationAuthorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!boothOpen(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return null;
 }
 
