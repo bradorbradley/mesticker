@@ -106,6 +106,7 @@ function ensureTable() {
       .then(() => sql`ALTER TABLE booth_queue ADD COLUMN IF NOT EXISTS stage TEXT`)
       .then(() => sql`ALTER TABLE booth_queue ADD COLUMN IF NOT EXISTS stage_at TIMESTAMPTZ`)
       .then(() => sql`ALTER TABLE booth_queue ADD COLUMN IF NOT EXISTS frame TEXT`)
+      .then(() => sql`ALTER TABLE booth_queue ADD COLUMN IF NOT EXISTS detail TEXT`)
       .catch((e) => {
         tableReady = null;
         throw e;
@@ -279,16 +280,18 @@ export async function finish(id: string, outcome: "done" | "failed" | "requeue",
 }
 
 /** Station reports progress on an order it's printing (see QueueStage). */
-export async function setStage(id: string, stage: QueueStage): Promise<boolean> {
+export async function setStage(id: string, stage: QueueStage, detail: string | null = null): Promise<boolean> {
   if (inMemory()) {
-    const o = memory().get(id);
+    const o = memory().get(id) as (QueueOrder & { detail?: string | null }) | undefined;
     if (!o || o.status !== "printing") return false;
-    Object.assign(o, { stage, stageAt: new Date().toISOString() });
+    // the clock for "printing" starts once; later reports only update what the printer is doing
+    if (o.stage !== stage) Object.assign(o, { stage, stageAt: new Date().toISOString() });
+    o.detail = detail;
     return true;
   }
   await ensureTable();
   const rows = await getDb()`
-    UPDATE booth_queue SET stage = ${stage}, stage_at = NOW()
+    UPDATE booth_queue SET stage_at = CASE WHEN stage IS DISTINCT FROM ${stage} THEN NOW() ELSE stage_at END, stage = ${stage}, detail = ${detail}
     WHERE id = ${id} AND status = 'printing'
     RETURNING id
   `;
@@ -305,33 +308,79 @@ export interface OrderProgress {
   ahead: number;
   sheets: number;
   serverTime: string;
+  /** when the station took it */
+  claimedAt: string | null;
+  /** what the printer is doing right now, in its own words (e.g. "printing yellow", "cutting") */
+  detail: string | null;
+  /** measured: how long one sheet really takes on this printer, claim to cut (recent average) */
+  sheetSeconds: number;
+  /** estimated seconds until the station starts this order (the ones ahead of it) */
+  aheadSeconds: number;
 }
+
+const DEFAULT_SHEET_SECONDS = 400;
 
 export async function orderProgress(id: string): Promise<OrderProgress | null> {
   const sheetsOf = (productId: string) => Math.max(1, productId.split("+").filter(Boolean).length);
+  const now = Date.now();
+  const waitFor = (sheetSeconds: number, ahead: { status: string; productId: string; claimedAt: string | null }[]) =>
+    Math.round(
+      ahead.reduce((t, x) => {
+        const whole = sheetSeconds * sheetsOf(x.productId);
+        return t + (x.status === "printing" && x.claimedAt ? Math.max(15, whole - (now - Date.parse(x.claimedAt)) / 1000) : whole);
+      }, 0)
+    );
   if (inMemory()) {
-    const o = memory().get(id);
+    const o = memory().get(id) as (QueueOrder & { detail?: string | null }) | undefined;
     if (!o) return null;
-    const ahead = [...memory().values()].filter((x) => x.verified && (x.status === "queued" || x.status === "printing") && x.createdAt < o.createdAt).length;
-    return { status: o.status, stage: o.stage, stageAt: o.stageAt, verified: o.verified, ahead, sheets: sheetsOf(o.productId), serverTime: new Date().toISOString() };
+    const all = [...memory().values()];
+    const aheadList = all.filter((x) => x.verified && (x.status === "queued" || x.status === "printing") && x.createdAt < o.createdAt);
+    const times = all
+      .filter((x) => x.status === "done" && x.claimedAt && x.doneAt)
+      .map((x) => (Date.parse(x.doneAt!) - Date.parse(x.claimedAt!)) / 1000 / sheetsOf(x.productId))
+      .filter((t) => t > 60 && t < 1500)
+      .slice(-5);
+    const sheetSeconds = times.length ? Math.round(times.reduce((a, c) => a + c, 0) / times.length) : DEFAULT_SHEET_SECONDS;
+    return {
+      status: o.status,
+      stage: o.stage,
+      stageAt: o.stageAt,
+      verified: o.verified,
+      ahead: aheadList.length,
+      sheets: sheetsOf(o.productId),
+      serverTime: new Date().toISOString(),
+      claimedAt: o.claimedAt ?? null,
+      detail: o.detail ?? null,
+      sheetSeconds,
+      aheadSeconds: waitFor(sheetSeconds, aheadList),
+    };
   }
   await ensureTable();
-  const rows = await getDb()`
-    SELECT o.status, o.stage, o.stage_at, o.verified, o.product_id,
-      (SELECT COUNT(*) FROM booth_queue x
-        WHERE x.verified AND x.status IN ('queued', 'printing') AND x.created_at < o.created_at AND x.booth_id = o.booth_id) AS ahead
-    FROM booth_queue o WHERE o.id = ${id}
-  `;
+  const sql = getDb();
+  const rows = await sql`SELECT o.status, o.stage, o.stage_at, o.verified, o.product_id, o.claimed_at, o.detail, o.created_at, o.booth_id FROM booth_queue o WHERE o.id = ${id}`;
   if (!rows.length) return null;
   const r = rows[0] as Row;
+  const [aheadRows, timeRows] = await Promise.all([
+    sql`SELECT status, product_id, claimed_at FROM booth_queue x
+        WHERE x.verified AND x.status IN ('queued', 'printing') AND x.created_at < ${r.created_at as string} AND x.booth_id = ${r.booth_id as string}`,
+    sql`SELECT EXTRACT(EPOCH FROM (done_at - claimed_at)) AS secs, product_id FROM booth_queue
+        WHERE status = 'done' AND claimed_at IS NOT NULL AND done_at IS NOT NULL AND done_at > NOW() - INTERVAL '12 hours'
+        ORDER BY done_at DESC LIMIT 5`,
+  ]);
+  const times = (timeRows as Row[]).map((t) => Number(t.secs) / sheetsOf(String(t.product_id))).filter((t) => t > 60 && t < 1500);
+  const sheetSeconds = times.length ? Math.round(times.reduce((a, c) => a + c, 0) / times.length) : DEFAULT_SHEET_SECONDS;
   return {
     status: r.status as QueueStatus,
     stage: (r.stage as QueueStage) ?? null,
     stageAt: iso(r.stage_at),
     verified: Boolean(r.verified),
-    ahead: Number(r.ahead) || 0,
+    ahead: aheadRows.length,
     sheets: sheetsOf(String(r.product_id)),
     serverTime: new Date().toISOString(),
+    claimedAt: iso(r.claimed_at),
+    detail: (r.detail as string) ?? null,
+    sheetSeconds,
+    aheadSeconds: waitFor(sheetSeconds, (aheadRows as Row[]).map((x) => ({ status: String(x.status), productId: String(x.product_id), claimedAt: iso(x.claimed_at) }))),
   };
 }
 

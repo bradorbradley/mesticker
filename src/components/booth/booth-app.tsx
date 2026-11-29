@@ -1922,31 +1922,49 @@ type OrderProgress = {
   ahead: number;
   sheets: number;
   serverTime: string;
+  claimedAt?: string | null;
+  detail?: string | null;
+  sheetSeconds?: number;
+  aheadSeconds?: number;
 };
-const SHEET_SECONDS = 130; // print + cut, per sheet
+const SHEET_SECONDS = 400; // print + cut per sheet, until the station has measured its own
 
-/** Turn the order's live status into a bar position (0–1) and a line of text. */
-function printPhase(sent: "sending" | "queued" | "error", p: OrderProgress | null, clockSkew: number): { pct: number; label: string; detail?: string } {
+const clock = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${String(Math.round(Math.max(0, sec)) % 60).padStart(2, "0")}`;
+/** the printer's own words, for a guest */
+const friendly = (detail: string | null | undefined) => {
+  const d = (detail ?? "").toLowerCase();
+  if (!d) return null;
+  if (d.includes("sending")) return "Sending your sheet to the printer";
+  if (d.includes("yellow")) return "Printing: yellow layer";
+  if (d.includes("magenta")) return "Printing: red layer";
+  if (d.includes("cyan")) return "Printing: blue layer";
+  if (d.includes("overcoat") || d.includes("laminat")) return "Printing: glossy coat";
+  if (d.includes("cut")) return "Cutting out your stickers ✂️";
+  if (d.includes("loading paper") || d.includes("feed")) return "Loading the paper";
+  if (d.includes("print")) return "Printing your stickers";
+  return null;
+};
+
+/** Turn the order's live status into a bar position (0–1), a line of text and the seconds left (measured, not guessed). */
+function printPhase(sent: "sending" | "queued" | "error", p: OrderProgress | null, clockSkew: number): { pct: number; label: string; detail?: string; left?: number } {
   if (sent === "error") return { pct: 0.02, label: "Couldn't reach the printer", detail: "Please tell staff: your payment went through." };
   if (sent === "sending" || !p) return { pct: 0.04, label: "Sending to the printer…" };
   const since = (iso: string | null) => (iso ? Math.max(0, (Date.now() + clockSkew - Date.parse(iso)) / 1000) : 0);
   if (p.status === "failed") return { pct: 0.5, label: "The printer hit a snag", detail: "Staff have been told and will sort it out." };
   if (p.status === "done") return { pct: 1, label: "Done! Grab your stickers 🎉" };
+  const per = (p.sheetSeconds || SHEET_SECONDS) * p.sheets;
   if (p.status === "queued") {
     if (!p.verified) return { pct: 0.08, label: "Confirming your payment…" };
+    const left = (p.aheadSeconds || 0) + per;
     return p.ahead > 0
-      ? { pct: 0.12, label: `In line: ${p.ahead} ${p.ahead === 1 ? "sheet" : "orders"} ahead of you`, detail: `About ${Math.ceil((p.ahead * SHEET_SECONDS) / 60)} min` }
-      : { pct: 0.16, label: "You're up next!" };
+      ? { pct: 0.12, label: `In line: ${p.ahead} ${p.ahead === 1 ? "sheet" : "sheets"} ahead of you`, detail: `Ready in about ${clock(left)}`, left }
+      : { pct: 0.16, label: "You're up next!", detail: `Ready in about ${clock(left)}`, left };
   }
-  if (p.stage !== "printing") return { pct: Math.min(0.3, 0.2 + since(p.stageAt) / 300), label: "Laying out your sheet…" };
-  const total = SHEET_SECONDS * p.sheets;
-  const t = since(p.stageAt);
-  const left = Math.max(5, Math.round(total - t));
-  return {
-    pct: Math.min(0.97, 0.3 + 0.67 * (t / total)),
-    label: t < total * 0.55 ? "Printing your stickers…" : "Cutting them out…",
-    detail: `About ${left >= 60 ? `${Math.ceil(left / 60)} min` : `${left} s`} left`,
-  };
+  // printing: the clock runs from when the station took the order; the label is what the printer says it's doing
+  const t = since(p.claimedAt ?? p.stageAt);
+  const left = Math.max(5, Math.round(per - t));
+  const doing = friendly(p.detail) ?? (p.stage !== "printing" ? "Getting your sheet ready" : t < per * 0.45 ? "Printing your stickers" : "Cutting out your stickers ✂️");
+  return { pct: Math.min(0.97, 0.2 + 0.77 * (t / per)), label: doing, detail: t > per ? "Almost there…" : `${clock(left)} left`, left };
 }
 
 function PrintKit({ guides, kit, order, onDone, waitWith }: { guides: string[] | null; kit: KitItem[] | null; order: PrintOrder | null; onDone: () => void; waitWith?: (status: React.ReactNode, info: WaitInfo) => React.ReactNode }) {
@@ -2036,14 +2054,7 @@ function PrintKit({ guides, kit, order, onDone, waitWith }: { guides: string[] |
   );
 
   // seconds until the sheet is in hand (for the event video's pacing)
-  const etaSec = (() => {
-    if (done) return 0;
-    const per = SHEET_SECONDS * n;
-    if (!progress || progress.status === "queued") return (progress?.ahead ?? 0) * SHEET_SECONDS + per + 15;
-    if (progress.stage !== "printing") return per + 20;
-    const t = progress.stageAt ? Math.max(0, (Date.now() + skew - Date.parse(progress.stageAt)) / 1000) : 0;
-    return Math.max(5, per - t);
-  })();
+  const etaSec = done ? 0 : (phase.left ?? ((progress?.sheetSeconds || SHEET_SECONDS) * n + 20));
   return waitWith ? <>{waitWith(status, { pct: phase.pct, label: phase.detail ? `${phase.label} · ${phase.detail}` : phase.label, done, etaSec })}</> : <PlayWhileYouWait status={status} />;
 }
 

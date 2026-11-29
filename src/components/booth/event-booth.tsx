@@ -848,7 +848,16 @@ export function EventWait({
 
       {/* print status + done, floating (hidden under a game) */}
       <div className="absolute inset-x-0 bottom-0 z-50 flex justify-center p-3" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
-        <div className="flex w-full max-w-xl items-center rounded-full bg-black/55 py-2 pl-5 pr-2 text-white backdrop-blur" style={{ gap: 12 }}>
+        <div className="flex w-full max-w-xl items-center rounded-full bg-black/70 py-2 pl-5 pr-2 text-white backdrop-blur" style={{ gap: 12 }}>
+          {/* the real clock: measured print time, counting down every second */}
+          {!info.done && info.etaSec > 0 && (
+            <div className="shrink-0 text-center leading-none">
+              <div className="text-2xl font-extrabold tabular-nums">
+                {Math.floor(info.etaSec / 60)}:{String(Math.round(info.etaSec) % 60).padStart(2, "0")}
+              </div>
+              <div className="text-[10px] font-semibold uppercase tracking-wide opacity-80">to go</div>
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold">{info.label}</div>
             <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/25">
