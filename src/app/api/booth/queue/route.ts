@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { awaitingPayment, claimNext, finish, listOrders, markVerified, setStage, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
+import { awaitingPayment, claimNext, finish, getOrder, listOrders, markVerified, setStage, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 
 /**
@@ -10,6 +10,8 @@ import { checkoutPaid } from "@/lib/booth-payment";
  *   POST { action: "claim", boothId?, includeUnverified? } → { order | null }
  *   POST { action: "done" | "failed" | "requeue", id, error? } → { order }
  *   POST { action: "progress", id, stage: "preparing" | "printing" } → { ok }  (shown live on the guest's screen)
+ *   POST { action: "cancel", id } | { action: "cancel_all" } → cancelled (a cancelled order is never retried by the station)
+ *   POST { action: "check", id } → { status }
  *
  * Orders are added by /api/booth/kit as soon as the booth has a checkout
  * (unpaid), and "claim" asks Stripe whether those have been paid since. It
@@ -18,6 +20,8 @@ import { checkoutPaid } from "@/lib/booth-payment";
  */
 
 export const dynamic = "force-dynamic";
+
+const CANCELLED = "cancelled by the owner";
 
 const STATUSES: QueueStatus[] = ["queued", "printing", "done", "failed"];
 
@@ -58,8 +62,28 @@ export async function POST(request: NextRequest) {
       if (!body.id || !QUEUE_STAGES.includes(stage)) return NextResponse.json({ error: "progress needs id and stage (preparing|printing)" }, { status: 400 });
       return NextResponse.json({ ok: await setStage(String(body.id), stage) });
     }
+    // the owner's stop button: everything waiting or printing is cancelled (nothing prints until reprinted by hand)
+    if (action === "cancel_all") {
+      const live = [...(await listOrders("queued", 500)), ...(await listOrders("printing", 500))];
+      await Promise.all(live.map((o) => finish(o.id, "failed", CANCELLED)));
+      return NextResponse.json({ cancelled: live.length });
+    }
+    if (action === "cancel") {
+      if (!body.id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
+      return NextResponse.json({ order: await finish(String(body.id), "failed", CANCELLED) });
+    }
+    // the station asks before each sheet: still mine to print?
+    if (action === "check") {
+      const o = body.id ? await getOrder(String(body.id)) : null;
+      return NextResponse.json({ status: o?.status ?? null });
+    }
     if (action === "done" || action === "failed" || action === "requeue") {
       if (!body.id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
+      // the station's own retry (and its "failed") never bring back an order someone cancelled meanwhile
+      if (body.retry === true || action === "failed") {
+        const cur = await getOrder(String(body.id));
+        if (cur && cur.status !== "printing" && cur.status !== "queued") return NextResponse.json({ order: cur, skipped: "not printing any more" });
+      }
       const order = await finish(String(body.id), action, body.error ? String(body.error) : undefined);
       if (!order) return NextResponse.json({ error: "No such order" }, { status: 404 });
       return NextResponse.json({ order });
