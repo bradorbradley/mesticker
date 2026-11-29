@@ -67,20 +67,17 @@ export const LAYOUTS = {
     [185, 1800, 800, 190, 0],
   ] as Slot[],
   /**
-   * A booked event's sheet inside its trim border: the event logo between two little decorations,
-   * the guest's hero and the guest singing with the hosts (big), 3 name stickers, a wide group
-   * sticker (stockings) and a round one (Santa's sleigh), 4 solo poses, then the handle pill between
-   * two more decorations. Order: logo, hero, carols, names ×3, stockings, sleigh, poses ×4,
-   * decor ×5 (top-left, top-right, bottom-left, bottom-right, between the stockings and the sleigh), pill. 30px+ of paper between all.
+   * A booked event's sheet inside its trim border, few and big (small printed stickers were too
+   * small to enjoy): the event logo, the guest's hero and the guest singing with the hosts, 3 name
+   * stickers, a wide group sticker (stockings) and a round one (Santa's sleigh), then the handle
+   * pill between the bottom bows. 30px+ of paper between all.
    */
   event15: [
-    [320, 50, 530, 185, 0],
-    [55, 260, 440, 530, 0], [525, 260, 590, 530, 0],
-    [55, 820, 330, 340, 0], [415, 820, 330, 340, 0], [775, 820, 340, 340, 0],
-    [55, 1190, 470, 350, 0], [735, 1190, 380, 350, 0],
-    [55, 1570, 235, 255, 0], [320, 1570, 235, 255, 0], [585, 1570, 235, 255, 0], [850, 1570, 235, 255, 0],
-    [140, 55, 150, 180, 0], [880, 55, 150, 180, 0], [150, 1855, 190, 110, 0], [830, 1855, 160, 110, 0], [555, 1235, 150, 260, 0],
-    [370, 1855, 430, 110, 0],
+    [185, 45, 800, 265, 0],
+    [55, 340, 520, 570, 0], [605, 340, 510, 570, 0],
+    [55, 940, 340, 410, 0], [425, 940, 320, 410, 0], [775, 940, 340, 410, 0],
+    [55, 1380, 610, 420, 0], [695, 1380, 420, 420, 0],
+    [285, 1835, 600, 135, 0],
   ] as Slot[],
   /**
    * A booked event's sheet: the event's logo sticker across the top (slot 1), the guest's hero
@@ -104,7 +101,7 @@ export const LAYOUT_INFO: Record<LayoutId, string> = {
   pack12: "12 slots, no tilt: a ~2.2\" hero top-left, two ~1.1\" beside it, then three rows of three (~1.1–1.3\"). Best for 12 stickers: you + 7 poses + repeats.",
   big1: "1 slot: a single ~3.6\" sticker.",
   pack13: "13 slots, no tilt: pack12 slightly tighter, plus a wide slot along the bottom for the @mesticker.fun handle pill.",
-  event15: "18 slots inside an event's trim border: logo, hero, carols with the hosts, 3 name stickers, stockings with the hosts, Santa's sleigh, 4 solo poses, 5 little decorations, the handle pill.",
+  event15: "9 slots inside an event's trim border, big: logo, hero, carols with the hosts, 3 name stickers, stockings with the hosts, Santa's sleigh, the handle pill.",
   event11: "11 slots, no tilt: an event logo across the top, a ~2.1\" hero, 8 poses, and the handle pill along the bottom.",
 };
 

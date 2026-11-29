@@ -206,7 +206,7 @@ export function storyBeats(event: PartyEvent, look: Look, me: string, pose: (k: 
   const P = (k: number, at: Slot, extra: Partial<Actor> = {}): Actor => ({ key: `p${k}`, src: pose(k), at, anim: "bob", big: true, ...extra });
   const trio = (extra: Partial<Actor> = {}) => [H(0, "L", extra), H(1, "C", extra), H(2, "R", extra)];
   const n = (i: number) => hosts[Math.min(i, hosts.length - 1)].name;
-  // sticker order: 0 reindeer, 1 stocking, 2 ornament, 3 sled, 4 snowball, 5 present, 6 solo, 7 carols with the hosts, 8 stockings with the hosts, 9 Santa's sleigh
+  // sticker order: 0 reindeer, 1 stocking, 2 ornament, 3 carols with the hosts, 4 stockings with the hosts, 5 Santa's sleigh
   // One room, one story, two games: the guest arrives, Santa swipes the presents (Target Practice
   // wins them back), then nobody remembers who's coming (Memory Match), then everyone sings.
   return [
@@ -219,11 +219,11 @@ export function storyBeats(event: PartyEvent, look: Look, me: string, pose: (k: 
     { scene: "home", ms: 2400, cast: [G("LC", { anim: "jump" }), H(2, "R", { anim: "jump" })], bubble: { who: "h2", text: "He took the presents! Get him!" }, fx: ["speed"], sfx: "HEY!" },
     { scene: "home", ms: 28000, cast: [], game: 1 },
     { scene: "home", ms: 2500, cast: [G("L", { anim: "jump" }), S("R")], bubble: { who: "santa", text: "Okay, okay! Here, take them back!" }, sfx: "SPLAT!", fx: ["impact"] },
-    { scene: "home", ms: 2300, cast: [P(5, "C", { anim: "jump", big: true })], caption: "PRESENTS SAVED!", fx: ["flash"], sfx: "YAY!" },
+    { scene: "home", ms: 2300, cast: [P(4, "C", { anim: "jump", big: true })], caption: "PRESENTS SAVED!", fx: ["flash"], sfx: "YAY!" },
     { scene: "home", ms: 2600, cast: trio(), bubble: { who: "h0", text: "Wait… who else is coming tonight?" } },
     { scene: "home", ms: 2300, cast: [H(1, "L"), G("R", { anim: "jump" })], bubble: { who: "guest", text: "Let's match the guest list!" }, fx: ["speed"] },
     { scene: "home", ms: 30000, cast: [], game: 2 },
-    { scene: "home", ms: 3200, cast: [P(7, "C", { anim: "jump", big: true })], caption: "AND EVERYONE SANG!", notes: true, fx: ["flash"], ribbon: "Merry Christmas! 🎄" },
+    { scene: "home", ms: 3200, cast: [P(3, "C", { anim: "jump", big: true })], caption: "AND EVERYONE SANG!", notes: true, fx: ["flash"], ribbon: "Merry Christmas! 🎄" },
   ];
 }
 

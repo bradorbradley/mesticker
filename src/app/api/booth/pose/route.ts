@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
       const image = await generateGroupSticker(
         photo,
         refImgs,
-        `${prompt} The first image is the guest${people > 1 ? `s (${people} people, include every one of them)` : ""}; the other images are characters who must appear exactly as drawn (same faces, hair and outfits). ${pose}. Draw them all together as ONE cute chibi sticker in the same art style, every face fully recognizable. No text, captions or letters anywhere.`
+        `${prompt} The first image is the guest${people > 1 ? `s (${people} people, include every one of them)` : ""}; the other images are characters who must appear exactly as drawn (same faces, hair and outfits). ${pose}. Draw them all together as ONE cute chibi sticker in the same art style, every face fully recognizable. Count them: every one of the ${refImgs.length} reference character${refImgs.length === 1 ? "" : "s"} must be in the picture, plus the guest${people > 1 ? "s" : ""}, so ${refImgs.length + people} people in total, nobody left out and nobody added. No text, captions or letters anywhere.`
       );
       recordGeneration("preview");
       return NextResponse.json({ image, ms: Date.now() - t0, provider: "openai", model: "group" });

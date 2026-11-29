@@ -62,6 +62,17 @@ const groupRefs = (kind: VariantKind, i: number) => {
   if (!g || !ev?.look) return {};
   return { refs: g.with === "cameo" && ev.look.cameo ? [ev.look.cameo.img] : ev.look.hosts.map((h) => h.img) };
 };
+/**
+ * A typed name as it goes on a sticker: tidy spaces, each word capitalized ("bradley freeman" →
+ * "Bradley Freeman", "McKay" stays), and short enough for the ribbon (first name alone past 16 characters).
+ */
+export function ribbonName(raw: string | null | undefined): string | null {
+  const words = (raw ?? "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (!words.length) return null;
+  const cap = (w: string) => (/[A-Z]/.test(w.slice(1)) ? w : w.toLowerCase()).replace(/(^|[-'’])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
+  const full = words.map(cap).join(" ");
+  return (full.length <= 16 ? full : cap(words[0])).slice(0, 16);
+}
 /** the guest's name, for the name stickers on event sheets (set once they sign up) */
 let ACTIVE_NAME: string | null = null;
 const emptyVariants = (): Variants => ({ pose: slotsOf("pose").map(() => null), face: slotsOf("face").map(() => null) });
@@ -188,7 +199,9 @@ const breath = () => new Promise((r) => setTimeout(r, 24));
 const bordered = (src: string) => {
   if (!borderCache.has(src)) {
     if (borderCache.size > 60) borderCache.clear();
-    const job = borderQueue.then(breath).then(() => addStickerBorder(src));
+    // event sheets: a wider white rim (the standard one printed too thin)
+    const rim = ACTIVE_EVENT?.look ? 0.06 : undefined;
+    const job = borderQueue.then(breath).then(() => addStickerBorder(src, rim));
     borderQueue = job.catch(() => null);
     borderCache.set(src, job);
   }
@@ -284,7 +297,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   const [autoPrint, setAutoPrint] = useState(false);
   const guestRef = useRef(guest);
   guestRef.current = guest;
-  ACTIVE_NAME = guest?.name?.trim() || null;
+  ACTIVE_NAME = ribbonName(guest?.name);
   const fromQrRef = useRef(false);
   /** event looks: sign-up comes right before printing, then the print starts */
   const printAfterSignup = useRef(false);
@@ -970,7 +983,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                         sounds.tap();
                         setGuest(g);
                         guestRef.current = g;
-                        ACTIVE_NAME = g.name?.trim() || null;
+                        ACTIVE_NAME = ribbonName(g.name);
                         if (fromQrRef.current) saveGuest(event.slug, g);
                         startPrint();
                       }}
@@ -1017,7 +1030,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                           look={event.look!}
                           sticker={sticker}
                           poses={variants.pose}
-                          name={guest?.name ?? null}
+                          name={ribbonName(guest?.name)}
                           info={info}
                           orderId={printOrder?.id ?? null}
                           handset={handset}
@@ -1054,7 +1067,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             onDone={(g) => {
               setGuest(g);
               guestRef.current = g;
-              ACTIVE_NAME = g.name?.trim() || null;
+              ACTIVE_NAME = ribbonName(g.name);
               if (fromQrRef.current) saveGuest(event.slug, g);
               setSignupOpen(false);
               if (printAfterSignup.current) {
