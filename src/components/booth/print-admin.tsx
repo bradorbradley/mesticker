@@ -66,6 +66,9 @@ export default function PrintAdmin() {
   live.current = { ...live.current, key, link, auto };
   const lastDevice = useRef<{ kind: Kind; device: unknown } | null>(null);
 
+  const reportRef = useRef<() => Record<string, unknown>>(() => ({}));
+  const alertsRef = useRef<string[]>([]);
+  const printedCount = useRef(0);
   const say = useCallback((line: string) => setLog((l) => [`${new Date().toLocaleTimeString()}  ${line}`, ...l].slice(0, 100)), []);
 
   useEffect(() => {
@@ -169,6 +172,7 @@ export default function PrintAdmin() {
             },
           });
           localStorage.setItem(printedKey(order.id), JSON.stringify([...printedSheets(order.id), s]));
+          printedCount.current += 1;
         }
         await queue({ action: "done", id: order.id });
         localStorage.removeItem(printedKey(order.id));
@@ -204,6 +208,8 @@ export default function PrintAdmin() {
           if (alive) setQueueError(msg(e));
         }
         const { link: l, auto: on } = live.current;
+        // heartbeat: what this station sees, for the owner (and remote help) to read
+        queue({ action: "report", report: reportRef.current() }).catch(() => {});
         if (!l && lastDevice.current && !live.current.working) {
           // dropped (phone slept, cable bumped): take it back without a tap when the browser allows
           try {
@@ -221,6 +227,7 @@ export default function PrintAdmin() {
           try {
             const st = await l.printer.status();
             setPrinterLine(statusLine(st));
+            alertsRef.current = st.alerts.map(String);
             const ready = (st.state === 20 || st.state === 30) && !st.alerts.length;
             if (ready && on) {
               const { order } = await queue({ action: "claim" });
@@ -291,6 +298,17 @@ export default function PrintAdmin() {
   }
 
   const waiting = orders.filter((o) => o.status === "queued" && o.id !== current?.id && o.verified);
+  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, log: log.slice(0, 15) });
+  // one plain sentence about what's going on, big and colored
+  const banner = !link
+    ? { tone: "bg-red-600", text: "Printer not connected", sub: "Tap Connect USB below. Close StixCut first." }
+    : current
+      ? { tone: "bg-violet-600", text: `Printing order ${current.id.slice(-6)}`, sub: current.text }
+      : printerLine !== "Ready"
+        ? { tone: "bg-amber-500", text: "Printer needs attention", sub: printerLine }
+        : !auto
+          ? { tone: "bg-neutral-700", text: "Paused", sub: `${waiting.length} waiting. Turn Auto-print on to start.` }
+          : { tone: "bg-green-600", text: "Ready", sub: waiting.length ? `${waiting.length} waiting, starting…` : "Waiting for the next order" };
   const recent = orders.filter((o) => o.status !== "queued").sort((a, b) => (b.doneAt ?? b.claimedAt ?? b.createdAt).localeCompare(a.doneAt ?? a.claimedAt ?? a.createdAt)).slice(0, 12);
   const dot = link ? (printerLine === "Ready" ? "bg-green-500" : current ? "bg-violet-500" : "bg-amber-500") : "bg-red-500";
   const btn = "rounded-xl px-4 py-3 text-base font-semibold disabled:opacity-40";
@@ -303,6 +321,14 @@ export default function PrintAdmin() {
           Open booth
         </button>
       </header>
+
+      <section className={`rounded-2xl p-4 text-white ${banner.tone}`}>
+        <p className="text-2xl font-extrabold">{banner.text}</p>
+        <p className="text-sm opacity-90">{banner.sub}</p>
+        <p className="mt-1 text-xs opacity-80">
+          {waiting.length} waiting · {printedCount.current} sheet{printedCount.current === 1 ? "" : "s"} printed since this page opened
+        </p>
+      </section>
 
       <section className="space-y-3 rounded-2xl border border-neutral-200 p-4">
         <div className="flex items-center gap-2">
@@ -384,8 +410,23 @@ export default function PrintAdmin() {
         </div>
         {queueError && <p className="text-sm text-red-600">Can&apos;t reach the order list: {queueError}</p>}
         {!waiting.length && <p className="text-sm text-neutral-500">Nothing waiting.</p>}
-        {waiting.map((o) => (
-          <OrderRow key={o.id} o={o} />
+        {waiting.map((o, k) => (
+          <OrderRow
+            key={o.id}
+            o={o}
+            actions={
+              <>
+                {k > 0 && (
+                  <button className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold" onClick={() => queue({ action: "bump", id: o.id }).catch((e) => say(msg(e)))}>
+                    Print next
+                  </button>
+                )}
+                <button className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700" onClick={() => queue({ action: "cancel", id: o.id }).then(() => say(`Order ${o.id.slice(-6)} cancelled`)).catch((e) => say(msg(e)))}>
+                  Cancel
+                </button>
+              </>
+            }
+          />
         ))}
       </section>
 
@@ -420,7 +461,7 @@ export default function PrintAdmin() {
   );
 }
 
-function OrderRow({ o, onReprint }: { o: QueueOrder; onReprint?: () => void }) {
+function OrderRow({ o, onReprint, actions }: { o: QueueOrder; onReprint?: () => void; actions?: React.ReactNode }) {
   const n = sheetsOf(o);
   const tone = o.status === "failed" ? "text-red-600" : o.status === "done" ? "text-green-700" : "text-neutral-700";
   const label = o.status === "queued" ? `${o.verified ? "Paid" : "Ordered"} ${ago(o.createdAt)}` : o.status === "printing" ? "Printing" : o.status === "done" ? `Printed ${ago(o.doneAt)}` : `Failed: ${o.error ?? "unknown"}`;
@@ -435,6 +476,7 @@ function OrderRow({ o, onReprint }: { o: QueueOrder; onReprint?: () => void }) {
         </p>
         <p className={`truncate text-sm ${tone}`}>{label}</p>
       </div>
+      {actions}
       {onReprint && (
         <button className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold" onClick={onReprint}>
           {o.status === "failed" ? "Try again" : "Reprint"}

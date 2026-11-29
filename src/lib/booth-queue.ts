@@ -334,3 +334,71 @@ export async function orderProgress(id: string): Promise<OrderProgress | null> {
     serverTime: new Date().toISOString(),
   };
 }
+
+/** Print this one next: ahead of everything else waiting. */
+export async function bumpOrder(id: string): Promise<boolean> {
+  if (inMemory()) {
+    const o = memory().get(id);
+    if (!o || o.status !== "queued") return false;
+    const first = [...memory().values()].filter((x) => x.status === "queued").sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+    o.createdAt = new Date(Date.parse(first?.createdAt ?? o.createdAt) - 1000).toISOString();
+    return true;
+  }
+  await ensureTable();
+  const rows = await getDb()`
+    UPDATE booth_queue SET created_at = COALESCE((SELECT MIN(created_at) FROM booth_queue WHERE status = 'queued'), NOW()) - INTERVAL '1 second'
+    WHERE id = ${id} AND status = 'queued' RETURNING id`;
+  return rows.length > 0;
+}
+
+/**
+ * The print station's heartbeat: what the laptop next to the printer last reported (connected?,
+ * printer state and alerts, auto print, what it's printing, its recent log). Lets the owner, or
+ * anyone helping remotely, see the station without standing at it.
+ */
+export interface StationReport {
+  at: string;
+  connected: boolean;
+  kind: string | null;
+  printer: string;
+  alerts: string[];
+  auto: boolean;
+  current: { id: string; sheet: number; sheets: number; text: string } | null;
+  waiting: number;
+  printedThisSession: number;
+  log: string[];
+  agent: string;
+}
+let stationTable: Promise<unknown> | null = null;
+const stationMem = () => {
+  const g = globalThis as { __station?: StationReport | null };
+  return g;
+};
+export async function saveStationReport(r: StationReport) {
+  if (inMemory()) {
+    stationMem().__station = r;
+    return;
+  }
+  stationTable ??= getDb()`CREATE TABLE IF NOT EXISTS booth_station (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`.catch((e) => {
+    stationTable = null;
+    throw e;
+  });
+  await stationTable;
+  await getDb()`INSERT INTO booth_station (id, data, updated_at) VALUES ('main', ${JSON.stringify(r)}::jsonb, NOW())
+    ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`;
+}
+export async function loadStationReport(): Promise<(StationReport & { secondsAgo: number }) | null> {
+  if (inMemory()) {
+    const r = stationMem().__station;
+    return r ? { ...r, secondsAgo: Math.round((Date.now() - Date.parse(r.at)) / 1000) } : null;
+  }
+  stationTable ??= getDb()`CREATE TABLE IF NOT EXISTS booth_station (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`.catch((e) => {
+    stationTable = null;
+    throw e;
+  });
+  await stationTable;
+  const rows = await getDb()`SELECT data, EXTRACT(EPOCH FROM (NOW() - updated_at))::int AS ago FROM booth_station WHERE id = 'main'`;
+  if (!rows.length) return null;
+  const data = typeof rows[0].data === "string" ? JSON.parse(rows[0].data) : rows[0].data;
+  return { ...(data as StationReport), secondsAgo: Number(rows[0].ago) };
+}

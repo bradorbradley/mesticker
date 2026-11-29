@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { awaitingPayment, claimNext, finish, getOrder, listOrders, markVerified, setStage, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
+import { awaitingPayment, bumpOrder, claimNext, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 
 /**
@@ -34,6 +34,7 @@ function guard(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const denied = guard(request);
   if (denied) return denied;
+  if (request.nextUrl.searchParams.get("station")) return NextResponse.json({ station: await loadStationReport().catch(() => null) });
   const status = request.nextUrl.searchParams.get("status") as QueueStatus | null;
   if (status && !STATUSES.includes(status)) return NextResponse.json({ error: "Bad status" }, { status: 400 });
   try {
@@ -71,6 +72,28 @@ export async function POST(request: NextRequest) {
     if (action === "cancel") {
       if (!body.id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
       return NextResponse.json({ order: await finish(String(body.id), "failed", CANCELLED) });
+    }
+    if (action === "bump") {
+      if (!body.id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
+      return NextResponse.json({ ok: await bumpOrder(String(body.id)) });
+    }
+    // the station's heartbeat (every few seconds): what it sees right now
+    if (action === "report") {
+      const r = body.report ?? {};
+      await saveStationReport({
+        at: new Date().toISOString(),
+        connected: r.connected === true,
+        kind: typeof r.kind === "string" ? r.kind.slice(0, 30) : null,
+        printer: String(r.printer ?? "").slice(0, 200),
+        alerts: Array.isArray(r.alerts) ? r.alerts.slice(0, 10).map((a: unknown) => String(a).slice(0, 80)) : [],
+        auto: r.auto === true,
+        current: r.current && typeof r.current === "object" ? { id: String(r.current.id ?? ""), sheet: Number(r.current.sheet) || 0, sheets: Number(r.current.sheets) || 0, text: String(r.current.text ?? "").slice(0, 120) } : null,
+        waiting: Number(r.waiting) || 0,
+        printedThisSession: Number(r.printedThisSession) || 0,
+        log: Array.isArray(r.log) ? r.log.slice(0, 15).map((l: unknown) => String(l).slice(0, 200)) : [],
+        agent: String(request.headers.get("user-agent") ?? "").slice(0, 160),
+      });
+      return NextResponse.json({ ok: true });
     }
     // the station asks before each sheet: still mine to print?
     if (action === "check") {
