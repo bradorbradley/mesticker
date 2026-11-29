@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { stationAuthorized } from "@/lib/booth-queue";
+import { boothOpen } from "@/lib/booth-queue";
 import { getStripe } from "@/lib/stripe";
 
 /**
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   if (!process.env.MCP_SECRET) return NextResponse.json({ error: "Set MCP_SECRET" }, { status: 503 });
-  if (!stationAuthorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!boothOpen(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const minutes = Math.min(24 * 60, Math.max(5, Number(request.nextUrl.searchParams.get("minutes")) || 90));
   const since = Math.floor(Date.now() / 1000) - minutes * 60;
   const out: { sessions: unknown[]; images: unknown[]; errors: string[] } = { sessions: [], images: [], errors: [] };

@@ -62,6 +62,15 @@ export interface QueueOrder {
 export const STALE_MINUTES = 15;
 
 /** Station auth: `Authorization: Bearer <MCP_SECRET>` or `?key=<MCP_SECRET>`. */
+/**
+ * The booth's own controls (print queue, printing, the free-event switch) are open: the owner runs
+ * them from whatever device they're holding, no key. BOOTH_ADMIN_OPEN=0 in Vercel closes them again
+ * (then the station key is needed, as before).
+ */
+export function boothOpen(req: Request) {
+  return process.env.BOOTH_ADMIN_OPEN !== "0" || stationAuthorized(req);
+}
+
 export function stationAuthorized(req: Request) {
   const secret = process.env.MCP_SECRET;
   if (!secret) return false;
