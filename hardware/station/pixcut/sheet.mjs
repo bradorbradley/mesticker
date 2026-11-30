@@ -5,6 +5,8 @@
  * 3.9×6.7" printable area, which starts 0.05" in and 0.15" down on 4×7" paper).
  * The cut is traced from the composed sheet's alpha: just outside each sticker's
  * white die-cut border (CUT.marginMm), with the same tracer the Liene app uses.
+ * The print is the sheet at 1:1, padded into the printer's raster, so the cut is laid out at
+ * 1:1 too (CUT.scaleRatio), then moved by the printer's measured alignment (align.mjs).
  *
  * QC runs before anything is sent. `issues` blocks printing; `warnings` don't.
  */
@@ -12,6 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import sharp from "sharp";
 import { generateCutPath } from "./vendor/pixcut-trace/generate.ts";
 import { SHEET, MAX_JPEG_BYTES } from "./protocol.mjs";
+import { alignedPlt, isAligned, normalizeAlign } from "./align.mjs";
 
 export const DPI = 300;
 export const PRINTABLE = { x: 0.05, y: 0.15, w: 3.9, h: 6.7 }; // inches, on 4×7" paper
@@ -21,6 +24,10 @@ export const CUT = {
   alphaThreshold: 64,
   minGapMm: 2.5, // paper between neighbouring cut lines
   edgeMm: 1.5, // keep cuts this far from the paper edge
+  // The stock tracer's default (1.01333 = 1216/1200) blows the cut up 1.3% about the sheet centre,
+  // made for a photo stretched over the whole 1216×2128 raster. We pad the sheet in at 1:1 instead,
+  // so the default put top-row cuts ~1 mm above their stickers and bottom-row cuts ~1 mm below.
+  scaleRatio: 1,
 };
 export const STICKERS_PER_SHEET = 12;
 export const LIGHT_JPEG_BYTES = 360 * 1024;
@@ -82,9 +89,11 @@ const bbox = (poly) => {
  * Build one sheet. `sheet` is an entry of order.json's `sheets`.
  * Returns { jpeg, plt, preview, qc: { ok, issues, warnings, stats } }.
  * @param {any} sheet
- * @param {{ light?: boolean, needGuide?: boolean, frame?: Buffer | null }} [opts]
+ * `align`: where this printer's cut lands relative to its print (align.mjs); the cut is moved back.
+ * @param {{ light?: boolean, needGuide?: boolean, frame?: Buffer | null, align?: { downMm?: number, rightMm?: number } | null }} [opts]
  */
-export async function buildSheet(sheet, { light = false, needGuide = true, frame = null } = {}) {
+export async function buildSheet(sheet, { light = false, needGuide = true, frame = null, align = null } = {}) {
+  const fix = normalizeAlign(align);
   const issues = [], warnings = [];
   const pls = [...sheet.placements].sort((a, b) => a.n - b.n);
 
@@ -132,6 +141,7 @@ export async function buildSheet(sheet, { light = false, needGuide = true, frame
     knifePressure: CUT.knifePressure,
     includeHoles: false,
     fillMethod: "fit",
+    scaleRatio: CUT.scaleRatio,
   });
 
   // every sticker gets its own closed cut, none merged, none too close, none near the edge
@@ -153,6 +163,9 @@ export async function buildSheet(sheet, { light = false, needGuide = true, frame
     if (o.hits.length > 1) issues.push(`cut line ${i + 1} wraps stickers ${o.hits.map((h) => h.n).join(" and ")} together`);
     const edge = CUT.edgeMm * MM;
     if (o.bb.x0 < edge || o.bb.y0 < edge || o.bb.x1 > SHEET.w - edge || o.bb.y1 > SHEET.h - edge) issues.push(`cut line ${i + 1} (sticker ${o.n}) is within ${CUT.edgeMm} mm of the paper edge`);
+    // the alignment correction moves the knife's target; it can't go past the cut area, so it's flattened there
+    const ox = -fix.rightMm * MM, oy = -fix.downMm * MM;
+    if (o.bb.x0 + ox < 0 || o.bb.y0 + oy < 0 || o.bb.x1 + ox > SHEET.w - 1 || o.bb.y1 + oy > SHEET.h - 1) warnings.push(`cut line ${i + 1} (sticker ${o.n}) is too near the edge to move fully for the cut alignment`);
   });
   for (const pl of pls) if (!owner.some((o) => o.n === pl.n)) issues.push(`sticker ${pl.n} got no cut line`);
   let minGap = Infinity;
@@ -198,13 +211,13 @@ export async function buildSheet(sheet, { light = false, needGuide = true, frame
 
   return {
     jpeg,
-    plt: Buffer.from(cut.plt, "latin1"),
+    plt: Buffer.from(isAligned(fix) ? cut.plt : alignedPlt(cut.document, fix), "latin1"),
     preview,
     qc: {
       ok: issues.length === 0,
       issues,
       warnings,
-      stats: { stickers: pls.length, distinct, cutLines: cut.contours.length, minGapMm, jpegBytes: jpeg.length, pltBytes: cut.plt.length },
+      stats: { stickers: pls.length, distinct, cutLines: cut.contours.length, minGapMm, jpegBytes: jpeg.length, pltBytes: cut.plt.length, align: fix },
     },
   };
 }
