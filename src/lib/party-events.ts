@@ -40,6 +40,11 @@ export interface PartyEvent {
     music?: string;
     /** the invite, shown on the start screen */
     invite?: string;
+    /** the event's own words: the start button's emoji and the cheer on the last screen (two parts, the second in colour) */
+    emoji?: string;
+    cheer?: [string, string];
+    /** false: no story and games while it prints (not written for this event yet) */
+    story?: boolean;
   };
   /** the poses on the event sheet, instead of the usual per-person ideas */
   poses?: string[];
@@ -107,6 +112,61 @@ export const PARTY_EVENTS: Record<string, PartyEvent> = {
       1: ["popping out of a giant green-and-red striped Christmas stocking hung on a mantel, arms up, inside a round badge with a glowing Christmas tree behind"],
       2: ["their happy face peeking out of a shiny gold glass Christmas ornament bauble with a red ribbon bow on top"],
     },
+  },
+};
+
+
+/**
+ * Birthright Israel Excel's Hanukkah party (the night after the carols). Same booth, its own look:
+ * royal blue, white, gold and silver. The "hosts" are three Hanukkah mascots until the real hosts are
+ * decided (their story video comes later, so `story` is off).
+ */
+PARTY_EVENTS.hanukkah = {
+  slug: "hanukkah",
+  name: "Excel Hanukkah Party",
+  free: true,
+  collectGuest: true,
+  when: "December 5",
+  theme: "Hanukkah party: festive outfit in royal blue, white and gold with a little sparkle",
+  maxOrdersPerGuest: 5,
+  look: {
+    themeClass: "theme-hanukkah",
+    logo: "/events/hanukkah/logo.png",
+    pill: "/events/hanukkah/handle-pill.png",
+    frame: "/events/hanukkah/frame.png",
+    hosts: [
+      { name: "Dreidel", img: "/events/hanukkah/host-dreidel.webp", cut: "/events/hanukkah/host-dreidel-cut.webp" },
+      { name: "Candle", img: "/events/hanukkah/host-candle.webp", cut: "/events/hanukkah/host-candle-cut.webp" },
+      { name: "Sufganiyah", img: "/events/hanukkah/host-donut.webp", cut: "/events/hanukkah/host-donut-cut.webp" },
+    ],
+    cameo: { name: "Camel", img: "/events/hanukkah/host-camel.webp", cut: "/events/hanukkah/host-camel-cut.webp" },
+    decor: [
+      ["/events/hanukkah/decor/menorah.webp", "/events/hanukkah/decor/gift.webp", "/events/hanukkah/decor/star.webp"],
+      ["/events/hanukkah/decor/dreidel.webp", "/events/hanukkah/decor/donut.webp", "/events/hanukkah/decor/latkes.webp"],
+      ["/events/hanukkah/decor/happy.webp", "/events/hanukkah/decor/gelt.webp"],
+      ["/events/hanukkah/decor/gelt.webp", "/events/hanukkah/decor/star.webp", "/events/hanukkah/decor/donut.webp"],
+    ],
+    emoji: "🕎",
+    cheer: ["Happy", "Hanukkah!"],
+    story: false,
+  },
+  // same order as the carols: 0–2 name stickers, then 3–5 groups (mascots, mascots, the camel)
+  poses: [
+    "proudly lighting a big golden nine-branch Hanukkah menorah with all nine candles glowing, inside a round badge with a deep blue starry night-sky background",
+    "riding on top of a giant spinning blue-and-gold dreidel, arms up, laughing, inside a round badge with gold sparkles and swirling motion lines",
+    "their happy face peeking out of the middle of a giant jelly donut dusted with powdered sugar, with a dollop of red jelly on top",
+  ],
+  groups: [
+    { with: "hosts", idea: "the guest in the middle of the three mascots (the dreidel, the candle and the jelly donut), all four dancing a joyful circle dance holding hands, gold chocolate coins and stars flying around them" },
+    { with: "hosts", idea: "the guest and the three mascots (the dreidel, the candle and the jelly donut) sitting around a big pile of gold chocolate gelt coins playing a game of dreidel, cheering, a glowing menorah behind them" },
+    { with: "cameo", idea: "the guest riding the camel, waving, past the golden stone walls and domes of Jerusalem at night under a starry sky with a crescent moon, inside a round badge" },
+  ],
+  sheet: [3, 0, 1, 2, 4, 5],
+  namePoses: [0, 1, 2],
+  poseAlts: {
+    0: ["holding up a glowing golden nine-branch Hanukkah menorah like a trophy, confetti falling, inside a round badge with a royal blue background and silver stars"],
+    1: ["spinning a giant blue-and-silver dreidel like a top champion, a rain of gold chocolate coins around, inside a round badge with a starry blue background"],
+    2: ["happily holding a giant plate stacked high with golden potato latkes, giving a thumbs up, inside a round badge with a blue-and-white background"],
   },
 };
 

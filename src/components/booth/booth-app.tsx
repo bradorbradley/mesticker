@@ -157,7 +157,7 @@ function prepSlot(raw: string, i: number): Promise<string> {
   if (!look || !ACTIVE_NAME || !Array.isArray(r) || r[0] !== "pose" || !ACTIVE_EVENT?.namePoses?.includes(r[1])) return Promise.resolve(raw);
   const key = `${raw.length}:${raw.slice(-64)}:${ACTIVE_NAME}`;
   if (!ribbonCache.has(key)) {
-    const host = document.querySelector(".theme-carol") ?? document.body;
+    const host = document.querySelector(".booth") ?? document.body;
     const family = getComputedStyle(host).getPropertyValue("--font-carol").trim() || "cursive";
     ribbonCache.set(
       key,
@@ -1052,6 +1052,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             )}
             {step === "done" && event?.look && (
               <EventDone
+                cheer={event.look?.cheer}
                 stickers={guestStickers}
                 sheet={eventSheetArt}
                 orderId={printOrder?.id ?? null}

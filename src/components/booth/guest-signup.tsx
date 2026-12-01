@@ -30,7 +30,7 @@ export default function GuestSignup({
     <div className="absolute inset-0 z-50 overflow-y-auto bg-[var(--cream,#fffaf3)]">
       <div className="mx-auto flex w-full max-w-md flex-col short:max-w-3xl short:!gap-2 short:!px-4 short:!py-2" style={{ gap: u(1.6), padding: `${u(2.5)} ${u(2)} ${u(4)}` }}>
         <div className="text-center">
-          <div className="short:hidden" style={{ fontSize: `max(40px, ${u(5)})` }}>🎄</div>
+          <div className="short:hidden" style={{ fontSize: `max(40px, ${u(5)})` }}>{event.look?.emoji ?? "🎄"}</div>
           <h1 className="font-fun font-bold short:!text-[22px]" style={{ fontSize: `max(28px, ${u(3.4)})`, lineHeight: 1.1 }}>
             {event.name}
           </h1>

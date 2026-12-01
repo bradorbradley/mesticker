@@ -184,6 +184,77 @@
   border-color: #f7e6c4;
   box-shadow: 0 calc(var(--u) * 0.9) calc(var(--u) * 2.6) rgba(110, 13, 16, 0.18);
 }
+/* ---------------------------------------------------------------- event: Excel Hanukkah Party
+ * Royal blue, white, gold and silver: a starry Hanukkah night. Headings = Rubik (loaded by the
+ * event page as --font-carol, the event-font slot every event shares). */
+.booth.theme-hanukkah {
+  --purple: #1d4fc4;
+  --purple-dark: #0e2a73;
+  --pink: #2f7df0;
+  --yellow: #e6b94f;
+  --lav: #e6eeff;
+  --ink: #0f1f47;
+  --ink-2: #44598c;
+  --ev-paper: #f4f8ff;
+  --cream: #f7faff;
+  --ev-dark: #081433;
+  --ev-reveal: linear-gradient(#f4f8ff, #d6e4ff);
+  background:
+    radial-gradient(circle at 12% 8%, rgba(230, 185, 79, 0.35) 0, transparent 20%),
+    radial-gradient(circle at 90% 14%, rgba(120, 170, 255, 0.4) 0, transparent 22%),
+    radial-gradient(circle at 50% 120%, rgba(29, 79, 196, 0.25) 0, transparent 55%),
+    radial-gradient(rgba(230, 185, 79, 0.55) 1.5px, transparent 2.5px) 0 0 / 46px 46px,
+    radial-gradient(rgba(170, 185, 215, 0.6) 1.2px, transparent 2.2px) 23px 23px / 46px 46px,
+    linear-gradient(170deg, #f7faff 0%, #dbe7ff 100%);
+}
+.booth.theme-hanukkah .t-hero,
+.booth.theme-hanukkah .t-h2,
+.booth.theme-hanukkah .font-fun {
+  font-family: var(--font-carol, "Rubik"), "Fredoka", sans-serif;
+  font-weight: 800;
+  color: #173f9e;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 0 #fff, 0 4px 10px rgba(14, 42, 115, 0.18);
+}
+.booth.theme-hanukkah .pop {
+  background: linear-gradient(135deg, #c9952b 0%, #f0cf74 55%, #c9952b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+}
+.booth.theme-hanukkah .btn-main {
+  background: linear-gradient(135deg, #2a63e0 0%, #143a9c 100%);
+  border-color: #f3dfa6;
+  box-shadow: 0 calc(var(--u) * 0.55) 0 #0b2466, 0 calc(var(--u) * 1.2) calc(var(--u) * 2.4) rgba(20, 58, 156, 0.35);
+}
+.booth.theme-hanukkah .btn-soft {
+  border-color: #c9d6f2;
+  box-shadow: 0 calc(var(--u) * 0.35) 0 #c9d6f2;
+}
+.booth.theme-hanukkah .card {
+  background: #fbfdff;
+  border-color: #d5e1fb;
+  box-shadow: 0 calc(var(--u) * 0.9) calc(var(--u) * 2.6) rgba(14, 42, 115, 0.16);
+}
+.booth.theme-hanukkah .carol-ribbon {
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(180deg, #2a63e0 0%, #143a9c 100%);
+  border-color: #e6b94f;
+  text-shadow: 0 2px 0 rgba(8, 20, 51, 0.45);
+}
+.booth.theme-hanukkah .carol-num {
+  background: #1d4fc4;
+  color: #fff;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px #e6b94f;
+}
+.booth.theme-hanukkah .carol-bubble {
+  background: #fbfdff;
+  border-color: #1d4fc4;
+  color: #0f1f47;
+}
 /* the invite's ribbon banner: red band, cream script, notched tails */
 .booth .carol-ribbon {
   position: relative;

@@ -86,7 +86,7 @@ export function EventAttract({ event, look, onStart, outOfPaper, qrPath, phone }
             </div>
           ) : (
             <motion.div className="btn btn-lg btn-main w-fit" animate={{ scale: [1, 1.06, 1] }} transition={{ duration: 1.4, repeat: Infinity }}>
-              Tap to start 🎄
+              Tap to start {look.emoji ?? "🎄"}
             </motion.div>
           )}
           <ol className="flex flex-wrap justify-center short:hidden" style={{ gap: `${u(0.6)} ${u(1.4)}` }}>
@@ -554,8 +554,8 @@ export function EventGenerating({ look, photo, ready }: { look: Look; photo: str
             );
           })}
         </motion.div>
-        <motion.div className="absolute rounded-full" style={{ width: "54%", aspectRatio: "1", background: "conic-gradient(#a3161c, #e2b65a, #a3161c, #e2b65a, #a3161c)", padding: 6 }} animate={{ rotate: 360 }} transition={{ duration: 3, repeat: Infinity, ease: "linear" }}>
-          <div className="h-full w-full rounded-full bg-[#fbf2e1]" />
+        <motion.div className="absolute rounded-full" style={{ width: "54%", aspectRatio: "1", background: "conic-gradient(var(--purple, #a3161c), var(--yellow, #e2b65a), var(--purple, #a3161c), var(--yellow, #e2b65a), var(--purple, #a3161c))", padding: 6 }} animate={{ rotate: 360 }} transition={{ duration: 3, repeat: Infinity, ease: "linear" }}>
+          <div className="h-full w-full rounded-full bg-[var(--ev-paper,#fbf2e1)]" />
         </motion.div>
         {photo && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -685,7 +685,10 @@ export function EventDone({
   orderId,
   handset = true,
   albumUrl,
+  cheer = ["Merry", "Christmas!"],
 }: {
+  /** the last screen's cheer, the second part in colour */
+  cheer?: [string, string];
   /** the event's class photo and gallery, open to guests once their stickers are made */
   albumUrl?: string | null;
   stickers: string[];
@@ -712,7 +715,7 @@ export function EventDone({
       <FloatingStickers stickers={stickers} sheet={sheet} className="min-h-0 flex-1 landscape:h-full" />
       <div className="z-10 flex shrink-0 flex-col items-center text-center landscape:w-[34%]" style={{ gap: handset ? 6 : u(1) }}>
         <h2 className="t-h2">
-          Merry <span className="pop">Christmas!</span>
+          {cheer[0]} <span className="pop">{cheer[1]}</span>
         </h2>
         <p className="t-body" style={{ fontSize: handset ? 13 : undefined, lineHeight: 1.25 }}>Grab your sheet from the printer.{emailedTo ? ` We're emailing every sticker to ${emailedTo}.` : ""}</p>
         {/* always: a QR that sends every sticker to the guest's own phone (this screen may be the booth's) */}
@@ -801,22 +804,22 @@ export function EventWait({
   }, [phase]);
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-hidden bg-[#2a0d0b]">
+    <div className="fixed inset-0 z-[60] overflow-hidden bg-[var(--ev-dark,#2a0d0b)]">
       {phase === "video" ? (
         <WelcomeVideo event={event} look={look} sticker={sticker} poses={poses} name={name} games onEnd={onDone} />
       ) : (
-        <div className="theme-reveal relative flex h-full w-full landscape:flex-row landscape:items-stretch portrait:flex-col portrait:overflow-y-auto" style={{ gap: u(1.4), padding: "12px 16px 88px", background: "linear-gradient(#fbefd5, #f1d9ad)" }}>
+        <div className="theme-reveal relative flex h-full w-full landscape:flex-row landscape:items-stretch portrait:flex-col portrait:overflow-y-auto" style={{ gap: u(1.4), padding: "12px 16px 88px", background: "var(--ev-reveal, linear-gradient(#fbefd5, #f1d9ad))" }}>
           <Snow />
           {/* the guest's cartoon: slid all the way to the cartoon, drag back to see the photo */}
           <div className="relative flex shrink-0 flex-col items-center text-center landscape:w-[44%] portrait:w-full" style={{ gap: u(0.8) }}>
-            <h2 className="shrink-0 short:hidden" style={{ fontFamily: "var(--font-carol), cursive", color: "#a3161c", fontSize: `max(28px, ${u(4)})`, lineHeight: 1.05 }}>
+            <h2 className="shrink-0 short:hidden" style={{ fontFamily: "var(--font-carol), cursive", color: "var(--purple, #a3161c)", fontSize: `max(28px, ${u(4)})`, lineHeight: 1.05 }}>
               {name ? `Look at you, ${name}!` : "Look at you!"}
             </h2>
             <div ref={heroBox} className="flex w-full min-h-0 items-center justify-center landscape:flex-1 portrait:h-[min(92vw,46vh)]">
               {sticker && side > 0 && (
                 <div style={{ width: side, height: side }}>
                   {photo ? (
-                    <ImageRevealSlider beforeSrc={photo} afterSrc={sticker} altBefore="Photo" altAfter="Cartoon" initial={98} noHint afterBg="#fff8ea" height={side} className="!rounded-[26px] border-[5px] border-white" />
+                    <ImageRevealSlider beforeSrc={photo} afterSrc={sticker} altBefore="Photo" altAfter="Cartoon" initial={98} noHint afterBg={look.story === false ? "#f4f8ff" : "#fff8ea"} height={side} className="!rounded-[26px] border-[5px] border-white" />
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={sticker} alt="Your cartoon" className="h-full w-full object-contain" />
@@ -824,7 +827,8 @@ export function EventWait({
                 </div>
               )}
             </div>
-            <p className="shrink-0 text-xs font-semibold text-[#7a4a3a] short:hidden">◀ Drag to see your photo</p>
+            <p className="shrink-0 text-xs font-semibold text-[var(--ink-2,#7a4a3a)] short:hidden">◀ Drag to see your photo</p>
+            {look.story !== false && (
             <button
               className="btn btn-lg btn-main shrink-0 short:!py-2 short:text-sm"
               onClick={() => {
@@ -834,11 +838,12 @@ export function EventWait({
             >
               ▶ Story &amp; games while it prints
             </button>
-            <p className="shrink-0 text-sm font-semibold text-[#7a4a3a] short:hidden">Or come back in a few minutes: your sheet is printing.</p>
+            )}
+            <p className="shrink-0 text-sm font-semibold text-[var(--ink-2,#7a4a3a)] short:hidden">{look.story !== false ? "Or come back in a few minutes: your sheet is printing." : "Your sheet is printing. Grab it at the printer in a few minutes!"}</p>
           </div>
           {/* the whole sheet, floating, each sticker landing as it's drawn */}
           <div className="relative flex min-h-0 flex-col landscape:flex-1 portrait:w-full">
-            <div className="shrink-0 text-center font-bold text-[#7a2a22]" style={{ fontSize: `max(15px, ${u(1.6)})`, marginBottom: 4 }}>
+            <div className="shrink-0 text-center font-bold text-[var(--ink-2,#7a2a22)]" style={{ fontSize: `max(15px, ${u(1.6)})`, marginBottom: 4 }}>
               {left ? `Your sticker sheet · drawing ${left} more…` : "Your sticker sheet ✨"}
             </div>
             <FloatingStickers stickers={all} sheet={sheetArt} mode="sheet" className="w-full landscape:min-h-0 landscape:flex-1 portrait:aspect-[1170/2010]" />
