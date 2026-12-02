@@ -426,6 +426,8 @@ export interface StationReport {
   printedThisSession: number;
   log: string[];
   agent: string;
+  /** seconds until the station's next heartbeat (it beats less often while idle, so the database can sleep) */
+  nextBeat?: number;
 }
 let stationTable: Promise<unknown> | null = null;
 const stationMem = () => {

@@ -47,7 +47,7 @@ export async function stationHealth(): Promise<StationHealth> {
   const [station, queue] = await Promise.all([loadStationReport().catch(() => null), queueStats()]);
   const problems: string[] = [];
   const heartbeat = station?.secondsAgo ?? null;
-  const offline = heartbeat == null || heartbeat > HEARTBEAT_STALE_SECONDS;
+  const offline = heartbeat == null || heartbeat > Math.max(HEARTBEAT_STALE_SECONDS, (station?.nextBeat ?? 0) + 60);
   const busy = queue.printing > 0 && (queue.printingSeconds ?? 0) <= SHEET_STUCK_SECONDS * Math.max(1, queue.printingSheets);
 
   if (offline) problems.push(heartbeat == null ? "Print station has never checked in" : `Print station quiet for ${mins(heartbeat)} (admin page closed, laptop asleep or offline)`);

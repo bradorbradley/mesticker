@@ -93,6 +93,7 @@ export async function POST(request: NextRequest) {
         printedThisSession: Number(r.printedThisSession) || 0,
         log: Array.isArray(r.log) ? r.log.slice(0, 15).map((l: unknown) => String(l).slice(0, 200)) : [],
         agent: String(request.headers.get("user-agent") ?? "").slice(0, 160),
+        nextBeat: Math.min(900, Math.max(0, Number(r.nextBeat) || 0)),
       };
       await saveStationReport(report);
       // the floor's health in the runtime log: once a minute, and right away when the station's state changes

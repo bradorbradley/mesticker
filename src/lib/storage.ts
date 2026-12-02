@@ -10,7 +10,7 @@ import { saveImage } from "@/lib/image-store";
 
 type Store = "neon" | "blob" | "dev";
 function store(): Store {
-  if (process.env.IMAGE_STORE === "blob" && process.env.BLOB_READ_WRITE_TOKEN) return "blob";
+  if (process.env.BLOB_READ_WRITE_TOKEN && process.env.IMAGE_STORE !== "neon") return "blob";
   if (process.env.DATABASE_URL) return "neon";
   if (process.env.BLOB_READ_WRITE_TOKEN) return "blob";
   return "dev";

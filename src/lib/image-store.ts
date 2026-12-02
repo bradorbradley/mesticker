@@ -42,8 +42,14 @@ const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "
 
 /** Store bytes; returns the public URL. `kind` groups them ("sticker", "cart", "photo"). */
 export async function saveImage(buf: Buffer, contentType: string, kind: string): Promise<string> {
-  await ensureTable();
   const id = `${kind}-${Date.now().toString(36)}-${randomBytes(6).toString("hex")}.${EXT[contentType] ?? "bin"}`;
+  // a Vercel Blob store connected: images live there, the database stays tiny
+  if (process.env.BLOB_READ_WRITE_TOKEN && process.env.IMAGE_STORE !== "neon") {
+    const { put } = await import("@vercel/blob");
+    const blob = await put(id, buf, { access: "public", contentType, token: process.env.BLOB_READ_WRITE_TOKEN, addRandomSuffix: false });
+    return blob.url;
+  }
+  await ensureTable();
   await getDb()`INSERT INTO stored_images (id, kind, content_type, bytes, data) VALUES (${id}, ${kind}, ${contentType}, ${buf.length}, ${"\\x" + buf.toString("hex")}::bytea)`;
   // prune now and then (about 1 upload in 20), never blocking the caller
   if (Math.random() < 0.05) prune().catch((e) => console.error("[image-store] prune failed:", e));
@@ -70,6 +76,11 @@ export async function listRecent(kind: string, sinceSeconds: number) {
 
 /** Delete stored images by their public URLs (a guest asking to be forgotten). */
 export async function deleteImages(urls: string[]) {
+  const blobs = urls.filter((u) => /\.blob\.vercel-storage\.com\//.test(u));
+  if (blobs.length && process.env.BLOB_READ_WRITE_TOKEN) {
+    const { del } = await import("@vercel/blob");
+    await del(blobs, { token: process.env.BLOB_READ_WRITE_TOKEN }).catch((e) => console.error("[image-store] blob delete failed:", e));
+  }
   const ids = urls.map((u) => u.split("/api/images/")[1]).filter((id): id is string => !!id && /^[\w.-]{6,80}$/.test(id));
   if (!ids.length || !process.env.DATABASE_URL) return;
   await ensureTable();
