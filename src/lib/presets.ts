@@ -15,7 +15,8 @@ export const stylePresets: StylePreset[] = [
     description: "Adorable anime chibi style",
     previewImage: "/presets/chibi.jpg",
     prompt:
-      "Transform this photo into an adorable chibi anime character. Enormous head (2-3x body size), tiny stubby body, huge sparkly eyes, simplified kawaii features, vibrant anime coloring. Match their hairstyle, hair color, and clothing." +
+      // likeness first, still kawaii: big shiny eyes, but the person's own eyes, nose, smile and face
+      "Transform this photo into a kawaii chibi sticker of this exact person: huge head, tiny body, big shiny eyes, but keep THEIR real eye shape and color, eyebrows, nose, smile, face shape, skin tone, hairstyle, hair color and any facial hair, so friends know them instantly. Vibrant colors. Match their clothing." +
       STICKER_SUFFIX,
   },
   {
