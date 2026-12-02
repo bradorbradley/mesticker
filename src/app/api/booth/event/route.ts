@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEvent, setEvent } from "@/lib/booth-event";
 import { boothOpen } from "@/lib/booth-queue";
+import { dbOn } from "@/lib/db";
 
 /**
  * Event settings (see src/lib/booth-event.ts).
@@ -12,9 +13,10 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const e = await getEvent();
-    return NextResponse.json({ free: e.free }, { headers: { "Cache-Control": "no-store" } });
+    // stored: orders and images are kept, so share links, QR codes and the album work
+    return NextResponse.json({ free: e.free, stored: dbOn() }, { headers: { "Cache-Control": "no-store" } });
   } catch {
-    return NextResponse.json({ free: false });
+    return NextResponse.json({ free: false, stored: false });
   }
 }
 

@@ -11,9 +11,9 @@ import { dbOn } from "@/lib/db";
 
 type Store = "neon" | "blob" | "dev";
 function store(): Store {
-  if (process.env.BLOB_READ_WRITE_TOKEN && process.env.IMAGE_STORE !== "neon") return "blob";
+  // Blob only when asked for (IMAGE_STORE=blob): the Blob store on this account is suspended
+  if (process.env.IMAGE_STORE === "blob" && process.env.BLOB_READ_WRITE_TOKEN) return "blob";
   if (dbOn()) return "neon";
-  if (process.env.BLOB_READ_WRITE_TOKEN) return "blob";
   return "dev";
 }
 

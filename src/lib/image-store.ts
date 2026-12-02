@@ -44,7 +44,7 @@ const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "
 export async function saveImage(buf: Buffer, contentType: string, kind: string): Promise<string> {
   const id = `${kind}-${Date.now().toString(36)}-${randomBytes(6).toString("hex")}.${EXT[contentType] ?? "bin"}`;
   // a Vercel Blob store connected: images live there, the database stays tiny
-  if (process.env.BLOB_READ_WRITE_TOKEN && process.env.IMAGE_STORE !== "neon") {
+  if (process.env.IMAGE_STORE === "blob" && process.env.BLOB_READ_WRITE_TOKEN) {
     const { put } = await import("@vercel/blob");
     const blob = await put(id, buf, { access: "public", contentType, token: process.env.BLOB_READ_WRITE_TOKEN, addRandomSuffix: false });
     return blob.url;
