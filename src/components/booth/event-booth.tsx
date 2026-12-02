@@ -700,10 +700,18 @@ export function EventDone({
 }) {
   const [status, setStatus] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
+  // the QR sends the stickers to any phone: only when the order is kept (it's looked up by id)
+  const [shareable, setShareable] = useState(false);
   useEffect(() => {
-    if (!orderId) return;
+    fetch("/api/booth/event", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { stored?: boolean }) => setShareable(d.stored === true))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!orderId || !shareable) return;
     QRCode.toDataURL(`${location.origin}/booth/mine/${orderId}`, { width: 360, margin: 1, color: { dark: "#3b1210", light: "#ffffff" } }).then(setQr).catch(() => {});
-  }, [orderId]);
+  }, [orderId, shareable]);
   const save = async () => {
     setStatus("Getting them ready…");
     const { saveImages } = await import("./my-order-stickers");
@@ -717,14 +725,14 @@ export function EventDone({
         <h2 className="t-h2">
           {cheer[0]} <span className="pop">{cheer[1]}</span>
         </h2>
-        <p className="t-body" style={{ fontSize: handset ? 13 : undefined, lineHeight: 1.25 }}>Grab your sheet from the printer.{emailedTo ? ` We're emailing every sticker to ${emailedTo}.` : ""}</p>
+        <p className="t-body" style={{ fontSize: handset ? 13 : undefined, lineHeight: 1.25 }}>{shareable ? "Grab your sheet from the printer." : "Tap Save to keep your stickers."}{emailedTo && shareable ? ` We're emailing every sticker to ${emailedTo}.` : ""}</p>
         {/* always: a QR that sends every sticker to the guest's own phone (this screen may be the booth's) */}
         {qr && (
           <div className="card flex items-center text-left" style={{ gap: handset ? 10 : u(1.2), padding: handset ? 8 : u(1.2) }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={qr} alt="Scan to get your stickers" style={{ width: handset ? 64 : `max(120px, ${u(14)})` }} />
             <div className={handset ? "text-sm font-bold leading-tight" : "t-h3"} style={{ maxWidth: handset ? "13em" : "10em" }}>
-              📲 Scan with a phone to get all your stickers
+              📲 Scan with any phone to get these stickers, or show a friend
             </div>
           </div>
         )}
@@ -735,7 +743,7 @@ export function EventDone({
         )}
         {status && <p className="t-body">{status}</p>}
         <div className="flex flex-wrap justify-center" style={{ gap: u(0.8) }}>
-          {handset && albumUrl && (
+          {handset && albumUrl && shareable && (
             <a className="btn btn-soft w-fit" href={albumUrl} target="_blank">
               🎓 Class photo
             </a>
