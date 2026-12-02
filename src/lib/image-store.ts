@@ -7,7 +7,7 @@
  * Orders print within minutes of payment, well inside that window.
  */
 import { randomBytes } from "node:crypto";
-import { getDb } from "@/lib/db";
+import { getDb, dbOn } from "@/lib/db";
 
 const RETENTION_DAYS = Number(process.env.IMAGE_RETENTION_DAYS) || 14;
 const MAX_MB = Number(process.env.IMAGE_STORE_MAX_MB) || 350;
@@ -49,6 +49,10 @@ export async function saveImage(buf: Buffer, contentType: string, kind: string):
     const blob = await put(id, buf, { access: "public", contentType, token: process.env.BLOB_READ_WRITE_TOKEN, addRandomSuffix: false });
     return blob.url;
   }
+  if (!dbOn()) {
+    const { devSave } = await import("@/lib/storage");
+    return devSave(`data:${contentType};base64,${buf.toString("base64")}`, kind);
+  }
   await ensureTable();
   await getDb()`INSERT INTO stored_images (id, kind, content_type, bytes, data) VALUES (${id}, ${kind}, ${contentType}, ${buf.length}, ${"\\x" + buf.toString("hex")}::bytea)`;
   // prune now and then (about 1 upload in 20), never blocking the caller
@@ -82,7 +86,7 @@ export async function deleteImages(urls: string[]) {
     await del(blobs, { token: process.env.BLOB_READ_WRITE_TOKEN }).catch((e) => console.error("[image-store] blob delete failed:", e));
   }
   const ids = urls.map((u) => u.split("/api/images/")[1]).filter((id): id is string => !!id && /^[\w.-]{6,80}$/.test(id));
-  if (!ids.length || !process.env.DATABASE_URL) return;
+  if (!ids.length || !dbOn()) return;
   await ensureTable();
   await getDb()`DELETE FROM stored_images WHERE id = ANY(${ids})`;
 }

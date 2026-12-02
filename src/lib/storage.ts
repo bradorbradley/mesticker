@@ -6,23 +6,26 @@
  * Vercel Blob instead (needs BLOB_READ_WRITE_TOKEN).
  * Development without DATABASE_URL: an in-memory store served by the same route.
  */
-import { saveImage } from "@/lib/image-store";
+import { publicBase, saveImage } from "@/lib/image-store";
+import { dbOn } from "@/lib/db";
 
 type Store = "neon" | "blob" | "dev";
 function store(): Store {
   if (process.env.BLOB_READ_WRITE_TOKEN && process.env.IMAGE_STORE !== "neon") return "blob";
-  if (process.env.DATABASE_URL) return "neon";
+  if (dbOn()) return "neon";
   if (process.env.BLOB_READ_WRITE_TOKEN) return "blob";
   return "dev";
 }
 
-function devSave(dataUrl: string, prefix: string) {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+export function devSave(dataUrl: string, prefix: string) {
   const id = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const g = globalThis as Record<string, unknown>;
   const map = (g.__devImages = (g.__devImages as Record<string, string>) || {}) as Record<string, string>;
   map[id] = dataUrl;
-  return `${appUrl}/api/images/${id}`;
+  // memory only (no database): keep the newest 200 so a busy night can't fill the server
+  const keys = Object.keys(map);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete map[k];
+  return `${publicBase()}/api/images/${id}`;
 }
 
 /**

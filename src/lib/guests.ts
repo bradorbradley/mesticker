@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { getDb } from "@/lib/db";
+import { getDb, dbOn } from "@/lib/db";
 import { saveImage } from "@/lib/image-store";
 import { loadImageBuffer } from "@/lib/sheet-render";
 
@@ -54,7 +54,7 @@ const mem = () => {
   const g = globalThis as { __guests?: { guests: Map<string, Guest>; creations: Map<string, Creation>; consents: unknown[] } };
   return (g.__guests ??= { guests: new Map(), creations: new Map(), consents: [] as unknown[] });
 };
-const inMemory = () => !process.env.DATABASE_URL;
+const inMemory = () => !dbOn();
 
 let ready: Promise<unknown> | null = null;
 function ensureTables() {
