@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { getDb } from "@/lib/db";
+import { getDb, dbOn } from "@/lib/db";
 
 /**
  * Booth print queue. Every paid booth order lands here (enqueued by
@@ -81,7 +81,7 @@ export function stationAuthorized(req: Request) {
 
 // ---------------------------------------------------------------- storage
 
-const inMemory = () => !process.env.DATABASE_URL;
+const inMemory = () => !dbOn();
 
 function memory(): Map<string, QueueOrder> {
   const g = globalThis as { __boothQueue?: Map<string, QueueOrder> };
@@ -426,6 +426,8 @@ export interface StationReport {
   printedThisSession: number;
   log: string[];
   agent: string;
+  /** seconds until the station's next heartbeat (it beats less often while idle, so the database can sleep) */
+  nextBeat?: number;
 }
 let stationTable: Promise<unknown> | null = null;
 const stationMem = () => {

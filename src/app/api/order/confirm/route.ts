@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { getStripe } from "@/lib/stripe";
 import { createPrintfulOrder } from "@/lib/printful";
-import { getDb } from "@/lib/db";
+import { getDb, dbOn } from "@/lib/db";
 import { generatePrint } from "@/lib/generation";
 import { composeSheet } from "@/lib/sheet-composer";
 import { uploadImage } from "@/lib/storage";
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Save order row immediately (before HQ regen + Printful submission)
-      if (meta?.userId && process.env.DATABASE_URL) {
+      if (meta?.userId && dbOn()) {
         try {
           const sql = getDb();
           const qty = meta.totalQty || "1";

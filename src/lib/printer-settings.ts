@@ -1,4 +1,4 @@
-import { getDb } from "@/lib/db";
+import { getDb, dbOn } from "@/lib/db";
 import { NO_ALIGN, normalizeAlign } from "../../hardware/station/pixcut/align.mjs";
 
 /**
@@ -30,7 +30,7 @@ function ensureTable() {
 
 /** Read only: until a correction is first saved there's no table, which means no correction. */
 export async function getPrinterAlign(): Promise<PrinterAlign> {
-  if (!process.env.DATABASE_URL) return g.__printerAlign ?? ZERO;
+  if (!dbOn()) return g.__printerAlign ?? ZERO;
   let rows: Record<string, unknown>[];
   try {
     rows = await getDb()`SELECT down_mm, right_mm, updated_at FROM booth_printer WHERE id = 1`;
@@ -45,7 +45,7 @@ export async function getPrinterAlign(): Promise<PrinterAlign> {
 
 export async function setPrinterAlign(input: { downMm: unknown; rightMm: unknown }): Promise<PrinterAlign> {
   const a = normalizeAlign(input);
-  if (!process.env.DATABASE_URL) return (g.__printerAlign = { ...a, updatedAt: new Date().toISOString() });
+  if (!dbOn()) return (g.__printerAlign = { ...a, updatedAt: new Date().toISOString() });
   await ensureTable();
   await getDb()`INSERT INTO booth_printer (id, down_mm, right_mm, updated_at) VALUES (1, ${a.downMm}, ${a.rightMm}, NOW()) ON CONFLICT (id) DO UPDATE SET down_mm = EXCLUDED.down_mm, right_mm = EXCLUDED.right_mm, updated_at = NOW()`;
   return getPrinterAlign();

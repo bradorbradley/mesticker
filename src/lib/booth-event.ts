@@ -1,4 +1,4 @@
-import { getDb } from "@/lib/db";
+import { getDb, dbOn } from "@/lib/db";
 
 /**
  * Event settings shared by every booth device and guest phone, set from /booth/admin.
@@ -27,7 +27,7 @@ function ensureTable() {
 }
 
 export async function getEvent(): Promise<BoothEvent> {
-  if (!process.env.DATABASE_URL) return g.__boothEvent ?? OFF;
+  if (!dbOn()) return g.__boothEvent ?? OFF;
   await ensureTable();
   const rows = await getDb()`SELECT free, updated_at FROM booth_event WHERE id = 1`;
   if (!rows.length) return OFF;
@@ -35,7 +35,7 @@ export async function getEvent(): Promise<BoothEvent> {
 }
 
 export async function setEvent(patch: { free: boolean }): Promise<BoothEvent> {
-  if (!process.env.DATABASE_URL) return (g.__boothEvent = { free: patch.free, updatedAt: new Date().toISOString() });
+  if (!dbOn()) return (g.__boothEvent = { free: patch.free, updatedAt: new Date().toISOString() });
   await ensureTable();
   await getDb()`INSERT INTO booth_event (id, free, updated_at) VALUES (1, ${patch.free}, NOW()) ON CONFLICT (id) DO UPDATE SET free = EXCLUDED.free, updated_at = NOW()`;
   return getEvent();

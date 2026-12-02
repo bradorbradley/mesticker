@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { boothOpen } from "@/lib/booth-queue";
 import { getStripe } from "@/lib/stripe";
+import { dbOn } from "@/lib/db";
 
 /**
  * Station-only recovery: recent paid booth checkouts and recently uploaded
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
       out.errors.push(`stripe: ${e instanceof Error ? e.message : e}`);
     }
   }
-  if (process.env.DATABASE_URL) {
+  if (dbOn()) {
     try {
       const { listRecent } = await import("@/lib/image-store");
       out.images = await listRecent("sticker", since);

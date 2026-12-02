@@ -29,6 +29,33 @@ type PrintJob = { ok: boolean; issues: string[]; jpeg?: string; plt?: string; pr
 
 const KEY = "mesticker-station-key";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * How often the station talks to the database. Busy: every few seconds. Quiet for a while: less
+ * often. Quiet for hours (left open overnight): every 6 minutes, long enough for the database to
+ * go to sleep, so the free plan's hours aren't spent on an empty room. A tap on the page wakes it.
+ */
+let lastActivity = Date.now();
+const markActive = () => {
+  lastActivity = Date.now();
+};
+function paceMs() {
+  const idle = Date.now() - lastActivity;
+  if (idle < 20 * 60_000) return 3000;
+  if (idle < 2 * 3600_000) return 30_000;
+  return 6 * 60_000;
+}
+/** a sleep that ends early when someone taps the page (so a woken station answers at once) */
+const nap = (ms: number) =>
+  new Promise<void>((r) => {
+    const end = Date.now() + ms;
+    const t = setInterval(() => {
+      if (Date.now() >= end || Date.now() - lastActivity < 1500) {
+        clearInterval(t);
+        r();
+      }
+    }, 1000);
+  });
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const printedKey = (id: string) => `mesticker-printed:${id}`;
@@ -46,13 +73,14 @@ const ago = (iso: string | null) => {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 };
 
-type Remote = { connected: boolean; printer: string; auto: boolean; secondsAgo?: number; current: { id: string; text: string } | null };
+type Remote = { nextBeat?: number; connected: boolean; printer: string; auto: boolean; secondsAgo?: number; current: { id: string; text: string } | null };
 
 export default function PrintAdmin() {
   const [key, setKey] = useState<string | null>(null);
   const [keyDraft, setKeyDraft] = useState("");
   const [can, setCan] = useState({ usb: false, ble: false, fast: false });
   const [link, setLink] = useState<Link | null>(null);
+  const lastEventCheck = useRef(0);
   /** on a remote (a phone): what the station by the printer last reported */
   const [remote, setRemote] = useState<Remote | null>(null);
   const [printerLine, setPrinterLine] = useState("Not connected");
@@ -297,9 +325,22 @@ export default function PrintAdmin() {
           .then((d: { station?: Remote | null }) => setRemote(d.station ?? null))
           .catch(() => {});
     };
-    beat();
-    const t = setInterval(beat, 5000);
-    return () => clearInterval(t);
+    // every 15 s while busy, then the same slow pace as the loop (the report says when the next one is due)
+    let stop = false;
+    (async () => {
+      while (!stop) {
+        beat();
+        await nap(Math.max(15_000, paceMs()));
+      }
+    })();
+    const wake = () => markActive();
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
+    return () => {
+      stop = true;
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+    };
   }, [queue, api]);
 
   // the loop: refresh the list, keep the printer, print what's paid
@@ -313,8 +354,14 @@ export default function PrintAdmin() {
             setOrders(orders);
             setQueueError("");
           }
-          const ev = await fetch("/api/booth/event", { cache: "no-store" }).then((r) => r.json());
-          if (alive && !savingRef.current) setEventFree(ev.free === true);
+          // anything waiting, printing or finished in the last 20 minutes counts as a busy room
+          const recent = Date.now() - 20 * 60_000;
+          if ((orders as QueueOrder[]).some((o) => o.status === "queued" || o.status === "printing" || Date.parse(o.doneAt ?? o.claimedAt ?? o.createdAt) > recent)) markActive();
+          if (Date.now() - lastEventCheck.current > 60_000) {
+            lastEventCheck.current = Date.now();
+            const ev = await fetch("/api/booth/event", { cache: "no-store" }).then((r) => r.json());
+            if (alive && !savingRef.current) setEventFree(ev.free === true);
+          }
         } catch (e) {
           if (alive) setQueueError(msg(e));
         }
@@ -353,7 +400,7 @@ export default function PrintAdmin() {
             live.current.working = false;
           }
         }
-        await sleep(2500);
+        await nap(paceMs());
       }
     })();
     return () => {
@@ -407,9 +454,9 @@ export default function PrintAdmin() {
   }
 
   const waiting = orders.filter((o) => o.status === "queued" && o.id !== current?.id && o.verified);
-  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, log: log.slice(0, 15) });
+  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, log: log.slice(0, 15), nextBeat: Math.round(Math.max(15_000, paceMs()) / 1000) });
   // one plain sentence about what's going on, big and colored
-  const remoteLive = !link && !!remote?.connected && (remote.secondsAgo ?? 999) < 40;
+  const remoteLive = !link && !!remote?.connected && (remote.secondsAgo ?? 999) < Math.max(40, (remote.nextBeat ?? 0) + 60);
   const banner = remoteLive && remote
     ? remote.current
       ? { tone: "bg-violet-600", text: `Laptop is printing order ${remote.current.id.slice(-6)}`, sub: remote.current.text }

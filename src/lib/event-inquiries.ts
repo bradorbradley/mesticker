@@ -1,4 +1,4 @@
-import { getDb } from "@/lib/db";
+import { getDb, dbOn } from "@/lib/db";
 
 /** "Book MeSticker for your event" requests from /events. Neon, or memory in dev. */
 export interface EventInquiry {
@@ -15,7 +15,7 @@ export interface EventInquiry {
   createdAt: string;
 }
 
-const inMemory = () => !process.env.DATABASE_URL;
+const inMemory = () => !dbOn();
 const mem = (): EventInquiry[] => (((globalThis as Record<string, unknown>).__eventInquiries ??= []) as EventInquiry[]);
 
 let ready: Promise<unknown> | null = null;

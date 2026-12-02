@@ -5,7 +5,12 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // short link for the party QR code
   async redirects() {
-    return [{ source: "/christmascarol", destination: "/booth/christmascarol", permanent: false }];
+    return [
+      { source: "/christmascarol", destination: "/booth/christmascarol", permanent: false },
+      { source: "/hanukkah", destination: "/booth/hanukkah", permanent: false },
+      // birthright.mesticker.fun opens the Hanukkah party's booth
+      { source: "/", has: [{ type: "host", value: "birthright.mesticker.fun" }], destination: "/booth/hanukkah", permanent: false },
+    ];
   },
   images: {
     remotePatterns: [
