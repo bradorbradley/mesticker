@@ -31,6 +31,19 @@ export default function PrinterBench() {
   const [progress, setProgress] = useState<number | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const abort = useRef<AbortController | null>(null);
+  /** a sheet picked from this computer (a .jpg and its .plt cut file), printed instead of the test sheet */
+  const [own, setOwn] = useState<{ jpeg: Uint8Array; plt: Uint8Array; name: string } | null>(null);
+  const pickOwn = async (files: FileList | null) => {
+    const list = Array.from(files ?? []);
+    const img = list.find((f) => /\.(jpe?g)$/i.test(f.name));
+    const cut = list.find((f) => /\.plt$/i.test(f.name));
+    if (!img || !cut) {
+      say("Pick both files together: the sheet .jpg and its .plt cut file");
+      return;
+    }
+    setOwn({ jpeg: new Uint8Array(await img.arrayBuffer()), plt: new Uint8Array(await cut.arrayBuffer()), name: img.name });
+    say(`Ready to print ${img.name} with ${cut.name}`);
+  };
 
   const say = (line: string) => setLog((l) => [`${new Date().toLocaleTimeString()}  ${line}`, ...l].slice(0, 200));
 
@@ -90,7 +103,7 @@ export default function PrinterBench() {
     const t0 = Date.now();
     let uploaded = 0;
     try {
-      const [jpeg, plt] = await Promise.all([bytes(link.kind === "USB" ? TEST.usb : TEST.ble), bytes(TEST.plt)]);
+      const [jpeg, plt] = own ? [own.jpeg, own.plt] : await Promise.all([bytes(link.kind === "USB" ? TEST.usb : TEST.ble), bytes(TEST.plt)]);
       say(`Sending ${Math.round((jpeg.length + plt.length) / 1024)} KB over ${link.kind}`);
       let last = "";
       const res = await link.printer.printAndCut(jpeg, plt, {
@@ -161,12 +174,16 @@ export default function PrinterBench() {
               <div className="h-full bg-violet-600 transition-all" style={{ width: `${Math.round(progress * 100)}%` }} />
             </div>
           )}
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">Print your own sheet (optional): pick its .jpg and .plt together</span>
+            <input type="file" multiple accept=".jpg,.jpeg,.plt" onChange={(e) => pickOwn(e.target.files)} className="block w-full text-sm" />
+          </label>
           <div className="grid grid-cols-2 gap-3">
             <button className={`${btn} border border-neutral-300`} disabled={busy} onClick={check}>
               Check status
             </button>
             <button className={`${btn} bg-pink-600 text-white`} disabled={busy} onClick={printTest}>
-              Print test sheet
+              {own ? `Print ${own.name}` : "Print test sheet"}
             </button>
           </div>
           {busy && progress != null && (
