@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getImage } from "@/lib/image-store";
 import { dbOn } from "@/lib/db";
+import { r2On } from "@/lib/r2";
 
 /**
  * Serves stored images (Neon, see src/lib/image-store.ts) and, in development,
@@ -11,7 +12,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   const cache = { "Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable" };
 
-  if (dbOn()) {
+  if (dbOn() || r2On()) {
     try {
       const img = await getImage(id);
       if (img) return new NextResponse(new Uint8Array(img.data), { headers: { "Content-Type": img.contentType, ...cache } });
