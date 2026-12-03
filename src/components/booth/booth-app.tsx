@@ -1909,8 +1909,72 @@ let snapAt = 0;
 const newOrderId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `o-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
+/**
+ * No database: orders can't wait on the server, so the booth hands each one straight to the print
+ * admin tab open in the same browser (BroadcastChannel), stickers included, and hears progress back.
+ */
+const LOCAL_CHANNEL = "mesticker-local-print";
+let localPrint: boolean | null = null;
+const localProgress = new Map<string, OrderProgress>();
+async function isLocalPrint() {
+  if (localPrint === null) {
+    localPrint = await fetch("/api/booth/event", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { stored?: boolean }) => d.stored === false)
+      .catch(() => false);
+  }
+  return localPrint;
+}
+/** a sticker as a compact data URL (WebP keeps the transparent edge), so a whole sheet fits in one request */
+const compact = (src: string) =>
+  new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const k = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k);
+      c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL("image/webp", 0.9));
+    };
+    img.onerror = () => reject(new Error("sticker image failed to load"));
+    img.src = src;
+  });
+async function sendLocal(kit: KitItem[], order: PrintOrder): Promise<boolean> {
+  const unique = Array.from(new Set(kit.map((k) => k.src)));
+  const small = new Map(await Promise.all(unique.map(async (s) => [s, await compact(s)] as const)));
+  const message = {
+    type: "order",
+    order: { id: order.id, productId: order.sheets.join("+"), frame: order.frame ?? null, items: kit.map((k) => ({ sheet: k.sheet, n: k.n, url: small.get(k.src), x: k.x, y: k.y, w: k.w, h: k.h, ...(k.brand ? { brand: true } : {}) })) },
+  };
+  const ch = new BroadcastChannel(LOCAL_CHANNEL);
+  return new Promise<boolean>((resolve) => {
+    let tries = 0;
+    const post = () => ch.postMessage(message);
+    const timer = setInterval(() => {
+      // keep offering it until the admin tab answers (it may be opened a moment later)
+      if (++tries > 100) {
+        clearInterval(timer);
+        resolve(false);
+      } else post();
+    }, 3000);
+    ch.onmessage = (e) => {
+      const m = e.data as { type?: string; id?: string; progress?: OrderProgress };
+      if (m?.id !== order.id) return;
+      if (m.type === "ack") {
+        clearInterval(timer);
+        resolve(true);
+      }
+      if (m.type === "progress" && m.progress) localProgress.set(order.id, m.progress);
+    };
+    post();
+  });
+}
+
 /** Upload each sticker once plus the guides, and put the order on the print queue. */
 async function sendKit(guides: string[], kit: KitItem[], order: PrintOrder): Promise<boolean> {
+  if (await isLocalPrint()) return sendLocal(kit, order);
   const up = (image: string) =>
     fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) })
       .then((r) => r.json())
@@ -2018,9 +2082,17 @@ function PrintKit({ guides, kit, order, onDone, waitWith }: { guides: string[] |
     let alive = true;
     const poll = async () => {
       try {
-        const r = await fetch(`/api/booth/order-status?id=${encodeURIComponent(order.id)}`, { cache: "no-store" });
-        if (!r.ok) return;
-        const p = (await r.json()) as OrderProgress;
+        let p: OrderProgress;
+        if (localPrint) {
+          // no database: the admin tab tells this tab how the print is going
+          const lp = localProgress.get(order.id);
+          if (!lp) return;
+          p = { ...lp, serverTime: new Date().toISOString() };
+        } else {
+          const r = await fetch(`/api/booth/order-status?id=${encodeURIComponent(order.id)}`, { cache: "no-store" });
+          if (!r.ok) return;
+          p = (await r.json()) as OrderProgress;
+        }
         if (!alive) return;
         setSkew(Date.parse(p.serverTime) - Date.now());
         setProgress((prev) => {

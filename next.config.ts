@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/christmascarol", destination: "/booth/christmascarol", permanent: false },
       { source: "/hanukkah", destination: "/booth/hanukkah", permanent: false },
+      { source: "/kaborymas", destination: "/booth/kaborymas", permanent: false },
+      { source: "/", has: [{ type: "host", value: "kaborymas.mesticker.fun" }], destination: "/booth/kaborymas", permanent: false },
       // birthright.mesticker.fun opens the Hanukkah party's booth
       { source: "/", has: [{ type: "host", value: "birthright.mesticker.fun" }], destination: "/booth/hanukkah", permanent: false },
     ];

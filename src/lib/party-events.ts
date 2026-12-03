@@ -170,4 +170,57 @@ PARTY_EVENTS.hanukkah = {
   },
 };
 
+/**
+ * Kaborymas (5th annual, Kabir and Tory's Christmas party in NYC, December 4). No names on the
+ * stickers; most are the guest alone, two are the guest with the hosts (the sleigh from the
+ * invite, and the stockings).
+ */
+PARTY_EVENTS.kaborymas = {
+  slug: "kaborymas",
+  name: "Kaborymas",
+  free: true,
+  collectGuest: true,
+  when: "Friday, December 4",
+  theme: "Kaborymas, Christmas in New York City: classic red Santa suit with white fur trim and a green scarf",
+  maxOrdersPerGuest: 5,
+  look: {
+    themeClass: "theme-carol",
+    logo: "/events/kaborymas/logo.png",
+    pill: "/events/kaborymas/handle-pill.png",
+    frame: "/events/kaborymas/frame.png",
+    hosts: [
+      { name: "Kabir", img: "/events/kaborymas/host-kabir.webp" },
+      { name: "Tory", img: "/events/kaborymas/host-tory.webp" },
+    ],
+    decor: [
+      ["/events/kaborymas/decor/champagne.webp", "/events/kaborymas/decor/moon.webp"],
+      ["/events/kaborymas/decor/ornament.webp", "/events/kaborymas/decor/gifts.webp"],
+      ["/events/kaborymas/decor/reindeer.webp", "/events/kaborymas/decor/taxi.webp"],
+      ["/events/kaborymas/decor/empire.webp", "/events/kaborymas/decor/champagne.webp"],
+    ],
+    emoji: "🎅",
+    cheer: ["Merry", "Kaborymas!"],
+    story: false,
+  },
+  // 0–3 the guest alone (a mix of scenes and plain cut-outs), then 4–5 the guest with Kabir and Tory
+  poses: [
+    "inside a big snow globe with a tiny snowy New York skyline, waving, gold base",
+    "raising a glass of champagne in a toast, winking, big grin, a few gold sparkles. No background at all: just the character, cut out",
+    "hailing a yellow New York taxi with one arm up, holding a stack of wrapped presents in the other, a little yellow taxi beside them. No background at all: just the character, cut out",
+    "sitting on the edge of the Empire State Building lit red and green, swinging their legs, holding hot cocoa, inside a round badge with a starry night sky",
+  ],
+  groups: [
+    { with: "hosts", idea: "the guest riding Santa's red sleigh together with the two hosts (the man with short black hair and the woman with long light-brown hair), the guest in the middle, pulled by two reindeer, flying over the New York City skyline at night past the Empire State Building and a big full moon, inside a round badge" },
+    { with: "hosts", idea: "the guest and the two hosts (the man with short black hair and the woman with long light-brown hair) each popping out of their own giant red Christmas stocking with a white fluffy cuff, the stockings hanging in a row on a cozy fireplace mantel with garland, arms up, laughing" },
+  ],
+  // after the logo and the big sticker: the sleigh, three solo, the stockings, one more solo
+  sheet: [4, 0, 1, 2, 5, 3],
+  namePoses: [],
+  poseAlts: {
+    0: ["their happy face inside a shiny gold Christmas ornament bauble with a red ribbon bow, a tiny New York skyline reflected in it"],
+    1: ["ice skating with arms out and a big smile, scarf flying, snowflakes around. No background at all: just the character, cut out"],
+    2: ["driving a yellow New York taxi cab with a Christmas tree tied on the roof, leaning out the window waving, wreath on the grille"],
+  },
+};
+
 export const getPartyEvent = (slug: unknown): PartyEvent | null => (typeof slug === "string" && PARTY_EVENTS[slug]) || null;

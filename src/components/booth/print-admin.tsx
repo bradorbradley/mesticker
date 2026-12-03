@@ -81,6 +81,11 @@ export default function PrintAdmin() {
   const [can, setCan] = useState({ usb: false, ble: false, fast: false });
   const [link, setLink] = useState<Link | null>(null);
   const lastEventCheck = useRef(0);
+  /** orders handed over by a booth tab in this browser (no database): printed like queued ones */
+  const localOrders = useRef<QueueOrder[]>([]);
+  const localChannel = useRef<BroadcastChannel | null>(null);
+  const tellBooth = (id: string, progress: Record<string, unknown>) =>
+    localChannel.current?.postMessage({ type: "progress", id, progress: { verified: true, ahead: 0, sheets: 1, stageAt: new Date().toISOString(), ...progress } });
   /** on a remote (a phone): what the station by the printer last reported */
   const [remote, setRemote] = useState<Remote | null>(null);
   const [printerLine, setPrinterLine] = useState("Not connected");
@@ -242,7 +247,7 @@ export default function PrintAdmin() {
 
   /** Print every sheet of one claimed order. */
   const runOrder = useCallback(
-    async (order: QueueOrder, l: Link) => {
+    async (order: QueueOrder, l: Link, local = false) => {
       const total = sheetsOf(order);
       const t0 = Date.now();
       let sent = false; // true once a sheet's data is fully in the printer
@@ -250,17 +255,21 @@ export default function PrintAdmin() {
         for (let s = 0; s < total; s++) {
           if (printedSheets(order.id).includes(s)) continue;
           // cancelled while it waited or between sheets: stop here, print nothing more of it
-          const { status } = await queue({ action: "check", id: order.id }).catch(() => ({ status: "printing" }));
+          const { status } = local ? { status: "printing" } : await queue({ action: "check", id: order.id }).catch(() => ({ status: "printing" }));
           if (status !== "printing") {
             say(`Order ${order.id.slice(-6)} was cancelled: not printed`);
             return;
           }
           sent = false;
           setCurrent({ id: order.id, sheet: s + 1, sheets: total, text: "Getting the sheet ready", progress: null });
-          const job: PrintJob = await api(`/api/booth/print-job?id=${encodeURIComponent(order.id)}&sheet=${s}${l.kind !== "USB" ? "&light=1" : ""}`);
+          const job: PrintJob = local
+            ? await fetch("/api/booth/print-job", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ order, sheet: s, light: l.kind !== "USB" }) }).then((r) => r.json())
+            : await api(`/api/booth/print-job?id=${encodeURIComponent(order.id)}&sheet=${s}${l.kind !== "USB" ? "&light=1" : ""}`);
+          if (local && (job as unknown as { error?: string }).error) throw new Error((job as unknown as { error: string }).error);
           if (!job.ok || !job.jpeg || !job.plt) throw new Error(`Sheet ${s + 1} failed its check: ${job.issues.join("; ")}`);
           setCurrent({ id: order.id, sheet: s + 1, sheets: total, text: "Sending to printer", progress: 0, preview: job.preview });
-          queue({ action: "progress", id: order.id, stage: "printing", detail: "sending to the printer" }).catch(() => {});
+          if (local) tellBooth(order.id, { status: "printing", stage: "printing", claimedAt: new Date(t0).toISOString(), detail: "sending to the printer" });
+          else queue({ action: "progress", id: order.id, stage: "printing", detail: "sending to the printer" }).catch(() => {});
           say(`  ${Math.round((Date.now() - t0) / 1000)}s  sheet ${s + 1} ready, sending`);
           // each chunk is acknowledged by the printer, so the first try skips most of the vendor's pause
           // between chunks (about 20s less before the printer starts); a retry goes back to the vendor's pace
@@ -275,7 +284,8 @@ export default function PrintAdmin() {
               if (text !== lastText) {
                 lastText = text;
                 say(`  ${Math.round((Date.now() - t0) / 1000)}s  ${text}`);
-                queue({ action: "progress", id: order.id, stage: "printing", detail: text.split(" · ").slice(0, 2).join(" · ") }).catch(() => {});
+                if (local) tellBooth(order.id, { status: "printing", stage: "printing", claimedAt: new Date(t0).toISOString(), detail: text.split(" · ").slice(0, 2).join(" · ") });
+                else queue({ action: "progress", id: order.id, stage: "printing", detail: text.split(" · ").slice(0, 2).join(" · ") }).catch(() => {});
               }
               setCurrent((c) => c && { ...c, text: u.phase === "upload" ? "Sending to printer" : u.text.replace(/^job \d+: /, ""), progress: u.phase === "upload" ? (u.progress ?? 0) : null });
             },
@@ -283,14 +293,16 @@ export default function PrintAdmin() {
           localStorage.setItem(printedKey(order.id), JSON.stringify([...printedSheets(order.id), s]));
           printedCount.current += 1;
         }
-        await queue({ action: "done", id: order.id });
+        if (local) tellBooth(order.id, { status: "done", stage: "printing" });
+        else await queue({ action: "done", id: order.id });
         localStorage.removeItem(printedKey(order.id));
         say(`Order ${order.id.slice(-6)} printed: ${total} sheet${total > 1 ? "s" : ""} in ${Math.round((Date.now() - t0) / 1000)}s`);
       } catch (e) {
         // nothing reached the printer and it's early: back in line. Otherwise stop and show it, so a sheet never prints twice by itself.
-        const retry = !sent && order.attempts < 3;
+        const retry = !local && !sent && order.attempts < 3;
+        if (local) tellBooth(order.id, { status: "failed", stage: null });
         say(`Order ${order.id.slice(-6)} ${retry ? "will retry" : "FAILED"}: ${msg(e)}`);
-        await queue({ action: retry ? "requeue" : "failed", retry: true, id: order.id, error: msg(e).slice(0, 300) }).catch(() => {});
+        if (!local) await queue({ action: retry ? "requeue" : "failed", retry: true, id: order.id, error: msg(e).slice(0, 300) }).catch(() => {});
         if (retry) await sleep(4000);
       } finally {
         setCurrent(null);
@@ -343,6 +355,31 @@ export default function PrintAdmin() {
     };
   }, [queue, api]);
 
+  // a booth tab in this browser hands its orders over directly when nothing can be stored
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const ch = new BroadcastChannel("mesticker-local-print");
+    localChannel.current = ch;
+    const seen = new Set<string>();
+    ch.onmessage = (e) => {
+      const m = e.data as { type?: string; order?: { id: string; productId: string; frame: string | null; items: QueueOrder["items"] } };
+      if (m?.type !== "order" || !m.order?.id) return;
+      ch.postMessage({ type: "ack", id: m.order.id });
+      if (seen.has(m.order.id)) return;
+      seen.add(m.order.id);
+      const now = new Date().toISOString();
+      localOrders.current.push({ id: m.order.id, boothId: "this-computer", productId: m.order.productId, checkoutId: null, verified: true, status: "printing", kitUrl: "", guideUrl: null, guides: [], items: m.order.items, attempts: 1, error: null, createdAt: now, claimedAt: now, doneAt: null, stage: "preparing", stageAt: now, frame: m.order.frame } as QueueOrder);
+      tellBooth(m.order.id, { status: "queued", stage: "preparing" });
+      say(`Order ${m.order.id.slice(-6)} handed over by the booth on this computer`);
+      markActive();
+    };
+    return () => {
+      ch.close();
+      localChannel.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // the loop: refresh the list, keep the printer, print what's paid
   useEffect(() => {
     let alive = true;
@@ -386,8 +423,12 @@ export default function PrintAdmin() {
             alertsRef.current = st.alerts.map(String);
             const ready = (st.state === 20 || st.state === 30) && !st.alerts.length;
             if (ready && on) {
-              const { order } = await queue({ action: "claim" });
-              if (order) await runOrder(order, l);
+              const mine = localOrders.current.shift();
+              if (mine) await runOrder(mine, l, true);
+              else {
+                const { order } = await queue({ action: "claim" });
+                if (order) await runOrder(order, l);
+              }
             }
           } catch (e) {
             if (/lost|disconnect|GATT|no reply|device/i.test(msg(e))) {
