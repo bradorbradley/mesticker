@@ -45,6 +45,8 @@ export interface PartyEvent {
     cheer?: [string, string];
     /** false: no story and games while it prints (not written for this event yet) */
     story?: boolean;
+    /** which stickers (pose indexes) star in the story: after the presents are won back, and the finale. Default 4 and 3. */
+    storyPoses?: { saved: number; finale: number };
   };
   /** the poses on the event sheet, instead of the usual per-person ideas */
   poses?: string[];
@@ -187,11 +189,17 @@ PARTY_EVENTS.kaborymas = {
     themeClass: "theme-carol",
     logo: "/events/kaborymas/logo.png",
     pill: "/events/kaborymas/handle-pill.png",
-    frame: "/events/kaborymas/frame.png",
+    // the Carol booth's trim, Santa, room and music: same Christmas story and games
+    frame: "/events/carol/frame.png",
     hosts: [
       { name: "Kabir", img: "/events/kaborymas/host-kabir.webp" },
       { name: "Tory", img: "/events/kaborymas/host-tory.webp" },
     ],
+    cameo: { name: "Santa", img: "/events/carol/host-santa.webp", cut: "/events/carol/host-santa-cut.webp" },
+    scene: "/events/carol/scene.webp",
+    scenes: { street: "/events/carol/scene-street.webp", roof: "/events/carol/scene-roof.webp" },
+    music: "/events/carol/music.mp3",
+    storyPoses: { saved: 5, finale: 4 },
     decor: [
       ["/events/kaborymas/decor/champagne.webp", "/events/kaborymas/decor/moon.webp"],
       ["/events/kaborymas/decor/ornament.webp", "/events/kaborymas/decor/gifts.webp"],
@@ -200,7 +208,6 @@ PARTY_EVENTS.kaborymas = {
     ],
     emoji: "🎅",
     cheer: ["Merry", "Kaborymas!"],
-    story: false,
   },
   // 0–3 the guest alone (a mix of scenes and plain cut-outs), then 4–5 the guest with Kabir and Tory
   poses: [

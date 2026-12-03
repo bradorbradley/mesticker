@@ -204,26 +204,31 @@ export function storyBeats(event: PartyEvent, look: Look, me: string, pose: (k: 
   const S = (at: Slot, extra: Partial<Actor> = {}): Actor => ({ key: "santa", src: santa, at, anim: "bob", ...extra });
   const G = (at: Slot, extra: Partial<Actor> = {}): Actor => ({ key: "guest", src: me, at, anim: "bob", big: true, ...extra });
   const P = (k: number, at: Slot, extra: Partial<Actor> = {}): Actor => ({ key: `p${k}`, src: pose(k), at, anim: "bob", big: true, ...extra });
-  const trio = (extra: Partial<Actor> = {}) => [H(0, "L", extra), H(1, "C", extra), H(2, "R", extra)];
   const n = (i: number) => hosts[Math.min(i, hosts.length - 1)].name;
+  // all the hosts in a row (two hosts stand left and right)
+  const trio = (extra: Partial<Actor> = {}) => (hosts.length === 2 ? [H(0, "L", extra), H(1, "R", extra)] : [H(0, "L", extra), H(1, "C", extra), H(2, "R", extra)]);
+  const names = hosts.length === 2 ? `${n(0)} & ${n(1)}` : `${n(0)}, ${n(1)} & ${n(2)}`;
+  const last = Math.min(2, hosts.length - 1);
+  const sp = look.storyPoses ?? { saved: 4, finale: 3 };
+  const cheer = (look.cheer ?? ["Merry", "Christmas!"]).join(" ");
   // sticker order: 0 reindeer, 1 stocking, 2 ornament, 3 carols with the hosts, 4 stockings with the hosts, 5 Santa's sleigh
   // One room, one story, two games: the guest arrives, Santa swipes the presents (Target Practice
   // wins them back), then nobody remembers who's coming (Memory Match), then everyone sings.
   return [
     { scene: "home", ms: 2400, cast: trio({ anim: "jump" }), caption: `WELCOME TO ${event.name.toUpperCase()}!`, sfx: "♪♫♪", fx: ["flash"] },
-    { scene: "home", ms: 2400, cast: trio(), bubble: { who: "h1", text: `We're ${n(0)}, ${n(1)} & ${n(2)}!` } },
+    { scene: "home", ms: 2400, cast: trio(), bubble: { who: "h1", text: `We're ${names}!` } },
     { scene: "home", ms: 1800, cast: trio(), caption: "KNOCK KNOCK!", door: "knock", fx: ["shake"], sfx: "KNOCK!" },
     { scene: "home", ms: 2400, cast: [H(0, "L"), G("RC", { anim: "jump" })], door: "open", ribbon: `It's ${who}!`, fx: ["impact", "flash"], sfx: "TA-DA!" },
     { scene: "home", ms: 2300, cast: [H(0, "L"), H(1, "LC"), G("R")], bubble: { who: "h1", text: `Welcome, ${who}! Presents are under the tree 🎁` } },
     { scene: "home", ms: 2300, cast: [G("R"), S("L", { anim: "jump" })], caption: "BUT WAIT…", bubble: { who: "santa", text: "Ho ho ho… mine now!" }, fx: ["shake"], sfx: "SWIPE!" },
-    { scene: "home", ms: 2400, cast: [G("LC", { anim: "jump" }), H(2, "R", { anim: "jump" })], bubble: { who: "h2", text: "He took the presents! Get him!" }, fx: ["speed"], sfx: "HEY!" },
+    { scene: "home", ms: 2400, cast: [G("LC", { anim: "jump" }), H(last, "R", { anim: "jump" })], bubble: { who: `h${last}`, text: "He took the presents! Get him!" }, fx: ["speed"], sfx: "HEY!" },
     { scene: "home", ms: 28000, cast: [], game: 1 },
     { scene: "home", ms: 2500, cast: [G("L", { anim: "jump" }), S("R")], bubble: { who: "santa", text: "Okay, okay! Here, take them back!" }, sfx: "SPLAT!", fx: ["impact"] },
-    { scene: "home", ms: 2300, cast: [P(4, "C", { anim: "jump", big: true })], caption: "PRESENTS SAVED!", fx: ["flash"], sfx: "YAY!" },
+    { scene: "home", ms: 2300, cast: [P(sp.saved, "C", { anim: "jump", big: true })], caption: "PRESENTS SAVED!", fx: ["flash"], sfx: "YAY!" },
     { scene: "home", ms: 2600, cast: trio(), bubble: { who: "h0", text: "Wait… who else is coming tonight?" } },
     { scene: "home", ms: 2300, cast: [H(1, "L"), G("R", { anim: "jump" })], bubble: { who: "guest", text: "Let's match the guest list!" }, fx: ["speed"] },
     { scene: "home", ms: 30000, cast: [], game: 2 },
-    { scene: "home", ms: 3200, cast: [P(3, "C", { anim: "jump", big: true })], caption: "AND EVERYONE SANG!", notes: true, fx: ["flash"], ribbon: "Merry Christmas! 🎄" },
+    { scene: "home", ms: 3200, cast: [P(sp.finale, "C", { anim: "jump", big: true })], caption: "AND EVERYONE SANG!", notes: true, fx: ["flash"], ribbon: `${cheer} 🎄` },
   ];
 }
 
