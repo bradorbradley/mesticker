@@ -13,6 +13,8 @@ import { NO_ALIGN, normalizeAlign } from "../../hardware/station/pixcut/align.mj
 export interface PrinterAlign {
   downMm: number;
   rightMm: number;
+  /** the reading at the bottom of the sheet, when the cut drifts down the sheet (downMm is then the top's) */
+  downBottomMm?: number;
   updatedAt: string | null;
 }
 
@@ -33,21 +35,22 @@ export async function getPrinterAlign(): Promise<PrinterAlign> {
   if (!dbOn()) return g.__printerAlign ?? ZERO;
   let rows: Record<string, unknown>[];
   try {
-    rows = await getDb()`SELECT down_mm, right_mm, updated_at FROM booth_printer WHERE id = 1`;
+    rows = await getDb()`SELECT * FROM booth_printer WHERE id = 1`;
   } catch (e) {
     const noTable = (e as { code?: string })?.code === "42P01" || /booth_printer.*does not exist/i.test(String((e as Error)?.message));
     if (noTable) return ZERO;
     throw e;
   }
   if (!rows.length) return ZERO;
-  return { ...normalizeAlign({ downMm: rows[0].down_mm, rightMm: rows[0].right_mm }), updatedAt: new Date(rows[0].updated_at as string).toISOString() };
+  return { ...normalizeAlign({ downMm: rows[0].down_mm, rightMm: rows[0].right_mm, downBottomMm: rows[0].down_bottom_mm }), updatedAt: new Date(rows[0].updated_at as string).toISOString() };
 }
 
-export async function setPrinterAlign(input: { downMm: unknown; rightMm: unknown }): Promise<PrinterAlign> {
-  const a = normalizeAlign(input);
+export async function setPrinterAlign(input: { downMm: unknown; rightMm: unknown; downBottomMm?: unknown }): Promise<PrinterAlign> {
+  const a = normalizeAlign(input) as { downMm: number; rightMm: number; downBottomMm?: number };
   if (!dbOn()) return (g.__printerAlign = { ...a, updatedAt: new Date().toISOString() });
   await ensureTable();
-  await getDb()`INSERT INTO booth_printer (id, down_mm, right_mm, updated_at) VALUES (1, ${a.downMm}, ${a.rightMm}, NOW()) ON CONFLICT (id) DO UPDATE SET down_mm = EXCLUDED.down_mm, right_mm = EXCLUDED.right_mm, updated_at = NOW()`;
+  await getDb()`ALTER TABLE booth_printer ADD COLUMN IF NOT EXISTS down_bottom_mm REAL`;
+  await getDb()`INSERT INTO booth_printer (id, down_mm, right_mm, down_bottom_mm, updated_at) VALUES (1, ${a.downMm}, ${a.rightMm}, ${a.downBottomMm ?? null}, NOW()) ON CONFLICT (id) DO UPDATE SET down_mm = EXCLUDED.down_mm, right_mm = EXCLUDED.right_mm, down_bottom_mm = EXCLUDED.down_bottom_mm, updated_at = NOW()`;
   return getPrinterAlign();
 }
 

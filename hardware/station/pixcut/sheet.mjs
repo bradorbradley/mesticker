@@ -164,7 +164,7 @@ export async function buildSheet(sheet, { light = false, needGuide = true, frame
     const edge = CUT.edgeMm * MM;
     if (o.bb.x0 < edge || o.bb.y0 < edge || o.bb.x1 > SHEET.w - edge || o.bb.y1 > SHEET.h - edge) issues.push(`cut line ${i + 1} (sticker ${o.n}) is within ${CUT.edgeMm} mm of the paper edge`);
     // the alignment correction moves the knife's target; it can't go past the cut area, so it's flattened there
-    const ox = -fix.rightMm * MM, oy = -fix.downMm * MM;
+    const ox = -fix.rightMm * MM, oy = -Math.max(Math.abs(fix.downMm), Math.abs(fix.downBottomMm ?? 0)) * Math.sign(fix.downBottomMm ?? fix.downMm) * MM;
     if (o.bb.x0 + ox < 0 || o.bb.y0 + oy < 0 || o.bb.x1 + ox > SHEET.w - 1 || o.bb.y1 + oy > SHEET.h - 1) warnings.push(`cut line ${i + 1} (sticker ${o.n}) is too near the edge to move fully for the cut alignment`);
   });
   for (const pl of pls) if (!owner.some((o) => o.n === pl.n)) issues.push(`sticker ${pl.n} got no cut line`);
