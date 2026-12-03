@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
 import { databaseUrl, dbOn } from "@/lib/db";
-import { r2Get, r2On, r2Put } from "@/lib/r2";
+import { r2Get, r2On, r2Put, r2Shape } from "@/lib/r2";
 
 /** image storage: R2 connected and answering (writes and reads back a tiny file) */
 async function images() {
@@ -11,7 +11,8 @@ async function images() {
     const back = await r2Get("healthcheck.txt");
     return { r2: true, r2ok: back?.data.toString() === "ok" };
   } catch (e) {
-    return { r2: true, r2ok: false, r2error: String(e instanceof Error ? e.message : e).slice(0, 160) };
+    const cause = e instanceof Error && e.cause ? ` (${String((e.cause as Error).message ?? e.cause).slice(0, 120)})` : "";
+    return { r2: true, r2ok: false, r2error: String(e instanceof Error ? e.message : e).slice(0, 160) + cause, shape: r2Shape() };
   }
 }
 

@@ -5,12 +5,23 @@
  */
 import { createHash, createHmac } from "node:crypto";
 
+const clean = (v: string | undefined) => (v ?? "").trim().replace(/^["']|["']$/g, "");
+/** the account id is a 32-character hex string; accept it pasted as a full endpoint URL too */
+const accountId = (v: string | undefined) => {
+  const c = clean(v);
+  return c.match(/[0-9a-f]{32}/i)?.[0].toLowerCase() ?? c;
+};
 const env = () => ({
-  account: process.env.R2_ACCOUNT_ID,
-  key: process.env.R2_ACCESS_KEY_ID,
-  secret: process.env.R2_SECRET_ACCESS_KEY,
-  bucket: process.env.R2_BUCKET,
+  account: accountId(process.env.R2_ACCOUNT_ID),
+  key: clean(process.env.R2_ACCESS_KEY_ID),
+  secret: clean(process.env.R2_SECRET_ACCESS_KEY),
+  bucket: clean(process.env.R2_BUCKET).replace(/^\/+|\/+$/g, ""),
 });
+/** what's set, without the secrets: for the health check */
+export const r2Shape = () => {
+  const { account, key, secret, bucket } = env();
+  return { accountLooksRight: /^[0-9a-f]{32}$/.test(account ?? ""), accountLength: (account ?? "").length, keyLength: (key ?? "").length, secretLength: (secret ?? "").length, bucket };
+};
 export const r2On = () => {
   const e = env();
   return !!(e.account && e.key && e.secret && e.bucket);
