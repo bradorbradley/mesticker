@@ -8,12 +8,14 @@
  */
 import { publicBase, saveImage } from "@/lib/image-store";
 import { dbOn } from "@/lib/db";
+import { r2On } from "@/lib/r2";
 
 type Store = "neon" | "blob" | "dev";
 function store(): Store {
   // Blob only when asked for (IMAGE_STORE=blob): the Blob store on this account is suspended
   if (process.env.IMAGE_STORE === "blob" && process.env.BLOB_READ_WRITE_TOKEN) return "blob";
-  if (dbOn()) return "neon";
+  // "neon" = saveImage, which writes to R2 when it is connected, else the database
+  if (dbOn() || r2On()) return "neon";
   return "dev";
 }
 

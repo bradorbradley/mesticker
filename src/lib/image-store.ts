@@ -8,6 +8,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { getDb, dbOn } from "@/lib/db";
+import { r2Get, r2On, r2Put } from "@/lib/r2";
 
 const RETENTION_DAYS = Number(process.env.IMAGE_RETENTION_DAYS) || 14;
 const MAX_MB = Number(process.env.IMAGE_STORE_MAX_MB) || 350;
@@ -49,6 +50,11 @@ export async function saveImage(buf: Buffer, contentType: string, kind: string):
     const blob = await put(id, buf, { access: "public", contentType, token: process.env.BLOB_READ_WRITE_TOKEN, addRandomSuffix: false });
     return blob.url;
   }
+  // Cloudflare R2 connected: images live there, the database keeps only small rows
+  if (r2On()) {
+    await r2Put(id, buf, contentType);
+    return `${publicBase()}/api/images/${id}`;
+  }
   if (!dbOn()) {
     const { devSave } = await import("@/lib/storage");
     return devSave(`data:${contentType};base64,${buf.toString("base64")}`, kind);
@@ -62,6 +68,10 @@ export async function saveImage(buf: Buffer, contentType: string, kind: string):
 
 export async function getImage(id: string): Promise<{ data: Buffer; contentType: string } | null> {
   if (!/^[\w.-]{6,80}$/.test(id)) return null;
+  if (r2On()) {
+    const hit = await r2Get(id);
+    if (hit || !dbOn()) return hit;
+  }
   await ensureTable();
   const rows = await getDb()`SELECT content_type, encode(data, 'base64') AS b64 FROM stored_images WHERE id = ${id}`;
   if (!rows.length) return null;
