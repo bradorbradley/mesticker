@@ -7,10 +7,12 @@ import { neon } from "@neondatabase/serverless";
  * To turn it back on: set DATABASE_ON=1 in Vercel (or flip this to false).
  */
 const DB_PAUSED = true;
-export const dbOn = () => !!process.env.DATABASE_URL && (!DB_PAUSED || process.env.DATABASE_ON === "1");
+/** A fresh database added in Vercel with the env prefix FRESH (FRESH_DATABASE_URL) takes over from the old one, and is on. */
+export const databaseUrl = () => process.env.FRESH_DATABASE_URL || process.env.DATABASE_URL;
+export const dbOn = () => !!process.env.FRESH_DATABASE_URL || (!!process.env.DATABASE_URL && (!DB_PAUSED || process.env.DATABASE_ON === "1"));
 
 export function getDb() {
-  const url = dbOn() ? process.env.DATABASE_URL : undefined;
+  const url = dbOn() ? databaseUrl() : undefined;
   if (!url) throw new Error("DATABASE_URL environment variable is not set");
   return neon(url);
 }
