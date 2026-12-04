@@ -275,7 +275,7 @@ export default function PrintAdmin() {
           say(`  ${Math.round((Date.now() - t0) / 1000)}s  sheet ${s + 1} ready, sending`);
           // each chunk is acknowledged by the printer, so the first try skips most of the vendor's pause
           // between chunks (about 20s less before the printer starts); a retry goes back to the vendor's pace
-          (l.printer as unknown as { chunkDelayMs?: number }).chunkDelayMs = order.attempts > 1 ? 120 : 30;
+          (l.printer as unknown as { chunkDelayMs?: number }).chunkDelayMs = 120; // the vendor's pace: nothing experimental on a party night
           let lastText = "";
           await l.printer.printAndCut(unb64(job.jpeg), unb64(job.plt), {
             onStatus: (u) => {
@@ -381,34 +381,6 @@ export default function PrintAdmin() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // ribbon and paper: ask the printer what it knows, once per connection and never mid-print
-  useEffect(() => {
-    if (!link) return;
-    let alive = true;
-    (async () => {
-      const names = ["ribbon-remain", "ribbon-remaining", "ribbon-count", "ribbon-level", "ribbon-type", "consumable-remain", "media-remain", "media-count", "paper-remain", "print-count", "total-print-count", "page-count"];
-      const found: string[] = [];
-      // one conversation with the printer at a time: wait for a quiet moment, hold it, ask, let go
-      for (let i = 0; live.current.working && i < 100; i++) await sleep(300);
-      if (!alive || live.current.working) return;
-      live.current.working = true;
-      try {
-        for (const n of names) {
-          try {
-            const v = (await (link.printer as unknown as { getProps(n: string[]): Promise<Record<string, unknown>> }).getProps([n]))[n];
-            if (v !== undefined && v !== null && v !== "") found.push(`${n}=${JSON.stringify(v).slice(0, 40)}`);
-          } catch {}
-        }
-      } finally {
-        live.current.working = false;
-      }
-      if (alive) setSupplies(found.join(", ").slice(0, 500) || "printer reports nothing about ribbon or paper");
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [link]);
 
   // the loop: refresh the list, keep the printer, print what's paid
   useEffect(() => {
