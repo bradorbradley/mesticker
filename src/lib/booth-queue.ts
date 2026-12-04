@@ -428,6 +428,8 @@ export interface StationReport {
   agent: string;
   /** seconds until the station's next heartbeat (it beats less often while idle, so the database can sleep) */
   nextBeat?: number;
+  /** what the printer says about its ribbon and paper */
+  supplies?: string;
 }
 let stationTable: Promise<unknown> | null = null;
 const stationMem = () => {

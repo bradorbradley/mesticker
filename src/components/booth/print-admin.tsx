@@ -81,6 +81,8 @@ export default function PrintAdmin() {
   const [can, setCan] = useState({ usb: false, ble: false, fast: false });
   const [link, setLink] = useState<Link | null>(null);
   const lastEventCheck = useRef(0);
+  /** what the printer says about its ribbon and paper, asked once per connection (shown here and in the heartbeat) */
+  const [supplies, setSupplies] = useState("");
   /** orders handed over by a booth tab in this browser (no database): printed like queued ones */
   const localOrders = useRef<QueueOrder[]>([]);
   const localChannel = useRef<BroadcastChannel | null>(null);
@@ -380,6 +382,34 @@ export default function PrintAdmin() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ribbon and paper: ask the printer what it knows, once per connection and never mid-print
+  useEffect(() => {
+    if (!link) return;
+    let alive = true;
+    (async () => {
+      const names = ["ribbon-remain", "ribbon-remaining", "ribbon-count", "ribbon-level", "ribbon-type", "consumable-remain", "media-remain", "media-count", "paper-remain", "print-count", "total-print-count", "page-count"];
+      const found: string[] = [];
+      // one conversation with the printer at a time: wait for a quiet moment, hold it, ask, let go
+      for (let i = 0; live.current.working && i < 100; i++) await sleep(300);
+      if (!alive || live.current.working) return;
+      live.current.working = true;
+      try {
+        for (const n of names) {
+          try {
+            const v = (await (link.printer as unknown as { getProps(n: string[]): Promise<Record<string, unknown>> }).getProps([n]))[n];
+            if (v !== undefined && v !== null && v !== "") found.push(`${n}=${JSON.stringify(v).slice(0, 40)}`);
+          } catch {}
+        }
+      } finally {
+        live.current.working = false;
+      }
+      if (alive) setSupplies(found.join(", ").slice(0, 500) || "printer reports nothing about ribbon or paper");
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [link]);
+
   // the loop: refresh the list, keep the printer, print what's paid
   useEffect(() => {
     let alive = true;
@@ -495,7 +525,7 @@ export default function PrintAdmin() {
   }
 
   const waiting = orders.filter((o) => o.status === "queued" && o.id !== current?.id && o.verified);
-  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, log: log.slice(0, 15), nextBeat: Math.round(Math.max(15_000, paceMs()) / 1000) });
+  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, supplies, log: log.slice(0, 15), nextBeat: Math.round(Math.max(15_000, paceMs()) / 1000) });
   // one plain sentence about what's going on, big and colored
   const remoteLive = !link && !!remote?.connected && (remote.secondsAgo ?? 999) < Math.max(40, (remote.nextBeat ?? 0) + 60);
   const banner = remoteLive && remote
@@ -552,6 +582,7 @@ export default function PrintAdmin() {
           <p className="font-semibold">Printer{link ? ` (${link.kind})` : ""}</p>
           <p className="text-sm text-neutral-600">{link ? printerLine : lastDevice.current ? printerLine : "Not connected"}</p>
         </div>
+        {link && supplies && <p className="text-xs text-neutral-500">Ribbon and paper: {supplies}</p>}
         {!link && (
           <>
             <div className="grid grid-cols-2 gap-3">

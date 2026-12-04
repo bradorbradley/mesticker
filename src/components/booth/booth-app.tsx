@@ -297,6 +297,10 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   const [autoPrint, setAutoPrint] = useState(false);
   const guestRef = useRef(guest);
   guestRef.current = guest;
+  // backup booth: a stand-in guest, so nothing asks for a name
+  useEffect(() => {
+    if (SIMPLE) setGuest((g) => g ?? simpleGuest());
+  }, []);
   ACTIVE_NAME = ribbonName(guest?.name);
   const fromQrRef = useRef(false);
   /** event looks: sign-up comes right before printing, then the print starts */
@@ -430,7 +434,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
     photoUrl.current = null;
     setSignupOpen(false);
     printAfterSignup.current = false;
-    if (!fromQrRef.current) setGuest(null);
+    if (!fromQrRef.current) setGuest(SIMPLE ? simpleGuest() : null);
     setSignupDraft(null);
     resetVariants();
     setOperatorOpen(false);
@@ -683,7 +687,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             checkoutId: checkoutId ?? null,
             event: event.slug,
             ...(event.look?.frame ? { frame: `${location.origin}${event.look.frame}` } : {}),
-            ...(guestRef.current ? { guest: { id: guestRef.current.id, token: guestRef.current.token } } : {}),
+            ...(guestRef.current && !SIMPLE ? { guest: { id: guestRef.current.id, token: guestRef.current.token } } : {}),
             photoUrl: photo,
             stickerUrl,
             sheetUrls: sheetUrls.filter((u): u is string => !!u),
@@ -1913,6 +1917,14 @@ const newOrderId = () =>
  * No database: orders can't wait on the server, so the booth hands each one straight to the print
  * admin tab open in the same browser (BroadcastChannel), stickers included, and hears progress back.
  */
+/**
+ * The backup booth (?simple=1 on any booth link): no sign-up, straight to the camera, and the sheet
+ * prints. Nothing about the guest is asked or kept.
+ */
+const SIMPLE = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("simple") === "1";
+const simpleGuest = (): SavedGuest => ({ id: `simple-${Date.now().toString(36)}`, token: "", email: "" });
+/** orders handed to the admin tab in this browser instead of the queue */
+const localIds = new Set<string>();
 const LOCAL_CHANNEL = "mesticker-local-print";
 let localPrint: boolean | null = null;
 const localProgress = new Map<string, OrderProgress>();
@@ -1944,6 +1956,7 @@ const compact = (src: string) =>
 async function sendLocal(kit: KitItem[], order: PrintOrder): Promise<boolean> {
   const unique = Array.from(new Set(kit.map((k) => k.src)));
   const small = new Map(await Promise.all(unique.map(async (s) => [s, await compact(s)] as const)));
+  localIds.add(order.id);
   const message = {
     type: "order",
     order: { id: order.id, productId: order.sheets.join("+"), frame: order.frame ?? null, items: kit.map((k) => ({ sheet: k.sheet, n: k.n, url: small.get(k.src), x: k.x, y: k.y, w: k.w, h: k.h, ...(k.brand ? { brand: true } : {}) })) },
@@ -1975,6 +1988,15 @@ async function sendLocal(kit: KitItem[], order: PrintOrder): Promise<boolean> {
 /** Upload each sticker once plus the guides, and put the order on the print queue. */
 async function sendKit(guides: string[], kit: KitItem[], order: PrintOrder): Promise<boolean> {
   if (await isLocalPrint()) return sendLocal(kit, order);
+  try {
+    if (await sendQueued(guides, kit, order)) return true;
+  } catch (e) {
+    console.error("queue failed, handing the order to the admin tab on this device", e);
+  }
+  // the queue (database) didn't take it: the admin tab in this same browser can still print it
+  return sendLocal(kit, order);
+}
+async function sendQueued(guides: string[], kit: KitItem[], order: PrintOrder): Promise<boolean> {
   const up = (image: string) =>
     fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) })
       .then((r) => r.json())
@@ -2083,7 +2105,7 @@ function PrintKit({ guides, kit, order, onDone, waitWith }: { guides: string[] |
     const poll = async () => {
       try {
         let p: OrderProgress;
-        if (localPrint) {
+        if (localPrint || localIds.has(order.id)) {
           // no database: the admin tab tells this tab how the print is going
           const lp = localProgress.get(order.id);
           if (!lp) return;
