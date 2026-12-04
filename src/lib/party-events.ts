@@ -183,7 +183,7 @@ PARTY_EVENTS.kaborymas = {
   free: true,
   collectGuest: true,
   when: "Friday, December 4",
-  theme: "Kaborymas, Christmas in New York City: classic red Santa suit with white fur trim and a green scarf",
+  theme: "cozy Christmas: festive winter outfit in warm red and cream, a touch of holly",
   maxOrdersPerGuest: 5,
   look: {
     themeClass: "theme-carol",
@@ -199,34 +199,32 @@ PARTY_EVENTS.kaborymas = {
     scene: "/events/carol/scene.webp",
     scenes: { street: "/events/carol/scene-street.webp", roof: "/events/carol/scene-roof.webp" },
     music: "/events/carol/music.mp3",
-    storyPoses: { saved: 5, finale: 4 },
     decor: [
-      ["/events/kaborymas/decor/champagne.webp", "/events/kaborymas/decor/moon.webp"],
-      ["/events/kaborymas/decor/ornament.webp", "/events/kaborymas/decor/gifts.webp"],
-      ["/events/kaborymas/decor/reindeer.webp", "/events/kaborymas/decor/taxi.webp"],
-      ["/events/kaborymas/decor/empire.webp", "/events/kaborymas/decor/champagne.webp"],
+      ["/events/carol/decor/tree.webp", "/events/carol/decor/gifts.webp", "/events/carol/decor/ornaments.webp"],
+      ["/events/carol/decor/wreath.webp", "/events/carol/decor/cookie.webp", "/events/carol/decor/holly.webp"],
+      ["/events/carol/decor/merry.webp", "/events/carol/decor/canes.webp"],
+      ["/events/carol/decor/canes.webp", "/events/carol/decor/holly.webp", "/events/carol/decor/gifts.webp"],
     ],
     emoji: "🎅",
     cheer: ["Merry", "Kaborymas!"],
   },
-  // 0–3 the guest alone (a mix of scenes and plain cut-outs), then 4–5 the guest with Kabir and Tory
+  // the Carol sheet and stickers, with Kabir and Tory as the hosts and no names on anything
   poses: [
-    "inside a big snow globe with a tiny snowy New York skyline, waving, gold base",
-    "raising a glass of champagne in a toast, winking, big grin, a few gold sparkles. No background at all: just the character, cut out",
-    "hailing a yellow New York taxi with one arm up, holding a stack of wrapped presents in the other, a little yellow taxi beside them. No background at all: just the character, cut out",
-    "sitting on the edge of the Empire State Building lit red and green, swinging their legs, holding hot cocoa, inside a round badge with a starry night sky",
+    "riding a flying reindeer across a huge glowing full moon, waving, scarf flying, inside a round badge with a deep blue starry night-sky background",
+    "popping out of a giant red Christmas stocking with a white fluffy cuff, arms up, inside a round badge with a warm cozy fireplace background",
+    "their happy face peeking out of a shiny red glass Christmas ornament bauble with a gold cap and a ribbon bow on top",
   ],
   groups: [
-    { with: "hosts", idea: "the guest riding Santa's red sleigh together with the two hosts (the man with short black hair and the woman with long light-brown hair), the guest in the middle, pulled by two reindeer, flying over the New York City skyline at night past the Empire State Building and a big full moon, inside a round badge" },
-    { with: "hosts", idea: "the guest and the two hosts (the man with short black hair and the woman with long light-brown hair) each popping out of their own giant red Christmas stocking with a white fluffy cuff, the stockings hanging in a row on a cozy fireplace mantel with garland, arms up, laughing" },
+    { with: "hosts", idea: "the guest in the middle of the two hosts, all three singing Christmas carols together holding lit candles and open songbooks, joyful, musical notes floating around them" },
+    { with: "hosts", idea: "the guest and the two hosts each popping out of their own giant red Christmas stocking, three stockings hanging in a row on a fireplace mantel with garland, arms up, laughing" },
+    { with: "cameo", idea: "the guest riding in Santa's red sleigh right next to Santa, both waving, presents piled behind them, flying over snowy rooftops past a huge full moon, inside a round badge with a starry night-sky background" },
   ],
-  // after the logo and the big sticker: the sleigh, three solo, the stockings, one more solo
-  sheet: [4, 0, 1, 2, 5, 3],
+  sheet: [3, 0, 1, 2, 4, 5],
   namePoses: [],
   poseAlts: {
-    0: ["their happy face inside a shiny gold Christmas ornament bauble with a red ribbon bow, a tiny New York skyline reflected in it"],
-    1: ["ice skating with arms out and a big smile, scarf flying, snowflakes around. No background at all: just the character, cut out"],
-    2: ["driving a yellow New York taxi cab with a Christmas tree tied on the roof, leaning out the window waving, wreath on the grille"],
+    0: ["riding a flying reindeer over snowy rooftops at night, waving, scarf flying, inside a round badge with a starry sky and a big moon"],
+    1: ["popping out of a giant green-and-red striped Christmas stocking hung on a mantel, arms up, inside a round badge with a glowing Christmas tree behind"],
+    2: ["their happy face peeking out of a shiny gold glass Christmas ornament bauble with a red ribbon bow on top"],
   },
 };
 
