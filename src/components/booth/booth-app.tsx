@@ -585,7 +585,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             const n = Math.max(1, Math.min(6, Number(d.people) || 1));
             peopleRef.current = n;
             setPeople(n);
-            if (n > 1) setPicked(["pose", "pose"]); // one sheet each, by default
+            // one sheet per order, however many people are in the photo
             return n;
           })
           .catch(() => 1)
@@ -977,7 +977,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                 form={
                   event.collectGuest && !guest ? (
                     <>
-                    {people > 1 && (
+                    {false && people > 1 && (
                       <label className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-white/80 px-3 py-2 font-semibold">
                         <input type="checkbox" className="h-5 w-5 accent-[var(--purple,#7c5cfc)]" checked={picked.length > 1} onChange={(e) => setPicked(e.target.checked ? ["pose", "pose"] : ["pose"])} />
                         <span>👯 {people} of you! Print 2 sheets, one each</span>
