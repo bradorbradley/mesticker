@@ -75,9 +75,9 @@ export function EventAttract({ event, look, onStart, outOfPaper, qrPath, phone }
   return (
     <button className="relative flex h-full w-full items-center justify-center text-left" onClick={onStart} disabled={outOfPaper}>
       <div className="flex h-full w-full items-center justify-center landscape:flex-row portrait:flex-col" style={{ gap: u(3), padding: `${u(1)} ${u(4)} ${u(2.5)}` }}>
-        <div className="flex flex-col items-center text-center landscape:w-[50%] short:gap-2" style={{ gap: u(1.6) }}>
+        <div className="flex w-full min-w-0 flex-col items-center text-center landscape:w-[50%] short:gap-2" style={{ gap: u(1.6) }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={look.logo} alt={event.name} className="w-[min(92%,640px)] drop-shadow-[0_10px_20px_rgba(80,10,10,0.25)] short:max-h-[36vh] short:w-auto" />
+          <img src={look.logo} alt={event.name} className="w-[min(92%,640px)] max-w-full object-contain drop-shadow-[0_10px_20px_rgba(80,10,10,0.25)] short:max-h-[36vh] short:w-auto" />
           {event.when && <div className="carol-ribbon short:!text-[18px]">{event.when}</div>}
           <p className="t-lead max-w-[28ch] short:hidden">Become a cartoon and peel off your own sticker sheet, printed right here. Free tonight!</p>
           {outOfPaper ? (
