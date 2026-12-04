@@ -275,7 +275,7 @@ export default function PrintAdmin() {
           say(`  ${Math.round((Date.now() - t0) / 1000)}s  sheet ${s + 1} ready, sending`);
           // each chunk is acknowledged by the printer, so the first try skips most of the vendor's pause
           // between chunks (about 20s less before the printer starts); a retry goes back to the vendor's pace
-          (l.printer as unknown as { chunkDelayMs?: number }).chunkDelayMs = order.attempts > 1 ? 120 : 30;
+          (l.printer as unknown as { chunkDelayMs?: number }).chunkDelayMs = 120; // the vendor's pace: nothing experimental on a party night
           let lastText = "";
           await l.printer.printAndCut(unb64(job.jpeg), unb64(job.plt), {
             onStatus: (u) => {
