@@ -121,8 +121,14 @@ while ($true) {
     $healthy = $age -le $StaleSeconds -and $conn
     # a sheet is being sent or printed: never close the admin under it (that aborts the job)
     $busy = ($st -and $st.current) -or ($st -and "$($st.printer)" -match 'busy|print|sending|decod|cut')
+    # the printer itself reports a fault (paper, ribbon, cover, error code): a person has to fix it,
+    # and reopening Chrome wouldn't help
+    $fault = $st -and $age -le $StaleSeconds -and "$($st.printer)" -match 'error|attention|paper|ribbon|cover|jam|\b\d{4}\b'
     if ($busy -and -not $healthy -and $age -le $StaleSeconds) {
       Log "not restarting: a job is in progress ($($st.current.text); printer $($st.printer))"
+      $script:falseCount = 0
+    } elseif ($fault) {
+      if ("$($st.printer)" -ne $script:lastFault) { Log "PRINTER NEEDS ATTENTION: $($st.printer) (not restarting the admin: fix it at the printer)"; $script:lastFault = "$($st.printer)" }
       $script:falseCount = 0
     } elseif ($first -and -not $healthy -and -not (Get-AdminWindows).Count) {
       Open-Admin 'start-up: admin not running'
