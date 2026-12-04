@@ -92,6 +92,7 @@ function Set-Awake {
 Add-Type -AssemblyName System.Windows.Forms
 
 $script:falseCount = 0
+$script:lastFalseAt = $null
 $script:cooldownUntil = Get-Date
 $script:wasAc = $null
 $lastOk = Get-Date 0
@@ -109,14 +110,21 @@ while ($true) {
   }
 
   if ($err) {
-    # can't see the station: don't touch Chrome on a guess (unless there's no admin at all at start-up)
+    # can't see the station: don't touch Chrome on a guess (unless there's no admin at all at start-up),
+    # and start the "not connected" count again: only checks in a row count
     Log "check failed: $err"
+    $script:falseCount = 0
     if ($first -and -not (Get-AdminWindows).Count) { Open-Admin 'start-up, status unknown' }
   } else {
     $age = if ($st -and $null -ne $st.secondsAgo) { [double]$st.secondsAgo } else { [double]::PositiveInfinity }
     $conn = if ($st) { [bool]$st.connected } else { $false }
     $healthy = $age -le $StaleSeconds -and $conn
-    if ($first -and -not $healthy -and -not (Get-AdminWindows).Count) {
+    # a sheet is being sent or printed: never close the admin under it (that aborts the job)
+    $busy = ($st -and $st.current) -or ($st -and "$($st.printer)" -match 'busy|print|sending|decod|cut')
+    if ($busy -and -not $healthy -and $age -le $StaleSeconds) {
+      Log "not restarting: a job is in progress ($($st.current.text); printer $($st.printer))"
+      $script:falseCount = 0
+    } elseif ($first -and -not $healthy -and -not (Get-AdminWindows).Count) {
       Open-Admin 'start-up: admin not running'
       $script:cooldownUntil = (Get-Date).AddSeconds($CooldownSeconds)
     } elseif ((Get-Date) -lt $script:cooldownUntil) {
@@ -124,6 +132,9 @@ while ($true) {
     } elseif ($age -gt $StaleSeconds) {
       Restart-Admin "no check-in for $(if ([double]::IsInfinity($age)) { 'ever' } else { "$age s" })"
     } elseif (-not $conn) {
+      # only consecutive minutes count: a gap (laptop asleep, check missed) starts over
+      if ($script:lastFalseAt -and ((Get-Date) - $script:lastFalseAt).TotalSeconds -gt 2.5 * $IntervalSeconds) { $script:falseCount = 0 }
+      $script:lastFalseAt = Get-Date
       $script:falseCount++
       Log "admin reports printer not connected ($($script:falseCount)/$FalseChecks)"
       if ($script:falseCount -ge $FalseChecks) { Restart-Admin "printer not connected for $FalseChecks checks" }
