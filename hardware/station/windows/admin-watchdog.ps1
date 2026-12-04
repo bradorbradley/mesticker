@@ -127,6 +127,10 @@ while ($true) {
     if ($busy -and -not $healthy -and $age -le $StaleSeconds) {
       Log "not restarting: a job is in progress ($($st.current.text); printer $($st.printer))"
       $script:falseCount = 0
+    } elseif (-not $conn -and $age -le $StaleSeconds -and -not (Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match 'VID_302C&PID_3101' })) {
+      # printer off or unplugged: the admin reconnects by itself when it's back, reopening Chrome won't help
+      if (-not $script:offLogged) { Log 'PRINTER OFF OR UNPLUGGED (not on USB): waiting for it, not restarting the admin'; $script:offLogged = $true }
+      $script:falseCount = 0
     } elseif ($fault) {
       if ("$($st.printer)" -ne $script:lastFault) { Log "PRINTER NEEDS ATTENTION: $($st.printer) (not restarting the admin: fix it at the printer)"; $script:lastFault = "$($st.printer)" }
       $script:falseCount = 0
@@ -145,8 +149,8 @@ while ($true) {
       Log "admin reports printer not connected ($($script:falseCount)/$FalseChecks)"
       if ($script:falseCount -ge $FalseChecks) { Restart-Admin "printer not connected for $FalseChecks checks" }
     } else {
-      if ($script:falseCount) { Log 'printer connected again' }
-      $script:falseCount = 0
+      if ($script:falseCount -or $script:offLogged -or $script:lastFault) { Log 'printer connected again' }
+      $script:falseCount = 0; $script:offLogged = $false; $script:lastFault = $null
     }
     if ($healthy -and ((Get-Date) - $lastOk).TotalMinutes -ge 15) {
       Log "ok: admin checked in ${age}s ago, printer $($st.printer) via $($st.kind), $($st.waiting) waiting"
