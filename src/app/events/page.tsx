@@ -17,7 +17,7 @@ export const metadata = {
 const STEPS = [
   { icon: Camera, title: "Snap", body: "Guests take a photo at the booth, or scan a QR code and use their own phone." },
   { icon: Sparkles, title: "Become a cartoon", body: "In about 15 seconds they see themselves as a chibi character, plus sheets of poses and expressions." },
-  { icon: Printer, title: "Peel & stick", body: "Each 12-sticker sheet prints and cuts right there in about 2 minutes. They play a game while it prints." },
+  { icon: Printer, title: "Peel & stick", body: "Each 12-sticker sheet prints and cuts right there in about 7 minutes. They play a game while it prints." },
 ];
 
 const SHEETS = [
@@ -54,7 +54,7 @@ const INCLUDED = [
 const FAQS = [
   { q: "How much does it cost?", a: "It depends on your guest count, how many hours you'd like the booth and where the event is. Tell us about it with the form below and we'll send a quote within 1–2 business days." },
   { q: "Who pays for the stickers?", a: "Your choice. You can cover it so every guest gets stickers free, or guests can buy their own sheets on their phones (Apple Pay, Google Pay, card) while you pay a smaller booking fee." },
-  { q: "How many guests can it handle?", a: "Each sheet takes about 2 minutes to print and cut, so roughly 25 sheets an hour. Guests get their cartoon in seconds and play a game while their sheet prints, so the line keeps moving." },
+  { q: "How many guests can it handle?", a: "Each sheet takes about 7 minutes to print and cut, so plan on about 8 sheets an hour, or about 16 in a 2-hour party. Guests see their cartoon in seconds, save the digital copy to their phone right away and play a game while their sheet prints. For a bigger group, tell us your guest count and we'll plan the hours so everyone leaves with a sheet." },
   { q: "What do you need from the venue?", a: "A table about 6 ft wide, a power outlet and Wi-Fi (we can bring a hotspot). Setup takes about 30 minutes." },
   { q: "What does a sheet look like?", a: "Twelve kiss-cut stickers on a 4×7\" sheet: a big hero sticker of the guest plus poses or expressions. Guests can pick up to three different sheets." },
   { q: "Can we try it first?", a: "Yes. Make your own cartoon stickers online right now and see what your guests will get." },
@@ -85,7 +85,7 @@ export default function EventsPage() {
             </Link>
           </div>
           <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-            <Clock size={16} /> About 2 minutes from photo to stickers in hand
+            <Clock size={16} /> Your cartoon in seconds, printed stickers in about 7 minutes
           </p>
         </div>
         <div className="mx-auto w-full max-w-md">
