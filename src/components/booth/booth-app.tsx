@@ -609,6 +609,23 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
     }
   }, []);
 
+  // redo from a saved photo (?redo=photo-….jpg): an order that never reached the queue, rebuilt
+  // from the photo the booth stored at the snap
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("redo");
+    if (!id || !/^photo-[\w.-]+$/.test(id)) return;
+    (async () => {
+      const blob = await (await fetch(`/api/images/${id}`)).blob();
+      const data = await new Promise<string>((ok) => {
+        const fr = new FileReader();
+        fr.onload = () => ok(String(fr.result));
+        fr.readAsDataURL(blob);
+      });
+      setPhoto(data);
+      generate(data);
+    })().catch((e) => setError(`Couldn't load the saved photo: ${e instanceof Error ? e.message : e}`));
+  }, [generate]);
+
   // ---- printing: build the sheets, hand them to the print station, send the digital copy
   /**
    * The print files for these sheets: the sharp main sticker (≤30s wait), the
