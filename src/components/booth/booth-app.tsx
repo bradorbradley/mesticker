@@ -731,7 +731,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
     startPrint();
   }, [autoPrint, sticker, step, startPrint]);
 
-  const outOfPaper = settings !== null && settings.sheetsLeft <= 0;
+  const outOfPaper = false; // the phone can't see the real tray; never block on its own count
   // the admin page's event switch (server) or this device's staff panel
   const [eventFree, setEventFree] = useState(false);
   useEffect(() => {
