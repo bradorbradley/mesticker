@@ -28,7 +28,18 @@ export async function GET(request: NextRequest) {
       out.errors.push(`stripe: ${e instanceof Error ? e.message : e}`);
     }
   }
-  if (dbOn()) {
+  const { r2On, r2List } = await import("@/lib/r2");
+  if (r2On()) {
+    try {
+      const { publicBase } = await import("@/lib/image-store");
+      const after = (k: string) => `${k}-${(since * 1000).toString(36)}`;
+      const [st, ph] = await Promise.all([r2List("sticker-", after("sticker")), r2List("photo-", after("photo"))]);
+      out.images = [...st, ...ph].map((o) => ({ url: `${publicBase()}/api/images/${o.id}`, uploadedAt: o.at, size: o.size }));
+    } catch (e) {
+      out.errors.push(`r2: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  if (dbOn() && !out.images.length) {
     try {
       const { listRecent } = await import("@/lib/image-store");
       out.images = await listRecent("sticker", since);
