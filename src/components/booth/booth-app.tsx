@@ -1993,8 +1993,34 @@ async function sendKit(guides: string[], kit: KitItem[], order: PrintOrder): Pro
   } catch (e) {
     console.error("queue failed, handing the order to the admin tab on this device", e);
   }
-  // the queue (database) didn't take it: the admin tab in this same browser can still print it
-  return sendLocal(kit, order);
+  // the queue didn't take it (often a dropped connection): offer it to an admin tab in this
+  // same browser, and keep retrying the queue every 5 s; whichever takes it first wins
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (!done && ok) {
+        done = true;
+        resolve(true);
+      }
+    };
+    sendLocal(kit, order).then((ok) => ok && finish(true));
+    (async () => {
+      for (let i = 0; i < 120 && !done; i++) {
+        await new Promise((r) => setTimeout(r, 5000));
+        if (done) return;
+        try {
+          if (await sendQueued(guides, kit, order)) {
+            localIds.delete(order.id);
+            return finish(true);
+          }
+        } catch {}
+      }
+      if (!done) {
+        done = true;
+        resolve(false);
+      }
+    })();
+  });
 }
 async function sendQueued(guides: string[], kit: KitItem[], order: PrintOrder): Promise<boolean> {
   const up = (image: string) =>
