@@ -8,7 +8,7 @@ const mask = (e: string | null | undefined, full: boolean) => {
   const [u, d] = e.split("@");
   return d ? `${u.slice(0, 2)}•••@${d}` : e;
 };
-import { attachGuest, getCreation, guestLog, hasEmail, listGuests } from "@/lib/guests";
+import { attachGuest, detachGuest, getCreation, guestLog, hasEmail, listGuests } from "@/lib/guests";
 import { listOrders } from "@/lib/booth-queue";
 
 /** Event guests for the admin (station key). ?format=csv downloads a spreadsheet. */
@@ -51,7 +51,14 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   if (!boothOpen(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { orderId, name, event, after } = (await request.json().catch(() => ({}))) as { orderId?: string; name?: string; event?: string; after?: string };
+  const { orderId, name, event, after, action } = (await request.json().catch(() => ({}))) as { orderId?: string; name?: string; event?: string; after?: string; action?: string };
+  // { action: "detach", orderId, name }: drop one of that guest's orders from the album (names must match)
+  if (action === "detach" && orderId && name) {
+    const log = await guestLog(1000);
+    const c = log.find((x) => x.orderId === orderId);
+    if (!c || (c.name ?? "").trim().toLowerCase() !== name.trim().toLowerCase()) return NextResponse.json({ error: "No such order for that name" }, { status: 404 });
+    return NextResponse.json({ ok: await detachGuest(orderId) });
+  }
   if (!orderId || !name || !event) return NextResponse.json({ error: "orderId, name, event" }, { status: 400 });
   const c = await getCreation(orderId);
   if (!c || c.event !== event) return NextResponse.json({ error: "No such order at this event" }, { status: 404 });
