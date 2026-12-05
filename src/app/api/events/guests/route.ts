@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { stationAuthorized } from "@/lib/booth-queue";
+import { boothOpen, stationAuthorized } from "@/lib/booth-queue";
 
 /** emails shown in full only with the station key; the guest log itself needs no key */
 const mask = (e: string | null | undefined, full: boolean) => {
@@ -8,7 +8,7 @@ const mask = (e: string | null | undefined, full: boolean) => {
   const [u, d] = e.split("@");
   return d ? `${u.slice(0, 2)}•••@${d}` : e;
 };
-import { guestLog, hasEmail, listGuests } from "@/lib/guests";
+import { attachGuest, getCreation, guestLog, hasEmail, listGuests } from "@/lib/guests";
 import { listOrders } from "@/lib/booth-queue";
 
 /** Event guests for the admin (station key). ?format=csv downloads a spreadsheet. */
@@ -42,4 +42,22 @@ export async function GET(request: NextRequest) {
     marketing: guests.filter((g) => g.marketingConsent && !g.unsubscribedAt).length,
     guests: guests.slice(0, 200).map((g) => ({ email: hasEmail(g.email) ? mask(g.email, full) : "", name: g.name, createdAt: g.createdAt, orders: g.orders, media: g.mediaConsent, marketing: g.marketingConsent && !g.unsubscribedAt })),
   });
+}
+
+/**
+ * Link a rebuilt order to the guest whose original never reached the queue (admin):
+ * POST { orderId, name, event } attaches the order only if it has no guest yet and that
+ * guest has no creation at the event, so it can't take over anyone else's stickers.
+ */
+export async function POST(request: NextRequest) {
+  if (!boothOpen(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { orderId, name, event, after } = (await request.json().catch(() => ({}))) as { orderId?: string; name?: string; event?: string; after?: string };
+  if (!orderId || !name || !event) return NextResponse.json({ error: "orderId, name, event" }, { status: 400 });
+  const c = await getCreation(orderId);
+  if (!c || c.event !== event) return NextResponse.json({ error: "No such order at this event" }, { status: 404 });
+  if (c.guestId) return NextResponse.json({ error: "Order already has a guest" }, { status: 409 });
+  const matches = (await listGuests()).filter((g) => (g.name ?? "").trim().toLowerCase() === name.trim().toLowerCase() && (g.lastEvent === event || g.events.includes(event)) && g.orders === 0 && (!after || g.createdAt >= after));
+  if (matches.length !== 1) return NextResponse.json({ error: `${matches.length} guests match` }, { status: 409 });
+  const linked = await attachGuest(orderId, matches[0].id);
+  return NextResponse.json({ ok: !!linked, guest: matches[0].name });
 }
