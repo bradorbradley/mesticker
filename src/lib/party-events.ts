@@ -68,7 +68,7 @@ export const PARTY_EVENTS: Record<string, PartyEvent> = {
     collectGuest: true,
     when: "December 4",
     theme: "cozy Christmas: festive winter outfit in warm red and cream, a touch of holly",
-    maxOrdersPerGuest: 5,
+    maxOrdersPerGuest: 999,
     look: {
       themeClass: "theme-carol",
       logo: "/events/carol/logo.png",
@@ -130,7 +130,7 @@ PARTY_EVENTS.hanukkah = {
   collectGuest: true,
   when: "December 5",
   theme: "Hanukkah party: festive outfit in royal blue, white and gold with a little sparkle",
-  maxOrdersPerGuest: 5,
+  maxOrdersPerGuest: 999,
   look: {
     themeClass: "theme-hanukkah",
     logo: "/events/hanukkah/logo.png",
@@ -184,7 +184,7 @@ PARTY_EVENTS.kaborymas = {
   collectGuest: true,
   when: "Friday, December 4",
   theme: "cozy Christmas: festive winter outfit in warm red and cream, a touch of holly",
-  maxOrdersPerGuest: 5,
+  maxOrdersPerGuest: 999,
   look: {
     themeClass: "theme-carol",
     logo: "/events/kaborymas/logo.png",
