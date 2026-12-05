@@ -636,11 +636,6 @@ export default function PrintAdmin() {
             ▶ Start printing
           </button>
         )}
-        {(link || lastDevice.current) && (
-          <button className="mt-2 mr-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" disabled={resetBusy} onClick={resetPrinter}>
-            {resetBusy ? "Resetting…" : "↻ Reset printer"}
-          </button>
-        )}
         {resetText && <p className="mt-1 text-sm font-semibold">{resetText}</p>}
         {!link && !remoteLive && can.usb && (
           <button className="mt-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" disabled={connecting} onClick={() => connect("USB")}>
