@@ -20,7 +20,9 @@ type Status = { state: number; sub: number; alerts: number[]; label: string; sub
 type JobUpdate = { phase: string; text: string; progress?: number };
 type Printer = {
   status(): Promise<Status>;
-  printAndCut(jpeg: Uint8Array, plt: Uint8Array, o: { onStatus: (s: JobUpdate) => void }): Promise<{ jobId: number }>;
+  printAndCut(jpeg: Uint8Array, plt: Uint8Array, o: { onStatus: (s: JobUpdate) => void; signal?: AbortSignal }): Promise<{ jobId: number }>;
+  cancel?(jobId: number): Promise<unknown>;
+  activeJobs?(): Promise<number[]>;
 };
 type Kind = "USB" | "Bluetooth" | "Fast Bluetooth";
 type Link = { kind: Kind; printer: Printer; close: () => Promise<void> };
@@ -116,6 +118,12 @@ export default function PrintAdmin() {
   const live = useRef({ key, link, auto, working: false });
   live.current = { ...live.current, key, link, auto };
   const lastDevice = useRef<{ kind: Kind; device: unknown } | null>(null);
+  /** the sheet being printed can be stopped (Reset printer) */
+  const sheetAbort = useRef<AbortController | null>(null);
+  /** set while Reset printer runs: the interrupted order goes back in line instead of failing */
+  const resetting = useRef(false);
+  const [resetText, setResetText] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
 
   const reportRef = useRef<() => Record<string, unknown>>(() => ({}));
   const alertsRef = useRef<string[]>([]);
@@ -222,6 +230,65 @@ export default function PrintAdmin() {
     }
   }
 
+  /**
+   * Reset printer: the one-tap fix instead of unplugging. Stops the sheet in progress and any job the
+   * printer still holds, drops the USB connection, waits, reconnects, rechecks the printer, and puts
+   * the interrupted order (and any that failed on a printer error in the last 20 minutes) back in line.
+   */
+  async function resetPrinter() {
+    if (resetting.current) return;
+    resetting.current = true;
+    setResetBusy(true);
+    const step = (t: string) => {
+      setResetText(t);
+      say(`Reset: ${t}`);
+    };
+    try {
+      step("stopping the current sheet");
+      sheetAbort.current?.abort();
+      for (let i = 0; live.current.working && i < 40; i++) await sleep(500);
+      const l = live.current.link;
+      if (l?.printer.activeJobs && l.printer.cancel) {
+        step("clearing jobs left in the printer");
+        const jobs = await l.printer.activeJobs().catch(() => [] as number[]);
+        for (const id of jobs) await l.printer.cancel(id).catch(() => {});
+      }
+      step("reconnecting");
+      await l?.close().catch(() => {});
+      setLink(null);
+      await sleep(2500);
+      const kind = lastDevice.current?.kind ?? "USB";
+      const device = kind === "USB" ? ((await usb.findGranted()) ?? lastDevice.current?.device) : lastDevice.current?.device;
+      if (!device) throw new Error("no printer found: tap Connect USB");
+      let next: Link | null = null;
+      for (let i = 0; i < 4 && !next; i++) {
+        try {
+          next = await open(kind, device);
+        } catch (e) {
+          if (i === 3) throw e;
+          await sleep(2000);
+        }
+      }
+      step("checking the printer");
+      const st = await next!.printer.status();
+      lastDevice.current = { kind, device };
+      setLink(next);
+      setPrinterLine(statusLine(st));
+      // orders that died on a printer problem tonight go back in line
+      const since = Date.now() - 20 * 60_000;
+      const again = orders.filter((o) => o.status === "failed" && !/cancel/i.test(o.error ?? "") && Date.parse(o.doneAt ?? o.createdAt) > since);
+      for (const o of again) await queue({ action: "requeue", id: o.id }).catch(() => {});
+      step(st.alerts.length ? `printer says: ${describeAlerts(st.alerts)} (fix that, then Reset again)` : `done, printer ready${again.length ? `, ${again.length} order${again.length > 1 ? "s" : ""} back in line` : ""}`);
+      markActive();
+    } catch (e) {
+      step(`couldn't finish: ${msg(e)}`);
+    } finally {
+      resetting.current = false;
+      setResetBusy(false);
+      setTimeout(() => setResetText(""), 15000);
+    }
+  }
+
   // On load (and after a refresh): take back the USB printer this browser was already allowed to use,
   // with no click and no pop-up. Only the very first connection on a laptop needs the Connect button.
   const autoTried = useRef(false);
@@ -277,7 +344,9 @@ export default function PrintAdmin() {
           // between chunks (about 20s less before the printer starts); a retry goes back to the vendor's pace
           (l.printer as unknown as { chunkDelayMs?: number }).chunkDelayMs = 120; // the vendor's pace: nothing experimental on a party night
           let lastText = "";
+          sheetAbort.current = new AbortController();
           await l.printer.printAndCut(unb64(job.jpeg), unb64(job.plt), {
+            signal: sheetAbort.current.signal,
             onStatus: (u) => {
               if (u.phase === "upload" && (u.progress ?? 0) >= 1) sent = true;
               if (u.phase === "run") sent = true;
@@ -301,7 +370,8 @@ export default function PrintAdmin() {
         say(`Order ${order.id.slice(-6)} printed: ${total} sheet${total > 1 ? "s" : ""} in ${Math.round((Date.now() - t0) / 1000)}s`);
       } catch (e) {
         // nothing reached the printer and it's early: back in line. Otherwise stop and show it, so a sheet never prints twice by itself.
-        const retry = !local && !sent && order.attempts < 3;
+        // a reset stopped it: always back in line (the sheet didn't finish)
+        const retry = !local && (resetting.current || (!sent && order.attempts < 3));
         if (local) tellBooth(order.id, { status: "failed", stage: null });
         say(`Order ${order.id.slice(-6)} ${retry ? "will retry" : "FAILED"}: ${msg(e)}`);
         if (!local) await queue({ action: retry ? "requeue" : "failed", retry: true, id: order.id, error: msg(e).slice(0, 300) }).catch(() => {});
@@ -566,6 +636,12 @@ export default function PrintAdmin() {
             ▶ Start printing
           </button>
         )}
+        {(link || lastDevice.current) && (
+          <button className="mt-2 mr-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" disabled={resetBusy} onClick={resetPrinter}>
+            {resetBusy ? "Resetting…" : "↻ Reset printer"}
+          </button>
+        )}
+        {resetText && <p className="mt-1 text-sm font-semibold">{resetText}</p>}
         {!link && !remoteLive && can.usb && (
           <button className="mt-2 rounded-xl bg-white px-5 py-3 text-base font-extrabold text-neutral-900" disabled={connecting} onClick={() => connect("USB")}>
             Connect USB
