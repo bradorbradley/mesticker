@@ -1937,6 +1937,22 @@ async function isLocalPrint() {
   }
   return localPrint;
 }
+/** same pixels, smaller file: WebP at full size, lower quality only if still too big */
+const shrink = (src: string) =>
+  new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext("2d")!.drawImage(img, 0, 0);
+      let out = c.toDataURL("image/webp", 0.95);
+      if (out.length > 3_000_000) out = c.toDataURL("image/webp", 0.85);
+      resolve(out.length < src.length ? out : src);
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
 /** a sticker as a compact data URL (WebP keeps the transparent edge), so a whole sheet fits in one request */
 const compact = (src: string) =>
   new Promise<string>((resolve, reject) => {
@@ -2023,13 +2039,16 @@ async function sendKit(guides: string[], kit: KitItem[], order: PrintOrder): Pro
   });
 }
 async function sendQueued(guides: string[], kit: KitItem[], order: PrintOrder): Promise<boolean> {
-  const up = (image: string) =>
-    fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) })
+  const up = async (raw: string) => {
+    // Vercel refuses request bodies over 4.5 MB: re-encode big ones as WebP at full size
+    const image = raw.startsWith("data:") && raw.length > 3_000_000 ? await shrink(raw) : raw;
+    return fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) })
       .then((r) => r.json())
       .then((d) => {
         if (!d.url) throw new Error("upload failed");
         return d.url as string;
       });
+  };
   const unique = Array.from(new Set(kit.map((k) => k.src)));
   const [guideUrls, imageUrls] = await Promise.all([Promise.all(guides.map(up)), Promise.all(unique.map(up))]);
   const urlOf = new Map(unique.map((s, i) => [s, imageUrls[i]]));
