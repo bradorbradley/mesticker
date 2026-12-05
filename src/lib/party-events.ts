@@ -28,7 +28,7 @@ export interface PartyEvent {
     frame?: string;
     /** the hosts as chibi characters: the booth's mascots and the welcome video's cast */
     /** img: shown in the booth (name on the robe); cut: the same with a white sticker edge; ref: the plain drawing the group stickers are drawn from */
-    hosts: { name: string; img: string; cut?: string; ref?: string }[];
+    hosts: { name: string; img: string; cut?: string; ref?: string; /** a real photo, for the album gallery */ photo?: string }[];
     /** a cameo in the welcome video (e.g. Santa) */
     cameo?: { name: string; img: string; cut?: string };
     /** welcome video backdrops: the party (home) and the adventure */
@@ -192,8 +192,8 @@ PARTY_EVENTS.kaborymas = {
     // the Carol booth's trim, Santa, room and music: same Christmas story and games
     frame: "/events/carol/frame.png",
     hosts: [
-      { name: "Kabir", img: "/events/kaborymas/host-kabir.webp" },
-      { name: "Tory", img: "/events/kaborymas/host-tory.webp" },
+      { name: "Kabir", img: "/events/kaborymas/host-kabir.webp", photo: "/api/images/photo-mxagehnz-9eda079e2503.jpg" },
+      { name: "Tory", img: "/events/kaborymas/host-tory.webp", photo: "/api/images/photo-mxagehya-ffdd706d1de7.jpg" },
     ],
     cameo: { name: "Santa", img: "/events/carol/host-santa.webp", cut: "/events/carol/host-santa-cut.webp" },
     scene: "/events/carol/scene.webp",

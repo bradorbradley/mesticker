@@ -256,6 +256,19 @@ export async function attachGuest(orderId: string, guestId: string): Promise<Cre
   return rows.length ? creationFrom(rows[0] as Row) : null;
 }
 
+/** Take an order back off its guest (owner cleanup: drops it from the album). */
+export async function detachGuest(orderId: string): Promise<boolean> {
+  if (inMemory()) {
+    const c = mem().creations.get(orderId);
+    if (!c) return false;
+    c.guestId = null;
+    return true;
+  }
+  await ensureTables();
+  const rows = await getDb()`UPDATE guest_creations SET guest_id = NULL WHERE order_id = ${orderId} RETURNING order_id`;
+  return rows.length > 0;
+}
+
 export async function getGuest(id: string): Promise<Guest | null> {
   if (inMemory()) return mem().guests.get(id) ?? null;
   await ensureTables();

@@ -69,15 +69,22 @@ async function classPhotoPng(title: string, sub: string, people: Person[], famil
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("no image"))), "image/png"));
 }
 
-export default function EventAlbum({ name, when, hosts, entries, owner }: { name: string; when: string | null; hosts: { name: string; img: string }[]; entries: AlbumEntry[]; owner: boolean }) {
+export default function EventAlbum({ name, when, hosts, entries, owner }: { name: string; when: string | null; hosts: { name: string; img: string; photo?: string }[]; entries: AlbumEntry[]; owner: boolean }) {
   const [busy, setBusy] = useState(false);
   // one spot per person in the class photo (their latest cartoon); every creation in the gallery
   const classmates = useMemo(() => {
     const byName = new Map<string, AlbumEntry>();
     entries.forEach((e) => byName.set((e.name ?? e.orderId).trim().toLowerCase(), e));
+    // the hosts already stand in the front row
+    hosts.forEach((h) => byName.delete(h.name.trim().toLowerCase()));
     return [...byName.values()];
-  }, [entries]);
-  const people: Person[] = [...hosts.map((h) => ({ ...h, host: true })), ...classmates.map((e) => ({ name: e.name ?? "Guest", img: e.stickerUrl }))];
+  }, [entries, hosts]);
+  // the gallery: hosts with a real photo first, then every guest's creation
+  const gallery: AlbumEntry[] = useMemo(
+    () => [...hosts.filter((h) => h.photo).map((h) => ({ orderId: `host-${h.name}`, name: h.name, photoUrl: h.photo!, stickerUrl: h.img, createdAt: "" })), ...entries],
+    [hosts, entries]
+  );
+  const people: Person[] = [...hosts.map(({ name, img }) => ({ name, img, host: true })), ...classmates.map((e) => ({ name: e.name ?? "Guest", img: e.stickerUrl }))];
   const sub = `Class of ${when ?? "tonight"} · ${classmates.length} ${classmates.length === 1 ? "guest" : "guests"}`;
 
   const download = async () => {
@@ -134,11 +141,11 @@ export default function EventAlbum({ name, when, hosts, entries, owner }: { name
         </button>
       </section>
 
-      {entries.length > 0 && (
+      {gallery.length > 0 && (
         <section className="mx-auto max-w-6xl px-4 pb-16">
           <h2 className="text-center" style={{ ...script, color: RED, fontSize: "clamp(26px, 5vw, 48px)" }}>The real you &amp; the cartoon you</h2>
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {entries.map((e) => (
+            {gallery.map((e) => (
               <figure key={e.orderId} className="overflow-hidden rounded-3xl bg-white shadow-md">
                 <div className="grid grid-cols-2">
                   {e.photoUrl ? (

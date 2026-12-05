@@ -42,7 +42,7 @@ export default async function AlbumPage({ params, searchParams }: { params: Prom
   const entries = await eventAlbum(event.slug, owner).catch(() => []);
   return (
     <div className={carolFont.variable}>
-      <EventAlbum name={event.name} when={event.when ?? null} hosts={event.look.hosts.map((h) => ({ name: h.name, img: h.cut ?? h.img }))} entries={entries} owner={owner} />
+      <EventAlbum name={event.name} when={event.when ?? null} hosts={event.look.hosts.map((h) => ({ name: h.name, img: h.cut ?? h.img, photo: h.photo }))} entries={entries} owner={owner} />
     </div>
   );
 }
