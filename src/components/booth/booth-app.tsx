@@ -273,7 +273,9 @@ function Split({ children, className }: { children: React.ReactNode; className?:
 }
 
 /** Upload an image (data URL) once and get its public URL. */
-async function uploadUrl(image: string): Promise<string> {
+async function uploadUrl(raw: string): Promise<string> {
+  // Vercel refuses request bodies over 4.5 MB
+  const image = raw.startsWith("data:") && raw.length > 3_000_000 ? await shrink(raw) : raw;
   const d = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) }).then((r) => r.json());
   if (!d.url) throw new Error("upload failed");
   return d.url as string;
@@ -476,17 +478,10 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   /** Bordered sticker → public URL for the guest's phone (QR / email). */
   const uploadDigital = (img: string) =>
     addStickerBorder(img)
-      .then((bordered) =>
-        fetch("/api/upload", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ image: bordered }),
-        })
-      )
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.url) setDigitalUrl(d.url);
-        return (d.url as string | undefined) ?? null;
+      .then(uploadUrl)
+      .then((url) => {
+        setDigitalUrl(url);
+        return url;
       })
       .catch(() => null);
 
