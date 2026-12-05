@@ -248,6 +248,42 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
+      "elevenlabs",
+      {
+        title: "ElevenLabs API",
+        description:
+          "Call the ElevenLabs API with the server's key (ELEVENLABS_API_KEY). path like /v1/user/subscription, /v1/voices, /v1/text-to-speech/{voice_id}, /v1/music. JSON replies come back as text; audio, image or video replies are saved and returned as a URL.",
+        inputSchema: z.object({
+          method: z.enum(["GET", "POST", "DELETE"]).default("GET"),
+          path: z.string().regex(/^\/v\d+\/[\w\-/.,%=&?]*$/),
+          body: z.record(z.string(), z.unknown()).optional(),
+        }),
+      },
+      async ({ method, path, body }) => {
+        const key = process.env.ELEVENLABS_API_KEY;
+        if (!key) return fail("ELEVENLABS_API_KEY is not set on the server.");
+        try {
+          const r = await fetch(`https://api.elevenlabs.io${path}`, {
+            method,
+            headers: { "xi-api-key": key, ...(body ? { "content-type": "application/json" } : {}) },
+            body: body ? JSON.stringify(body) : undefined,
+          });
+          const type = r.headers.get("content-type") ?? "";
+          if (type.includes("json") || type.startsWith("text/")) {
+            const t = await r.text();
+            return { content: [text({ status: r.status, body: t.slice(0, 20000) })], ...(r.ok ? {} : { isError: true }) };
+          }
+          const buf = Buffer.from(await r.arrayBuffer());
+          const kind = type.startsWith("video/") ? "video" : type.startsWith("image/") ? "photo" : "audio";
+          const url = await saveImage(buf, type.split(";")[0] || "audio/mpeg", kind);
+          return { content: [text({ status: r.status, url, bytes: buf.length, content_type: type })] };
+        } catch (e) {
+          return fail(`ElevenLabs failed: ${e instanceof Error ? e.message : e}`);
+        }
+      }
+    );
+
+    server.registerTool(
       "speak",
       {
         title: "Voiceover (Gemini TTS)",
