@@ -48,6 +48,8 @@ export interface PartyEvent {
     /** which stickers (pose indexes) star in the story: after the presents are won back, and the finale. Default 4 and 3. */
     storyPoses?: { saved: number; finale: number };
   };
+  /** after the party: the landing page shows these recap links instead of the booth */
+  recap?: { album?: string; photos?: string; video?: string };
   /** the poses on the event sheet, instead of the usual per-person ideas */
   poses?: string[];
   /** stickers of the guest together with the hosts or the cameo (drawn from their images), after the poses */
@@ -63,6 +65,10 @@ export interface PartyEvent {
 export const PARTY_EVENTS: Record<string, PartyEvent> = {
   christmascarol: {
     slug: "christmascarol",
+    recap: {
+      album: "/booth/album/christmascarol?o=2e74224e-3b15-480f-bdbe-68337ab89d0f",
+      photos: "https://drive.google.com/drive/folders/1goo2_3_4Ee8j7uvwwsk1m1vUha-7490g",
+    },
     name: "387 Christmas Carols",
     free: true,
     collectGuest: true,
@@ -179,6 +185,10 @@ PARTY_EVENTS.hanukkah = {
  */
 PARTY_EVENTS.kaborymas = {
   slug: "kaborymas",
+  recap: {
+    album: "/booth/album/kaborymas?o=455729a8-de6f-4c13-b516-b0080aed60d1",
+    photos: "https://drive.google.com/drive/folders/1Yjdca2QARQT9cU6KfZHyXWCMOfPsxKc2",
+  },
   name: "Kaborymas",
   free: true,
   collectGuest: true,
