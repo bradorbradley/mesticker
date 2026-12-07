@@ -237,3 +237,53 @@ PARTY_EVENTS.kaborymas = {
 };
 
 export const getPartyEvent = (slug: unknown): PartyEvent | null => (typeof slug === "string" && PARTY_EVENTS[slug]) || null;
+
+/** The Milligan Merry Christmas Eggnog Extravaganza (Saturday, December 12): Toby and Alex's party, the Carol story and trim. */
+PARTY_EVENTS.milligan = {
+  slug: "milligan",
+  name: "The Milligan Eggnog Extravaganza",
+  free: true,
+  collectGuest: true,
+  when: "Saturday, December 12",
+  theme: "elegant black-tie Christmas: a festive burgundy velvet and cream holiday outfit, a touch of holly",
+  maxOrdersPerGuest: 999,
+  look: {
+    themeClass: "theme-carol",
+    logo: "/api/images/sticker-mxdk6rkg-6ce7453f5632.png",
+    pill: "/events/kaborymas/handle-pill.png",
+    frame: "/events/carol/frame.png",
+    hosts: [
+      { name: "Toby", img: "/api/images/sticker-mxdk6qql-245e4ddd6592.png" },
+      { name: "Alex", img: "/api/images/sticker-mxdk6r8k-a8d316fc6407.png" },
+    ],
+    cameo: { name: "Santa", img: "/events/carol/host-santa.webp", cut: "/events/carol/host-santa-cut.webp" },
+    scene: "/events/carol/scene.webp",
+    scenes: { street: "/events/carol/scene-street.webp", roof: "/events/carol/scene-roof.webp" },
+    music: "/events/carol/music.mp3",
+    decor: [
+      ["/events/carol/decor/tree.webp", "/events/carol/decor/gifts.webp", "/events/carol/decor/ornaments.webp"],
+      ["/events/carol/decor/wreath.webp", "/events/carol/decor/cookie.webp", "/events/carol/decor/holly.webp"],
+      ["/events/carol/decor/merry.webp", "/events/carol/decor/canes.webp"],
+      ["/events/carol/decor/canes.webp", "/events/carol/decor/holly.webp", "/events/carol/decor/gifts.webp"],
+    ],
+    emoji: "🥂",
+    cheer: ["Cheers to the", "Milligans!"],
+  },
+  poses: [
+    "raising a crystal glass of creamy eggnog with a cinnamon stick in a toast, inside a round badge with a cream background and gold snowflakes",
+    "popping out of a giant gift box wrapped in burgundy velvet with a cream satin bow, arms up, inside a round badge with a twinkling Christmas tree behind",
+    "their happy face peeking out of a shiny burgundy glass Christmas ornament bauble with a gold cap and a cream ribbon bow on top",
+  ],
+  groups: [
+    { with: "hosts", idea: "the guest in the middle of the two hosts, all three dressed up for a black-tie Christmas party, clinking glasses of eggnog in a toast, sparkles and holly around them" },
+    { with: "hosts", idea: "the guest and the two hosts gathered around a giant crystal punch bowl of eggnog topped with whipped cream and cinnamon, ladling cups and laughing, holly garland" },
+    { with: "cameo", idea: "the guest and Santa wearing a burgundy velvet tuxedo jacket sharing an eggnog toast by a crackling fireplace, inside a round badge with a cozy firelit background" },
+  ],
+  sheet: [3, 0, 1, 2, 4, 5],
+  namePoses: [],
+  poseAlts: {
+    0: ["sipping a mug of eggnog with whipped cream, eyes closed blissfully, inside a round badge with a cream background and holly"],
+    1: ["popping out of a giant red-and-cream striped Christmas stocking, arms up, inside a round badge with a glowing fireplace behind"],
+    2: ["their happy face peeking out of a shiny gold glass Christmas ornament bauble with a burgundy ribbon bow on top"],
+  },
+};
