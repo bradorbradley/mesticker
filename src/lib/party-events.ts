@@ -67,7 +67,6 @@ export const PARTY_EVENTS: Record<string, PartyEvent> = {
     slug: "christmascarol",
     recap: {
       album: "/booth/album/christmascarol?o=2e74224e-3b15-480f-bdbe-68337ab89d0f",
-      photos: "https://drive.google.com/drive/folders/1goo2_3_4Ee8j7uvwwsk1m1vUha-7490g",
     },
     name: "387 Christmas Carols",
     free: true,
@@ -187,7 +186,6 @@ PARTY_EVENTS.kaborymas = {
   slug: "kaborymas",
   recap: {
     album: "/booth/album/kaborymas?o=455729a8-de6f-4c13-b516-b0080aed60d1",
-    photos: "https://drive.google.com/drive/folders/1Yjdca2QARQT9cU6KfZHyXWCMOfPsxKc2",
   },
   name: "Kaborymas",
   free: true,
