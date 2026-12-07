@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     const pose = String(idea).slice(0, 300);
     // a group sticker: the guest plus other characters (our own images only, e.g. the event's hosts)
     if (Array.isArray(refs) && refs.length) {
-      const own = refs.filter((r: unknown): r is string => typeof r === "string" && /^\/(events|booth)\/[\w./-]+\.(webp|png|jpg)$/.test(r)).slice(0, 4);
+      const own = refs.filter((r: unknown): r is string => typeof r === "string" && /^\/((events|booth)\/[\w./-]+|api\/images\/[\w.-]+)\.(webp|png|jpg)$/.test(r)).slice(0, 4);
       const origin = request.nextUrl.origin;
       const refImgs = await Promise.all(own.map(async (r: string) => toDataUrl(await loadImageBuffer(origin + r), r.endsWith(".png") ? "image/png" : r.endsWith(".jpg") ? "image/jpeg" : "image/webp")));
       const t0 = Date.now();
