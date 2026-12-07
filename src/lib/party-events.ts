@@ -253,8 +253,8 @@ PARTY_EVENTS.milligan = {
     pill: "/events/kaborymas/handle-pill.png",
     frame: "/events/carol/frame.png",
     hosts: [
-      { name: "Toby", img: "/api/images/sticker-mxdk6qql-245e4ddd6592.png" },
-      { name: "Alex", img: "/api/images/sticker-mxdk6r8k-a8d316fc6407.png" },
+      { name: "Toby", img: "/api/images/sticker-mxdkcvsy-06ef09cc7d01.png" },
+      { name: "Alex", img: "/api/images/sticker-mxdkcwco-e49a288f7bd7.png" },
     ],
     cameo: { name: "Santa", img: "/events/carol/host-santa.webp", cut: "/events/carol/host-santa-cut.webp" },
     scene: "/events/carol/scene.webp",
