@@ -1,5 +1,6 @@
 import { Bangers, Lobster } from "next/font/google";
 import BoothApp from "@/components/booth/booth-app";
+import EventRecap from "@/components/booth/event-recap";
 import { PARTY_EVENTS } from "@/lib/party-events";
 
 const eventFont = Lobster({ weight: "400", subsets: ["latin"], variable: "--font-carol", display: "swap" });
@@ -11,7 +12,7 @@ export const metadata = { title: "Kaborymas · MeSticker" };
 export default function KaborymasBooth() {
   return (
     <div className={`${eventFont.variable} ${comicFont.variable}`}>
-      <BoothApp event={PARTY_EVENTS.kaborymas} />
+      {PARTY_EVENTS.kaborymas.recap ? <EventRecap event={PARTY_EVENTS.kaborymas} /> : <BoothApp event={PARTY_EVENTS.kaborymas} />}
     </div>
   );
 }
