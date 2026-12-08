@@ -241,6 +241,10 @@ export class PixCut {
       await this.upload(plt, jobId, (f) => onStatus({ phase: 'upload', text: `job ${jobId}: sending cut path`, progress: (f * plt.length) / total, jobId }));
       onStatus({ phase: 'upload', text: `job ${jobId}: sending image`, progress: plt.length / total, jobId });
       await this.upload(jpeg, jobId, (f) => onStatus({ phase: 'upload', text: `job ${jobId}: sending image`, progress: (plt.length + f * jpeg.length) / total, jobId }));
+    } catch (e) {
+      // a half-sent job leaves the printer stuck in "busy · decoding" until a power cycle; drop it
+      await this.cancel(jobId).catch(() => {});
+      throw e;
     } finally {
       clearInterval(heartbeat);
     }
