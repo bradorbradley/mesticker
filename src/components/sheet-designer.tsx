@@ -336,7 +336,7 @@ export default function SheetDesigner() {
                         setRemix("");
                         build(w, hero);
                       }}
-                      className="rounded-xl bg-foreground px-4 text-sm font-bold text-background"
+                      className="rounded-xl bg-neutral-900 px-4 text-sm font-bold text-white"
                     >
                       Remix
                     </button>
