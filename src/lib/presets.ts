@@ -5,7 +5,7 @@ import { StylePreset } from "@/types";
  * Forces hard outlines, flat colors, and clean kiss-cut edges so the
  * output looks like a die-cut vinyl sticker, not a soft AR filter.
  */
-const STICKER_SUFFIX =
+export const STICKER_SUFFIX =
   " Thick bold black outline. Flat saturated colors. Crisp sharp edges. Isolated subject on fully transparent background. Die-cut sticker style — like a vinyl decal you can peel and stick. No background, no shadows, no frames.";
 
 export const stylePresets: StylePreset[] = [
