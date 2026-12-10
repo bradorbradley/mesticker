@@ -146,13 +146,13 @@ export default function SheetDesigner() {
       composedImage: sheet,
       thumbnail: hero.image!,
       label: `${active.name === "Your idea" ? "Custom" : active.name} sticker sheet`,
-      sourceCartoon: await shrink(hero.image!, 1024, "image/png"),
+      sourceCartoon: await shrink(hero.image!, 900, "image/png"),
       prompts: slots.map((s) => s.prompt!),
     };
     cart.addItem(item);
     try {
       const data = await post<{ clientSecret: string; paymentIntentId: string; amount: number }>("/api/order", {
-        items: [{ generatedImage: item.composedImage, stylePreset: `sheet-${active.id}`, sheetVariant: "pack", tierId: "sheet-1", sourceCartoon: item.sourceCartoon, prompts: item.prompts }],
+        items: [{ generatedImage: await shrink(item.composedImage, 700, "image/jpeg"), stylePreset: `sheet-${active.id}`, sheetVariant: "pack", tierId: "sheet-1", sourceCartoon: item.sourceCartoon, prompts: item.prompts }],
         totalCents: 1499,
       });
       setCheckout(data);
