@@ -24,12 +24,20 @@ export async function POST(request: NextRequest) {
   if (isThrottled()) return NextResponse.json({ error: "Busy, try again in a minute" }, { status: 503 });
 
   try {
-    const { photo, styleId, idea, provider: wanted, theme, refs, people: rawPeople, count } = await request.json();
+    const { photo, styleId, idea, provider: wanted, theme, refs, people: rawPeople, count, solo: rawSolo } = await request.json();
     if (!photo) return NextResponse.json({ error: "Missing photo" }, { status: 400 });
     if (count) return NextResponse.json({ people: await countPeople(photo) });
     // a photo of 2+ people: every sticker draws all of them
     const people = Math.max(1, Math.min(6, Number(rawPeople) || 1));
-    const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together in this sticker, each one recognizable, side by side.` : "";
+    // solo: in a group photo, this sticker shows just one of them (0 = leftmost), so a group's sheet is mostly individual poses
+    const solo = people > 1 && Number.isInteger(rawSolo) && rawSolo >= 0 && rawSolo < people ? (rawSolo as number) : null;
+    const ORD = ["first", "second", "third", "fourth", "fifth", "sixth"];
+    const crowd =
+      solo !== null
+        ? ` There are ${people} people in the photo. Draw ONLY ONE of them, alone in this sticker: the ${ORD[solo]} person counting from the left of the photo. Copy that one person's own face, hair and features exactly; leave everyone else out.`
+        : people > 1
+          ? ` There are ${people} people in the photo: draw ALL ${people} of them together in this sticker, each one recognizable, side by side.`
+          : "";
 
     if (!idea) {
       const { descriptors } = await generateVariationDescriptors(photo);
@@ -56,7 +64,7 @@ export async function POST(request: NextRequest) {
     }
     const result = await generateSticker(
       photo,
-      `${prompt} Pose and expression for this sticker: ${pose}. ${people > 1 ? "The same people" : "Same person"}, same hairstyle and outfit, fully recognizable.${crowd} No text, captions or letters anywhere.`,
+      `${prompt} Pose and expression for this sticker: ${pose}. ${people > 1 && solo === null ? "The same people" : "Same person"}, same hairstyle and outfit, fully recognizable.${crowd} No text, captions or letters anywhere.`,
       "extra", // small sheet stickers: faster tier (see extrasProvider)
       requestedProvider(wanted),
       requestedGeminiModel(wanted)
