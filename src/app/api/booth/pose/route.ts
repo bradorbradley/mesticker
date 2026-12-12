@@ -18,26 +18,33 @@ import { recordGeneration, isThrottled } from "@/lib/spend-tracker";
 
 export const maxDuration = 90;
 
+/** people per photo, so a guest's 12 sticker requests share one count */
+const peopleCache = new Map<string, Promise<number>>();
+function countPeopleCached(photo: string): Promise<number> {
+  const key = `${photo.length}:${photo.slice(-200)}`;
+  if (!peopleCache.has(key)) {
+    if (peopleCache.size > 200) peopleCache.clear();
+    peopleCache.set(key, countPeople(photo).catch(() => 1));
+  }
+  return peopleCache.get(key)!;
+}
+
 export async function POST(request: NextRequest) {
   const rate = checkRateLimit(`booth-pose:${getClientIP(request)}`, 600, 60 * 60 * 1000);
   if (!rate.allowed) return NextResponse.json({ error: "Booth is cooling down" }, { status: 429 });
   if (isThrottled()) return NextResponse.json({ error: "Busy, try again in a minute" }, { status: 503 });
 
   try {
-    const { photo, styleId, idea, provider: wanted, theme, refs, people: rawPeople, count, solo: rawSolo } = await request.json();
+    const { photo, styleId, idea, provider: wanted, theme, refs, people: rawPeople, count } = await request.json();
     if (!photo) return NextResponse.json({ error: "Missing photo" }, { status: 400 });
     if (count) return NextResponse.json({ people: await countPeople(photo) });
     // a photo of 2+ people: every sticker draws all of them
-    const people = Math.max(1, Math.min(6, Number(rawPeople) || 1));
-    // solo: in a group photo, this sticker shows just one of them (0 = leftmost), so a group's sheet is mostly individual poses
-    const solo = people > 1 && Number.isInteger(rawSolo) && rawSolo >= 0 && rawSolo < people ? (rawSolo as number) : null;
-    const ORD = ["first", "second", "third", "fourth", "fifth", "sixth"];
-    const crowd =
-      solo !== null
-        ? ` There are ${people} people in the photo. Draw ONLY ONE of them, alone in this sticker: the ${ORD[solo]} person counting from the left of the photo. Copy that one person's own face, hair and features exactly; leave everyone else out.`
-        : people > 1
-          ? ` There are ${people} people in the photo: draw ALL ${people} of them together in this sticker, each one recognizable, side by side.`
-          : "";
+    // RULE: every sticker shows everyone who took the photo. The server counts them itself when the
+    // booth didn't say (a stale booth screen or a slow count must never draw a group as one person),
+    // and a "solo" (one-person-per-pose) request from an old booth screen is ignored.
+    const told = Math.floor(Number(rawPeople) || 0);
+    const people = Math.max(1, Math.min(6, told > 0 ? told : idea ? await countPeopleCached(photo) : 1));
+    const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together in this sticker, each one recognizable, side by side. Never leave anyone out and never draw just one of them.` : "";
 
     if (!idea) {
       const { descriptors } = await generateVariationDescriptors(photo);
@@ -64,7 +71,7 @@ export async function POST(request: NextRequest) {
     }
     const result = await generateSticker(
       photo,
-      `${prompt} Pose and expression for this sticker: ${pose}. ${people > 1 && solo === null ? "The same people" : "Same person"}, same hairstyle and outfit, fully recognizable.${crowd} No text, captions or letters anywhere.`,
+      `${prompt} Pose and expression for this sticker: ${pose}. ${people > 1 ? "The same people" : "Same person"}, same hairstyle and outfit, fully recognizable.${crowd} No text, captions or letters anywhere.`,
       "extra", // small sheet stickers: faster tier (see extrasProvider)
       requestedProvider(wanted),
       requestedGeminiModel(wanted)
