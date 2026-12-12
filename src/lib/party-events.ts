@@ -283,13 +283,13 @@ PARTY_EVENTS.milligan = {
     "puckering up for a kiss under a sprig of mistletoe, blushing. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
     "snuggled in a cozy plaid blanket with a mug of cocoa, blissfully eyes closed. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
     "jaw-dropped shocked face opening a present, gold sparkles bursting out. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "riding in Santa's red sleigh, waving and laughing, gift sacks behind them, inside a round badge with a starry night sky and snowy rooftops",
   ],
   groups: [
     { with: "hosts", idea: "the guest in the middle of the two hosts, all three dressed up in festive burgundy velvet party clothes, clinking glasses of eggnog and laughing, full bodies, sparkles around them, no background" },
-    { with: "hosts", idea: "the guest riding in Santa's red sleigh with the two hosts, all three waving and laughing, gift sacks behind them, inside a round badge with a starry night sky and snowy rooftops" },
   ],
-  // after the logo and the hero: the guest with the hosts, 8 poses, the sleigh badge, 2 more poses
-  sheet: [10, 0, 1, 2, 3, 4, 5, 6, 7, 11, 8, 9],
+  // after the logo and the hero: the guest with the hosts, 8 poses, the sleigh badge (the guest only), 2 more poses
+  sheet: [11, 0, 1, 2, 3, 4, 5, 6, 7, 10, 8, 9],
   namePoses: [],
   poseAlts: {
     4: ["caught red-handed stealing the last Christmas cookie from Santa's plate, crumbs everywhere, wide eyes. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame."],
