@@ -535,8 +535,6 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                     // the guest-with-the-hosts sticker: draw them from the hosts' own images
                     ...groupRefs(kind, i),
                     ...(peopleRef.current > 1 ? { people: peopleRef.current } : {}),
-                    // event poses of a group selfie: one person per sticker, taking turns (group stickers keep everyone)
-                    ...(peopleRef.current > 1 && kind === "pose" && ACTIVE_EVENT?.poses && i < ACTIVE_EVENT.poses.length ? { solo: i % peopleRef.current } : {}),
                   })
                 )
               )
