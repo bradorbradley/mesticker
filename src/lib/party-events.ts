@@ -50,6 +50,8 @@ export interface PartyEvent {
   };
   /** after the party: the landing page shows these recap links instead of the booth */
   recap?: { album?: string; photos?: string; video?: string };
+  /** the printed sheet's layout (default event15) */
+  layout?: "event15" | "event19";
   /** the poses on the event sheet, instead of the usual per-person ideas */
   poses?: string[];
   /** stickers of the guest together with the hosts or the cameo (drawn from their images), after the poses */
@@ -269,21 +271,29 @@ PARTY_EVENTS.milligan = {
     emoji: "🥂",
     cheer: ["Cheers to the", "Milligans!"],
   },
+  layout: "event19",
   poses: [
-    "raising a crystal glass of creamy eggnog with a cinnamon stick in a toast, inside a round badge with a cream background and gold snowflakes",
-    "popping out of a giant gift box wrapped in burgundy velvet with a cream satin bow, arms up, inside a round badge with a twinkling Christmas tree behind",
-    "their happy face peeking out of a shiny burgundy glass Christmas ornament bauble with a gold cap and a cream ribbon bow on top",
+    "chugging a giant mug of eggnog, a big whipped-cream mustache, eyes wide and delighted. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "hopelessly tangled in a string of glowing Christmas lights, a funny 'oops!' face. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "wearing felt reindeer antlers and a red clown nose, cheeky grin, double thumbs up. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "belting out a Christmas carol from a songbook, eyes squeezed shut, mouth wide open. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "sneaking a gingerbread cookie behind their back with a guilty side-eye. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "shaking a wrapped present next to their ear, squinting suspiciously. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "doing a goofy happy dance while holding a giant candy cane. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "puckering up for a kiss under a sprig of mistletoe, blushing. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "snuggled in a cozy plaid blanket with a mug of cocoa, blissfully eyes closed. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
+    "jaw-dropped shocked face opening a present, gold sparkles bursting out. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame.",
   ],
   groups: [
-    { with: "hosts", idea: "the guest in the middle of the two hosts, all three dressed up for a black-tie Christmas party, clinking glasses of eggnog in a toast, sparkles and holly around them" },
-    { with: "hosts", idea: "the guest and the two hosts gathered around a giant crystal punch bowl of eggnog topped with whipped cream and cinnamon, ladling cups and laughing, holly garland" },
-    { with: "cameo", idea: "the guest and Santa wearing a burgundy velvet tuxedo jacket sharing an eggnog toast by a crackling fireplace, inside a round badge with a cozy firelit background" },
+    { with: "hosts", idea: "the guest in the middle of the two hosts, all three dressed up in festive burgundy velvet party clothes, clinking glasses of eggnog and laughing, full bodies, sparkles around them, no background" },
+    { with: "hosts", idea: "the guest riding in Santa's red sleigh with the two hosts, all three waving and laughing, gift sacks behind them, inside a round badge with a starry night sky and snowy rooftops" },
   ],
-  sheet: [3, 0, 1, 2, 4, 5],
+  // after the logo and the hero: the guest with the hosts, 8 poses, the sleigh badge, 2 more poses
+  sheet: [10, 0, 1, 2, 3, 4, 5, 6, 7, 11, 8, 9],
   namePoses: [],
   poseAlts: {
-    0: ["sipping a mug of eggnog with whipped cream, eyes closed blissfully, inside a round badge with a cream background and holly"],
-    1: ["popping out of a giant red-and-cream striped Christmas stocking, arms up, inside a round badge with a glowing fireplace behind"],
-    2: ["their happy face peeking out of a shiny gold glass Christmas ornament bauble with a burgundy ribbon bow on top"],
+    4: ["caught red-handed stealing the last Christmas cookie from Santa's plate, crumbs everywhere, wide eyes. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame."],
+    5: ["struggling to carry a wobbly tower of wrapped presents, tongue out in concentration. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame."],
+    9: ["laughing so hard they're crying, clutching their belly, a glass of eggnog sloshing. Just the character with their prop, full body, in their festive burgundy velvet party outfit: no background, no badge, no frame."],
   },
 };

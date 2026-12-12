@@ -15,7 +15,7 @@ export const SHEET_H = Math.round(6.7 * DPI); // 2010
 export const MIN_GAP_PX = 30;
 export const SLOT_SHRINK = 0.92;
 /** the event sheet is untilted with 30px+ between slots (and the print station insets each sticker), so its stickers can fill their slots */
-export const shrinkOf = (layout: string) => (layout === "event15" ? 0.97 : SLOT_SHRINK);
+export const shrinkOf = (layout: string) => (layout === "event15" || layout === "event19" ? 0.97 : SLOT_SHRINK);
 
 export type Slot = [number, number, number, number, number];
 
@@ -82,6 +82,20 @@ export const LAYOUTS = {
     [350, 1835, 470, 135, 0],
   ] as Slot[],
   /**
+   * A booked event's character-heavy sheet inside its trim border: the event logo, the guest's hero and
+   * the guest with the hosts (wide), two rows of 4 poses, a group badge and 2 more poses, then 4 little
+   * decorations (top-left, top-right, bottom-left, bottom-right) and the handle pill. 30px+ between all.
+   */
+  event19: [
+    [265, 40, 640, 250, 0],
+    [55, 320, 420, 450, 0], [505, 320, 610, 450, 0],
+    [55, 800, 242, 330, 0], [327, 800, 242, 330, 0], [599, 800, 242, 330, 0], [871, 800, 244, 330, 0],
+    [55, 1160, 242, 330, 0], [327, 1160, 242, 330, 0], [599, 1160, 242, 330, 0], [871, 1160, 244, 330, 0],
+    [55, 1520, 360, 280, 0], [445, 1520, 320, 280, 0], [795, 1520, 320, 280, 0],
+    [55, 120, 180, 170, 0], [935, 120, 180, 170, 0], [150, 1830, 170, 140, 0], [850, 1830, 170, 140, 0],
+    [350, 1835, 470, 135, 0],
+  ] as Slot[],
+  /**
    * A booked event's sheet: the event's logo sticker across the top (slot 1), the guest's hero
    * sticker, 8 action poses, and the handle pill along the bottom (slot 11).
    */
@@ -104,6 +118,7 @@ export const LAYOUT_INFO: Record<LayoutId, string> = {
   big1: "1 slot: a single ~3.6\" sticker.",
   pack13: "13 slots, no tilt: pack12 slightly tighter, plus a wide slot along the bottom for the @mesticker.fun handle pill.",
   event15: "13 slots inside an event's trim border: logo, hero, carols with the hosts, 3 name stickers, stockings with the hosts, Santa's sleigh, 4 little decorations, the handle pill.",
+  event19: "19 slots inside an event's trim border: logo, hero, the guest with the hosts, 8 poses in two rows, a group badge, 2 more poses, 4 little decorations, the handle pill.",
   event11: "11 slots, no tilt: an event logo across the top, a ~2.1\" hero, 8 poses, and the handle pill along the bottom.",
 };
 
