@@ -519,7 +519,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
             post({ photo: image }).then((d: { ideas: string[] }) => (d.ideas?.length ? d.ideas : POSES)),
             new Promise<string[]>((r) => setTimeout(() => r(POSES), IDEAS_TIMEOUT_MS)),
           ]).catch(() => POSES));
-    variantJobs.current[kind] = Promise.all([ideas, Promise.race([peopleJob.current, wait(5000).then(() => 1)])])
+    variantJobs.current[kind] = Promise.all([ideas, Promise.race([peopleJob.current, wait(20000).then(() => 1)])])
       .then(([list]) =>
         // stagger so 14 image requests don't all land in the same instant
         Promise.allSettled(
