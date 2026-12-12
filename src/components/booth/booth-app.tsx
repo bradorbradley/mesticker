@@ -76,7 +76,7 @@ export function ribbonName(raw: string | null | undefined): string | null {
 /** the guest's name, for the name stickers on event sheets (set once they sign up) */
 let ACTIVE_NAME: string | null = null;
 const emptyVariants = (): Variants => ({ pose: slotsOf("pose").map(() => null), face: slotsOf("face").map(() => null) });
-const sheetLayout = () => (ACTIVE_EVENT?.look ? ("event15" as const) : ("pack13" as const));
+const sheetLayout = () => (ACTIVE_EVENT?.look ? (ACTIVE_EVENT.layout ?? "event15") : ("pack13" as const));
 const PILL = "/brand/handle-pill.png";
 
 /** Expressions for the Big Feelings sheet (same pose ideas engine isn't needed). */
@@ -334,6 +334,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
         logo: kit?.find((k) => k.brand && k.n === 1)?.src ?? event.look.logo,
         pill: kit?.filter((k) => k.brand && k.sheet === 0).at(-1)?.src ?? event.look.pill ?? PILL,
         frame: event.look.frame,
+        layout: event.layout,
         decor: (event.look.decor ?? []).map((_, k) => decorPick(k)).filter((x): x is string => !!x),
       }
     : undefined;

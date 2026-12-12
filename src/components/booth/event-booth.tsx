@@ -592,7 +592,7 @@ export function FloatingStickers({
   /** in sheet order (hero first); null = still being drawn (a gift placeholder holds its spot) */
   stickers: (string | null)[];
   className?: string;
-  sheet?: { logo?: string; pill?: string; frame?: string; decor?: string[] };
+  sheet?: { logo?: string; pill?: string; frame?: string; decor?: string[]; layout?: "event15" | "event19" };
   /** "sheet": always laid out like the printed sheet, whatever the box's shape */
   mode?: "sheet";
 }) {
@@ -615,7 +615,8 @@ export function FloatingStickers({
   // portrait: laid out like the printed sheet (logo, hero and groups big, name stickers, poses, the pill,
   // inside the trim border), without the white sheet behind
   const full = !!(sheet?.logo && sheet?.pill);
-  const slots = full ? LAYOUTS.event15 : LAYOUTS.event15.slice(1, -1);
+  const lay = LAYOUTS[sheet?.layout ?? "event15"];
+  const slots = full ? lay : lay.slice(1, -1);
   const portrait = mode === "sheet" || (size.h >= size.w * 0.9 && stickers.length >= 6);
   if (portrait) {
     const decor = full ? (sheet!.decor ?? []) : [];
@@ -699,7 +700,7 @@ export function EventDone({
   stickers: string[];
   onFinish: () => void;
   emailedTo: string | null;
-  sheet?: { logo?: string; pill?: string; frame?: string; decor?: string[] };
+  sheet?: { logo?: string; pill?: string; frame?: string; decor?: string[]; layout?: "event15" | "event19" };
   orderId?: string | null;
   handset?: boolean;
 }) {
@@ -785,7 +786,7 @@ export function EventWait({
   /** the photo they took (the hero's slider reveals it) */
   photo?: string | null;
   /** the sheet's logo, pill, trim and decorations */
-  sheetArt?: { logo?: string; pill?: string; frame?: string; decor?: string[] };
+  sheetArt?: { logo?: string; pill?: string; frame?: string; decor?: string[]; layout?: "event15" | "event19" };
   event: PartyEvent;
   look: Look;
   sticker: string | null;
