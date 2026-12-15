@@ -10,7 +10,7 @@ import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 /** first sheet / each extra (cents); printed by us and mailed free in the US */
 const FIRST = Number(process.env.STUDIO_FIRST_SHEET_CENTS) || 1499;
 const EXTRA = Number(process.env.STUDIO_EXTRA_SHEET_CENTS) || 999;
-export const studioPrice = (n: number) => FIRST + Math.max(0, n - 1) * EXTRA;
+const studioPrice = (n: number) => FIRST + Math.max(0, n - 1) * EXTRA;
 
 const okUrl = (u: unknown): u is string => {
   try {
