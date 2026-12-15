@@ -6,6 +6,7 @@ import Link from "next/link";
 import CameraCapture from "@/components/camera-capture";
 import { addStickerBorder, composePrintSheet, slotPlacement, trimmedAspect } from "@/lib/booth-print";
 import { PREVIEW_LOOKS, STUDIO_LOOKS, lookById } from "@/lib/studio-themes";
+import { MAX_SHEETS, dollars, perSheet, sheetTotal } from "@/lib/studio-price";
 import { cn } from "@/lib/utils";
 
 interface EventPart { orderId: string; event: string; date: string; sheets: string[]; stickers: string[]; hero: string | null }
@@ -23,8 +24,7 @@ interface Props {
 
 const PILL = "https://mesticker.fun/brand/handle-pill.png";
 const SLOTS = 12; // pack13: 12 stickers + the handle pill
-const FIRST = 1499, EXTRA = 999;
-const price = (n: number) => `$${((FIRST + Math.max(0, n - 1) * EXTRA) / 100).toFixed(2)}`;
+const price = (n: number) => dollars(sheetTotal(n));
 const GRAD = "bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D]";
 const CHECKER = "bg-[repeating-conic-gradient(#f3eefc_0_25%,#fff_0_50%)] bg-[length:16px_16px]";
 
@@ -192,7 +192,9 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
         const items = await Promise.all(
           [...filled, { url: PILL, src: PILL }].map(async (f, i) => ({ n: i + 1, url: f.url, ...slotPlacement("pack13", i, await trimmedAspect(f.src)), ...(i === SLOTS ? { brand: true } : {}) }))
         );
-        body = { k, items, sheets };
+        // a picture of the sheet for the owner's mail queue
+        const preview = newSheet ? (await post<{ url: string }>("/api/upload", { image: newSheet }).catch(() => null))?.url : undefined;
+        body = { k, items, sheets, preview };
       }
       const r = await post<{ url: string }>("/api/me/order", body);
       window.location.href = r.url;
@@ -278,14 +280,14 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
                   {sheets}
                   <span className="block text-[10px] font-bold text-[#8b84a0]">sheet{sheets > 1 ? "s" : ""}</span>
                 </span>
-                <button aria-label="More" onClick={() => setSheets((n) => Math.min(5, n + 1))} className="flex h-full w-10 items-center justify-center text-[#7C5CFC] disabled:opacity-30" disabled={sheets >= 5}>
+                <button aria-label="More" onClick={() => setSheets((n) => Math.min(MAX_SHEETS, n + 1))} className="flex h-full w-10 items-center justify-center text-[#7C5CFC] disabled:opacity-30" disabled={sheets >= MAX_SHEETS}>
                   <Plus size={20} strokeWidth={3} />
                 </button>
               </div>
               <button onClick={() => buy()} disabled={ordering || !shown} className={cn("flex h-14 items-center justify-center gap-2 rounded-[18px] text-[16px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.35)] disabled:opacity-60", GRAD)}>
                 {ordering ? <Loader2 className="animate-spin" size={18} /> : null} Buy · {price(sheets)}
               </button>
-              <div className="text-center text-[12px] text-[#8b84a0]">Printed by us · mailed free in the US</div>
+              <div className="text-center text-[12px] leading-snug text-[#8b84a0]">{sheets > 1 ? `${dollars(perSheet(sheets))} a sheet · ` : "More sheets, less each · "}free US shipping</div>
             </div>
           </div>
 
