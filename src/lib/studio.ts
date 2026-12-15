@@ -19,6 +19,11 @@ function ensure() {
         sheets INT NOT NULL, alerted_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       .then(() => sql`ALTER TABLE studio_stickers ADD COLUMN IF NOT EXISTS bonus BOOLEAN NOT NULL DEFAULT FALSE`)
       .then(() => sql`CREATE UNIQUE INDEX IF NOT EXISTS studio_bonus_once ON studio_stickers (order_id, style) WHERE bonus`)
+      .then(() => sql`ALTER TABLE studio_orders
+        ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending',
+        ADD COLUMN IF NOT EXISTS items JSONB, ADD COLUMN IF NOT EXISTS frame TEXT, ADD COLUMN IF NOT EXISTS preview TEXT,
+        ADD COLUMN IF NOT EXISTS email TEXT, ADD COLUMN IF NOT EXISTS amount INT, ADD COLUMN IF NOT EXISTS ship JSONB,
+        ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS printed_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMPTZ`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       .catch((e) => {
         ready = null;
@@ -82,11 +87,51 @@ export async function usedGenerations(guestId: string): Promise<number> {
   return Number(r.n);
 }
 
-export async function recordStudioOrder(o: { sessionId: string; guestId: string; orderId: string; queueId: string; sheets: number }) {
-  await ensure();
-  await getDb()`INSERT INTO studio_orders (session_id, guest_id, order_id, queue_id, sheets)
-    VALUES (${o.sessionId}, ${o.guestId}, ${o.orderId}, ${o.queueId}, ${o.sheets}) ON CONFLICT (session_id) DO NOTHING`;
+export interface MailOrder {
+  sessionId: string; guestId: string; orderId: string; queueId: string; sheets: number;
+  status: "pending" | "paid" | "printing" | "shipped"; items: unknown[] | null; frame: string | null; preview: string | null;
+  email: string | null; amount: number | null; ship: { name?: string; address?: Record<string, string | null> } | null;
+  createdAt: string; paidAt: string | null; printedAt: string | null; shippedAt: string | null;
 }
+const mailFrom = (r: Record<string, unknown>): MailOrder => ({
+  sessionId: String(r.session_id), guestId: String(r.guest_id), orderId: String(r.order_id), queueId: String(r.queue_id), sheets: Number(r.sheets),
+  status: (r.status as MailOrder["status"]) ?? "pending", items: (r.items as unknown[]) ?? null, frame: (r.frame as string) ?? null, preview: (r.preview as string) ?? null,
+  email: (r.email as string) ?? null, amount: r.amount == null ? null : Number(r.amount), ship: (r.ship as MailOrder["ship"]) ?? null,
+  createdAt: new Date(r.created_at as string).toISOString(),
+  paidAt: r.paid_at ? new Date(r.paid_at as string).toISOString() : null,
+  printedAt: r.printed_at ? new Date(r.printed_at as string).toISOString() : null,
+  shippedAt: r.shipped_at ? new Date(r.shipped_at as string).toISOString() : null,
+});
+
+/** A mail order waiting on Stripe: everything needed to print it later, by hand. */
+export async function recordStudioOrder(o: { sessionId: string; guestId: string; orderId: string; queueId: string; sheets: number; items: unknown[]; frame: string | null; preview: string | null; email: string; amount: number }) {
+  await ensure();
+  await getDb()`INSERT INTO studio_orders (session_id, guest_id, order_id, queue_id, sheets, items, frame, preview, email, amount)
+    VALUES (${o.sessionId}, ${o.guestId}, ${o.orderId}, ${o.queueId}, ${o.sheets}, ${JSON.stringify(o.items)}::jsonb, ${o.frame}, ${o.preview}, ${o.email}, ${o.amount})
+    ON CONFLICT (session_id) DO NOTHING`;
+}
+export async function markStudioPaid(sessionId: string, ship: MailOrder["ship"], amount: number | null) {
+  await ensure();
+  await getDb()`UPDATE studio_orders SET status = 'paid', paid_at = NOW(), ship = ${JSON.stringify(ship)}::jsonb, amount = COALESCE(${amount}, amount)
+    WHERE session_id = ${sessionId} AND status = 'pending'`;
+}
+export async function listMailOrders(): Promise<MailOrder[]> {
+  await ensure();
+  const rows = await getDb()`SELECT * FROM studio_orders WHERE status <> 'pending' OR created_at > NOW() - INTERVAL '3 days' ORDER BY created_at DESC LIMIT 200`;
+  return rows.map((r) => mailFrom(r as Record<string, unknown>));
+}
+export async function getMailOrder(sessionId: string): Promise<MailOrder | null> {
+  await ensure();
+  const [r] = await getDb()`SELECT * FROM studio_orders WHERE session_id = ${sessionId}`;
+  return r ? mailFrom(r as Record<string, unknown>) : null;
+}
+export async function setMailStatus(sessionId: string, status: "paid" | "printing" | "shipped") {
+  await ensure();
+  if (status === "printing") await getDb()`UPDATE studio_orders SET status = 'printing', printed_at = NOW() WHERE session_id = ${sessionId} AND status <> 'pending'`;
+  else if (status === "shipped") await getDb()`UPDATE studio_orders SET status = 'shipped', shipped_at = NOW() WHERE session_id = ${sessionId} AND status <> 'pending'`;
+  else await getDb()`UPDATE studio_orders SET status = 'paid', shipped_at = NULL WHERE session_id = ${sessionId} AND status <> 'pending'`;
+}
+
 /** Mark a paid order as announced to the owner; true only the first time. */
 export async function claimStudioAlert(sessionId: string): Promise<{ queueId: string; sheets: number } | null> {
   await ensure();
