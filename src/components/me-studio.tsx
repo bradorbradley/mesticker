@@ -246,7 +246,7 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
               <button onClick={() => { setSelfie(null); setUseCamera(false); }} className={cn("flex flex-1 items-center gap-2 rounded-2xl border p-2 text-left text-sm font-semibold", !selfie && !useCamera ? "border-primary ring-2 ring-primary/30" : "")}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {photoUrl ? <img src={photoUrl} alt="" className="h-12 w-12 rounded-lg object-cover" /> : <ImageIcon size={20} />}
-                Party photo
+                {photoUrl && !photoUrl.includes("keep-") ? "Your photo" : "Party photo"}
               </button>
               <button onClick={() => setUseCamera(true)} className={cn("flex flex-1 items-center gap-2 rounded-2xl border p-2 text-left text-sm font-semibold", selfie || useCamera ? "border-primary ring-2 ring-primary/30" : "")}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
