@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Camera, Check, Loader2, Minus, Plus, Sparkles, Truck, Wand2, X } from "lucide-react";
+import { Camera, Check, ChevronDown, ChevronUp, Loader2, Minus, Plus, Sparkles, Truck, Wand2, X } from "lucide-react";
 import Link from "next/link";
 import CameraCapture from "@/components/camera-capture";
 import { addStickerBorder, composePrintSheet, slotPlacement, trimmedAspect } from "@/lib/booth-print";
@@ -51,7 +51,6 @@ function shrink(src: string, max = 1280): Promise<string> {
   });
 }
 
-type View = "home" | "create" | "result";
 type Pending = { kind: "create" } | { kind: "buy" } | null;
 
 /**
@@ -60,7 +59,6 @@ type Pending = { kind: "create" } | { kind: "buy" } | null;
  * create (photo, a style or theme, or their own idea).
  */
 export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl, events, made: initialMade, limit, paid }: Props) {
-  const [view, setView] = useState<View>("home");
   const [account, setAccount] = useState(initialAccount);
   const [made, setMade] = useState<Made[]>(initialMade);
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +146,18 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
   const [camera, setCamera] = useState(false);
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<string | null>(null);
+  const [justMade, setJustMade] = useState(false);
+  const topRef = useRef<HTMLDivElement>(null);
+  const makeRef = useRef<HTMLDivElement>(null);
+  // show the pinned Create button only while the "try a new style" part is on screen
+  const [makeVisible, setMakeVisible] = useState(false);
+  useEffect(() => {
+    const el = makeRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setMakeVisible(e.isIntersecting), { rootMargin: "0px 0px -35% 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
   const left = Math.max(0, limit - fresh.length);
 
   const create = async (ok = false) => {
@@ -159,7 +169,7 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
       setMade((m) => [...m, { url: r.url, style: r.style }]);
       setLast(r.url);
       setTab("new");
-      setView("result");
+      setJustMade(true);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -209,229 +219,216 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
     }
   };
 
-  const openCreate = (id?: string) => {
-    if (id) {
-      setLook(id);
-      setIdea("");
-    }
-    setError(null);
-    setView("create");
-  };
+  const toTop = () => topRef.current?.scrollIntoView({ behavior: "smooth" });
+  const toMake = () => makeRef.current?.scrollIntoView({ behavior: "smooth" });
 
   const avatar = selfie ?? photoUrl;
-  const previewTiles = PREVIEW_LOOKS.map((id) => ({ id, look: lookById(id)!, state: previews[id] }));
-  const extraMade = [...fresh].reverse();
+  // every sticker made for them so far, newest first (their own + the free previews)
+  const mine = [...made].reverse();
+  const chosen = idea.trim() ? null : lookById(look);
 
   return (
-    <main className="fixed inset-0 overflow-hidden bg-gradient-to-b from-[#f7f2ff] to-[#fff1f6] text-[#1d1530]">
-      <div className="mx-auto flex h-full max-w-md flex-col">
-        {/* ================= HOME ================= */}
-        {view === "home" && (
-          <>
-            <header className="flex shrink-0 items-center justify-between px-5 pb-1 pt-4">
-              <Link href="/" className="bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D] bg-clip-text font-display text-[22px] font-bold text-transparent">MeSticker</Link>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {photoUrl && <img src={photoUrl} alt="" className="h-9 w-9 rounded-full border-2 border-white object-cover shadow" />}
-            </header>
+    <main className="min-h-dvh bg-gradient-to-b from-[#f7f2ff] to-[#fff1f6] text-[#1d1530]">
+      <div ref={topRef} className="mx-auto max-w-md pb-32">
+        {/* ================= YOUR SHEET + ORDER (first screen) ================= */}
+        <section className="flex flex-col">
+          <header className="flex shrink-0 items-center justify-between px-5 pb-1 pt-4">
+            <Link href="/" className="bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D] bg-clip-text font-display text-[22px] font-bold text-transparent">MeSticker</Link>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {photoUrl && <img src={photoUrl} alt="" className="h-9 w-9 rounded-full border-2 border-white object-cover shadow" />}
+          </header>
 
-            {paid && (
-              <div className="mx-5 mt-1 flex shrink-0 items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
-                <Truck size={16} className="shrink-0" /> <b>Order received!</b> We&apos;ll print and mail it.
-              </div>
-            )}
+          {paid && (
+            <div className="mx-5 mt-1 flex shrink-0 items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
+              <Truck size={16} className="shrink-0" /> <b>Order received!</b> We&apos;ll print and mail it.
+            </div>
+          )}
 
-            {tabs.length > 1 && (
-              <div className="mt-2 flex shrink-0 gap-2 px-5">
-                {tabs.map((t) => (
-                  <button key={t.id} onClick={() => setTab(t.id)} className={cn("rounded-full px-3 py-1.5 text-[13px] font-extrabold", tab === t.id ? "bg-[#1d1530] text-white" : "bg-white text-[#7a7190] ring-1 ring-[#eee8ff]")}>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* the sheet + buy: takes whatever height is left */}
-            <section className="mt-3 flex min-h-0 flex-1 items-center gap-4 px-5">
-              <div className="flex h-full min-h-0 w-[56%] items-center justify-center">
-                {shown ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={shown} alt="Your sticker sheet" className="max-h-full w-auto max-w-full rounded-xl bg-white object-contain shadow-[0_14px_30px_rgba(60,20,90,.2)]" />
-                ) : (
-                  <div className={cn("flex aspect-[3/5] max-h-full w-full items-center justify-center rounded-xl", CHECKER)}>
-                    <Loader2 className="animate-spin text-[#7C5CFC]" />
-                  </div>
-                )}
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col justify-center gap-2.5">
-                <div>
-                  <div className="font-display text-[22px] font-bold leading-[1.05]">{current ? (name ? `${name}'s party sheet` : "Your party sheet") : "Your new sheet"}</div>
-                  <div className="mt-1 text-[13px] text-[#7a7190]">{current ? current.event : "Your new stickers + party favorites"}</div>
-                </div>
-                <div className="flex h-12 items-center justify-between rounded-2xl border-2 border-[#eee8ff] bg-white">
-                  <button aria-label="Fewer" onClick={() => setSheets((n) => Math.max(1, n - 1))} className="flex h-full w-10 items-center justify-center text-[#7C5CFC] disabled:opacity-30" disabled={sheets <= 1}>
-                    <Minus size={20} strokeWidth={3} />
-                  </button>
-                  <span className="text-center text-[18px] font-extrabold leading-none">
-                    {sheets}
-                    <span className="block text-[10px] font-bold text-[#8b84a0]">sheet{sheets > 1 ? "s" : ""}</span>
-                  </span>
-                  <button aria-label="More" onClick={() => setSheets((n) => Math.min(5, n + 1))} className="flex h-full w-10 items-center justify-center text-[#7C5CFC] disabled:opacity-30" disabled={sheets >= 5}>
-                    <Plus size={20} strokeWidth={3} />
-                  </button>
-                </div>
-                <button onClick={() => buy()} disabled={ordering || !shown} className={cn("flex h-14 items-center justify-center gap-2 rounded-[18px] text-[16px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.35)] disabled:opacity-60", GRAD)}>
-                  {ordering ? <Loader2 className="animate-spin" size={18} /> : null} Buy · {price(sheets)}
-                </button>
-                <div className="text-center text-[12px] text-[#8b84a0]">Printed by us · mailed free in the US</div>
-              </div>
-            </section>
-
-            {error && view === "home" && <p className="mx-5 mt-2 shrink-0 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
-
-            {/* see yourself as… */}
-            <div className="shrink-0 px-5 pb-2 pt-4 font-display text-[20px] font-bold">See yourself as… 👀</div>
-            <div className="flex shrink-0 gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
-              {extraMade.map((m) => (
-                <button key={m.url} onClick={() => setTab("new")} className="w-[112px] flex-none text-left [@media(min-height:780px)]:w-[124px]">
-                  <div className={cn("relative h-[136px] [@media(min-height:780px)]:h-[156px] overflow-hidden rounded-[18px] ring-2 ring-[#7C5CFC]", CHECKER)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={m.url} alt="" className="h-full w-full object-contain p-1" />
-                    <span className="absolute left-1.5 top-1.5 rounded-full bg-[#7C5CFC] px-1.5 text-[10px] font-extrabold text-white">NEW</span>
-                  </div>
-                  <div className="mt-1 truncate text-[13px] font-bold">{lookById(m.style)?.name ?? m.style ?? "Yours"}</div>
+          {tabs.length > 1 && (
+            <div className="mt-2 flex shrink-0 gap-2 px-5">
+              {tabs.map((t) => (
+                <button key={t.id} onClick={() => setTab(t.id)} className={cn("rounded-full px-3 py-1.5 text-[13px] font-extrabold", tab === t.id ? "bg-[#1d1530] text-white" : "bg-white text-[#7a7190] ring-1 ring-[#eee8ff]")}>
+                  {t.label}
                 </button>
               ))}
-              {previewTiles.map(({ id, look: l, state }) => {
-                const ready = state && state !== "loading" && state !== "failed";
-                return (
-                  <button key={id} onClick={() => openCreate(id)} className="w-[112px] flex-none text-left [@media(min-height:780px)]:w-[124px]">
-                    <div className={cn("relative h-[136px] [@media(min-height:780px)]:h-[156px] overflow-hidden rounded-[18px]", ready ? CHECKER : "bg-white")}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={ready ? (state as string) : l.image} alt="" className={cn("h-full w-full", ready ? "object-contain p-1" : "object-cover object-top", state === "loading" && "opacity-40 blur-[2px]")} />
-                      {state === "loading" && (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-[11px] font-extrabold text-[#7C5CFC]">
-                          <Loader2 className="animate-spin" size={20} /> Drawing you…
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-1 truncate text-[13px] font-bold">{l.name}</div>
-                  </button>
-                );
-              })}
             </div>
+          )}
 
-            <div className="shrink-0 px-5 pb-5 pt-4">
-              <button onClick={() => openCreate()} className="flex h-14 w-full items-center justify-center gap-2 rounded-[18px] border-2 border-[#e4dcff] bg-white text-[17px] font-extrabold text-[#7C5CFC]">
-                <Sparkles size={18} /> Create more stickers
-              </button>
+          <div className="mt-3 flex h-[min(54dvh,480px)] items-center gap-4 px-5">
+            <div className="flex h-full min-h-0 w-[56%] items-center justify-center">
+              {shown ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={shown} alt="Your sticker sheet" className="max-h-full w-auto max-w-full rounded-xl bg-white object-contain shadow-[0_14px_30px_rgba(60,20,90,.2)]" />
+              ) : (
+                <div className={cn("flex aspect-[3/5] max-h-full w-full items-center justify-center rounded-xl", CHECKER)}>
+                  <Loader2 className="animate-spin text-[#7C5CFC]" />
+                </div>
+              )}
             </div>
-          </>
-        )}
-
-        {/* ================= CREATE ================= */}
-        {view === "create" && (
-          <>
-            <header className="flex shrink-0 items-center justify-between px-5 pb-1 pt-4">
-              <button onClick={() => setView("home")} className="flex items-center gap-1 font-extrabold text-[#7C5CFC]">
-                <ArrowLeft size={18} /> Back
-              </button>
-              <span className="rounded-full border-[1.5px] border-[#eee8ff] bg-white px-3 py-1.5 text-[13px] font-bold">{left} free left</span>
-            </header>
-            <h1 className="shrink-0 px-5 pt-1 font-display text-[28px] font-bold leading-tight">Create more ✨</h1>
-
-            <div className="grid shrink-0 grid-cols-2 gap-2.5 px-5 pt-3">
-              <button onClick={() => setSelfie(null)} className={cn("flex items-center gap-2 rounded-[18px] bg-white p-2 text-left text-[13px] font-extrabold", !selfie ? "border-[2.5px] border-[#7C5CFC]" : "border-2 border-[#eee8ff]")}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {photoUrl && <img src={photoUrl} alt="" className="h-11 w-11 rounded-xl object-cover" />}
-                <span>
-                  Booth photo
-                  <br />
-                  <span className="text-[#7C5CFC]">{!selfie ? "✓ selected" : "use this"}</span>
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-2.5">
+              <div>
+                <div className="font-display text-[22px] font-bold leading-[1.05]">{current ? (name ? `${name}'s party sheet` : "Your party sheet") : "Your new sheet"}</div>
+                <div className="mt-1 text-[13px] text-[#7a7190]">{current ? current.event : "Your new stickers + party favorites"}</div>
+              </div>
+              <div className="flex h-12 items-center justify-between rounded-2xl border-2 border-[#eee8ff] bg-white">
+                <button aria-label="Fewer" onClick={() => setSheets((n) => Math.max(1, n - 1))} className="flex h-full w-10 items-center justify-center text-[#7C5CFC] disabled:opacity-30" disabled={sheets <= 1}>
+                  <Minus size={20} strokeWidth={3} />
+                </button>
+                <span className="text-center text-[18px] font-extrabold leading-none">
+                  {sheets}
+                  <span className="block text-[10px] font-bold text-[#8b84a0]">sheet{sheets > 1 ? "s" : ""}</span>
                 </span>
+                <button aria-label="More" onClick={() => setSheets((n) => Math.min(5, n + 1))} className="flex h-full w-10 items-center justify-center text-[#7C5CFC] disabled:opacity-30" disabled={sheets >= 5}>
+                  <Plus size={20} strokeWidth={3} />
+                </button>
+              </div>
+              <button onClick={() => buy()} disabled={ordering || !shown} className={cn("flex h-14 items-center justify-center gap-2 rounded-[18px] text-[16px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.35)] disabled:opacity-60", GRAD)}>
+                {ordering ? <Loader2 className="animate-spin" size={18} /> : null} Buy · {price(sheets)}
               </button>
-              <button onClick={() => setCamera(true)} className={cn("flex items-center justify-center gap-2 rounded-[18px] bg-white p-2 text-[13px] font-extrabold text-[#7C5CFC]", selfie ? "border-[2.5px] border-[#7C5CFC]" : "border-2 border-dashed border-[#d9d0ff]")}>
-                {selfie ? (
-                  <>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={selfie} alt="" className="h-11 w-11 rounded-xl object-cover" />
-                    <span className="text-left text-[#1d1530]">
-                      New photo
-                      <br />
-                      <span className="text-[#7C5CFC]">✓ selected</span>
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Camera size={18} /> Take new photo
-                  </>
-                )}
-              </button>
+              <div className="text-center text-[12px] text-[#8b84a0]">Printed by us · mailed free in the US</div>
             </div>
+          </div>
 
-            <div className="shrink-0 px-5 pb-2 pt-3.5 text-[15px] font-extrabold">Choose a style or theme</div>
-            <div className="grid min-h-0 flex-1 auto-rows-[118px] grid-cols-3 gap-2.5 overflow-y-auto px-5 pb-1 [scrollbar-width:none]">
-              {STUDIO_LOOKS.map((l) => {
-                const mine = previews[l.id];
-                const img = mine && mine !== "loading" && mine !== "failed" ? mine : null;
-                const on = look === l.id && !idea.trim();
-                return (
-                  <button key={l.id} onClick={() => { setLook(l.id); setIdea(""); }} className={cn("relative overflow-hidden rounded-2xl bg-white", on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/5", img && CHECKER)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={img ?? l.image} alt="" className={cn("h-full w-full", img ? "object-contain p-1" : "object-cover object-top")} />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/65 px-1.5 pb-1 pt-4 text-left text-[12px] font-extrabold text-white">{l.name}</div>
-                    {on && (
-                      <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#7C5CFC] text-white">
-                        <Check size={12} strokeWidth={3} />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+          {error && !busy && <p className="mx-5 mt-2 shrink-0 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
 
-            <div className="shrink-0 px-5 pt-3">
-              <input
-                value={idea}
-                onChange={(e) => setIdea(e.target.value)}
-                maxLength={240}
-                placeholder="✍️ Or type your own idea: ski trip, superhero…"
-                className={cn("w-full rounded-2xl border-2 bg-white px-3.5 py-3 text-base outline-none", idea.trim() ? "border-[#7C5CFC]" : "border-[#eee8ff]")}
-              />
+          <div className="shrink-0 px-5 pb-2 pt-4">
+            <button onClick={toMake} className="flex h-14 w-full items-center justify-center gap-2 rounded-[18px] border-2 border-[#e4dcff] bg-white text-[17px] font-extrabold text-[#7C5CFC]">
+              <Sparkles size={18} /> Try a new style <ChevronDown size={18} />
+            </button>
+          </div>
+        </section>
+
+        {/* ================= YOUR STICKERS SO FAR ================= */}
+        {mine.length > 0 && (
+          <section className="px-5 pt-2">
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-display text-[20px] font-bold">Your stickers</h2>
+              <span className="text-[12px] font-bold text-[#8b84a0]">all on your new sheet</span>
             </div>
-            {error && <p className="mx-5 mt-2 shrink-0 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
-            <div className="shrink-0 px-5 pb-5 pt-3">
-              <button onClick={() => create()} disabled={busy || left === 0} className={cn("flex h-14 w-full items-center justify-center gap-2 rounded-[18px] text-[17px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.35)] disabled:opacity-60", GRAD)}>
-                <Wand2 size={18} /> {left ? "Create my sticker" : "All free stickers used"}
-              </button>
+            <div className="-mx-5 mt-2 flex gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
+              {mine.map((m) => (
+                <button key={m.url} onClick={() => { setTab("new"); toTop(); }} className="w-[104px] flex-none text-left">
+                  <div className={cn("relative h-[120px] overflow-hidden rounded-[18px]", CHECKER, m.url === last && "ring-[3px] ring-[#7C5CFC]")}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={m.url} alt="" className="h-full w-full object-contain p-1" />
+                    {m.url === last && <span className="absolute left-1.5 top-1.5 rounded-full bg-[#7C5CFC] px-1.5 text-[10px] font-extrabold text-white">NEW</span>}
+                  </div>
+                  <div className="mt-1 truncate text-[12px] font-bold">{lookById(m.style)?.name ?? m.style ?? "Yours"}</div>
+                </button>
+              ))}
+              {PREVIEW_LOOKS.filter((id) => previews[id] === "loading").map((id) => (
+                <div key={id} className="w-[104px] flex-none">
+                  <div className="flex h-[120px] flex-col items-center justify-center gap-1 rounded-[18px] bg-white text-[11px] font-extrabold text-[#7C5CFC]">
+                    <Loader2 className="animate-spin" size={20} /> Drawing you…
+                  </div>
+                  <div className="mt-1 truncate text-[12px] font-bold">{lookById(id)?.name}</div>
+                </div>
+              ))}
             </div>
-          </>
+          </section>
         )}
 
-        {/* ================= RESULT ================= */}
-        {view === "result" && last && (
-          <>
-            <header className="flex shrink-0 items-center justify-between px-5 pb-1 pt-4">
-              <button onClick={() => setView("create")} className="flex items-center gap-1 font-extrabold text-[#7C5CFC]">
-                <ArrowLeft size={18} /> Back
-              </button>
-              <span className="rounded-full border-[1.5px] border-[#eee8ff] bg-white px-3 py-1.5 text-[13px] font-bold">{left} free left</span>
-            </header>
-            <h1 className="shrink-0 px-5 pt-1 font-display text-[28px] font-bold leading-tight">Look at you! 🤩</h1>
-            <div className="flex min-h-0 flex-1 items-center justify-center px-8 py-4">
+        {/* ================= MAKE A NEW ONE ================= */}
+        <section ref={makeRef} className="scroll-mt-4 px-5 pt-6">
+          <div className="flex items-baseline justify-between">
+            <h2 className="font-display text-[24px] font-bold">Try a new style ✨</h2>
+            <span className="rounded-full border-[1.5px] border-[#eee8ff] bg-white px-3 py-1 text-[12px] font-bold">{left} free left</span>
+          </div>
+
+          <div className="mt-3 text-[13px] font-extrabold uppercase tracking-wide text-[#8b84a0]">1 · Photo</div>
+          <div className="mt-2 grid grid-cols-2 gap-2.5">
+            <button onClick={() => setSelfie(null)} className={cn("flex items-center gap-2 rounded-[18px] bg-white p-2 text-left text-[13px] font-extrabold", !selfie ? "border-[2.5px] border-[#7C5CFC]" : "border-2 border-[#eee8ff]")}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={last} alt="Your new sticker" className={cn("max-h-full max-w-full rounded-3xl object-contain p-3 shadow-[0_14px_30px_rgba(60,20,90,.15)]", CHECKER)} />
-            </div>
-            <div className="shrink-0 space-y-2.5 px-5 pb-5">
-              <button onClick={() => { setTab("new"); setView("home"); }} className={cn("flex h-14 w-full items-center justify-center gap-2 rounded-[18px] text-[17px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.35)]", GRAD)}>
-                Put it on a sheet · Buy
-              </button>
-              <button onClick={() => setView("create")} disabled={left === 0} className="flex h-14 w-full items-center justify-center gap-2 rounded-[18px] border-2 border-[#e4dcff] bg-white text-[17px] font-extrabold text-[#7C5CFC] disabled:opacity-50">
-                <Sparkles size={18} /> {left ? `Make another (${left} left)` : "All free stickers used"}
-              </button>
-            </div>
-          </>
-        )}
+              {photoUrl && <img src={photoUrl} alt="" className="h-11 w-11 rounded-xl object-cover" />}
+              <span>
+                Booth photo
+                <br />
+                <span className="text-[#7C5CFC]">{!selfie ? "✓ using this" : "use this"}</span>
+              </span>
+            </button>
+            <button onClick={() => setCamera(true)} className={cn("flex items-center justify-center gap-2 rounded-[18px] bg-white p-2 text-[13px] font-extrabold text-[#7C5CFC]", selfie ? "border-[2.5px] border-[#7C5CFC]" : "border-2 border-dashed border-[#d9d0ff]")}>
+              {selfie ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={selfie} alt="" className="h-11 w-11 rounded-xl object-cover" />
+                  <span className="text-left text-[#1d1530]">
+                    New photo
+                    <br />
+                    <span className="text-[#7C5CFC]">✓ using this</span>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Camera size={18} /> Take new photo
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="mt-4 text-[13px] font-extrabold uppercase tracking-wide text-[#8b84a0]">2 · Style</div>
+          <div className="mt-2 grid grid-cols-3 gap-2.5">
+            {STUDIO_LOOKS.map((l) => {
+              const p = previews[l.id];
+              const img = p && p !== "loading" && p !== "failed" ? p : null;
+              const on = look === l.id && !idea.trim();
+              return (
+                <button key={l.id} onClick={() => { setLook(l.id); setIdea(""); }} className={cn("relative h-[118px] overflow-hidden rounded-2xl bg-white", on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/5", img && CHECKER)}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={img ?? l.image} alt="" className={cn("h-full w-full", img ? "object-contain p-1" : "object-cover object-top")} />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/65 px-1.5 pb-1 pt-4 text-left text-[12px] font-extrabold text-white">{l.name}</div>
+                  {on && (
+                    <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#7C5CFC] text-white">
+                      <Check size={12} strokeWidth={3} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <input
+            value={idea}
+            onChange={(e) => setIdea(e.target.value)}
+            maxLength={240}
+            placeholder="✍️ Or type your own: ski trip, superhero…"
+            className={cn("mt-3 w-full rounded-2xl border-2 bg-white px-3.5 py-3 text-base outline-none", idea.trim() ? "border-[#7C5CFC]" : "border-[#eee8ff]")}
+          />
+          <button onClick={toTop} className="mx-auto mt-5 flex items-center gap-1 text-[14px] font-extrabold text-[#7C5CFC]">
+            <ChevronUp size={16} /> Back to my sheet
+          </button>
+        </section>
       </div>
+
+      {/* the one Create button, pinned once they're in the "new style" part */}
+      {makeVisible && (
+        <div className="fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#fff1f6] via-[#fff1f6] to-transparent px-5 pb-5 pt-6">
+          <div className="mx-auto max-w-md">
+            {error && !busy && <p className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
+            <button onClick={() => create()} disabled={busy || left === 0} className={cn("flex h-14 w-full items-center justify-center gap-2 rounded-[18px] text-[17px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.35)] disabled:opacity-60", GRAD)}>
+              <Wand2 size={18} /> {left ? `Create · ${chosen ? chosen.name : "my idea"}` : "All free stickers used"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* just made one */}
+      {justMade && (
+        <div className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={() => setJustMade(false)}>
+          <div className="mx-auto w-full max-w-md rounded-t-3xl bg-white p-5 pb-7" onClick={(e) => e.stopPropagation()}>
+            <div className="font-display text-[24px] font-bold">Look at you! 🤩</div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {last && <img src={last} alt="Your new sticker" className={cn("mx-auto mt-3 max-h-[42dvh] rounded-3xl object-contain p-3", CHECKER)} />}
+            <p className="mt-2 text-center text-[13px] text-[#7a7190]">It&apos;s on your new sheet.</p>
+            <div className="mt-3 grid gap-2.5">
+              <button onClick={() => { setJustMade(false); setTab("new"); toTop(); }} className={cn("flex h-14 items-center justify-center rounded-[18px] text-[17px] font-extrabold text-white", GRAD)}>
+                See my new sheet · Buy
+              </button>
+              <button onClick={() => setJustMade(false)} disabled={left === 0} className="flex h-14 items-center justify-center gap-2 rounded-[18px] border-2 border-[#e4dcff] bg-white text-[17px] font-extrabold text-[#7C5CFC] disabled:opacity-50">
+                <Sparkles size={18} /> {left ? `Try another style (${left} left)` : "All free stickers used"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* drawing overlay */}
       {busy && (
