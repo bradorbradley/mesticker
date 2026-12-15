@@ -1,15 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import sharp from "sharp";
 import { orderFromKey } from "@/lib/me-link";
 import { getCreation, getGuest, hasEmail } from "@/lib/guests";
-import { STUDIO_LIMIT, fillGeneration, releaseGeneration, reserveGeneration, studioOn, studioPhoto } from "@/lib/studio";
-import { STICKER_SUFFIX, resolvePresetPrompt, stylePresets } from "@/lib/presets";
+import { STUDIO_LIMIT, fillGeneration, releaseGeneration, reserveGeneration, studioOn } from "@/lib/studio";
+import { ideaPrompt, lookById, lookPrompt } from "@/lib/studio-themes";
+import { drawSticker, studioSource } from "@/lib/studio-draw";
 import { moderatePrompt } from "@/lib/moderation";
-import { generateSticker } from "@/lib/image-providers";
-import { loadImageBuffer } from "@/lib/sheet-render";
-import { uploadImage } from "@/lib/storage";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
-import { recordGeneration } from "@/lib/spend-tracker";
 
 export const maxDuration = 120;
 
@@ -27,38 +23,33 @@ export async function POST(req: NextRequest) {
   const guest = await getGuest(creation.guestId);
   if (!guest || !hasEmail(guest.email)) return NextResponse.json({ error: "Add your email first", needAccount: true }, { status: 403 });
 
-  // the prompt: a preset style, or the guest's own idea in our sticker look
+  // the prompt: the guest's own idea, or one of our styles / themes
+  const text = typeof idea === "string" ? idea.trim().slice(0, 240) : "";
+  const look = lookById(style);
   let prompt: string;
   let label: string;
-  const preset = stylePresets.find((p) => p.id === style && p.id !== "custom" && p.id !== "random");
-  const text = typeof idea === "string" ? idea.trim().slice(0, 240) : "";
   if (text) {
     const mod = await moderatePrompt(text);
     if (!mod.allowed) return NextResponse.json({ error: "Let's keep it party-friendly. Try different words." }, { status: 400 });
-    prompt = `Transform this photo into a polished cartoon caricature sticker of this exact person (or people): big expressive head, smaller body, bold clean outlines, rich colors. Keep their real face shape, eyes, nose, smile, skin tone, hairstyle and hair color so friends know them instantly. Theme and style: ${text}. No text or letters anywhere.${STICKER_SUFFIX}`;
+    prompt = ideaPrompt(text);
     label = text;
-  } else if (preset) {
-    prompt = resolvePresetPrompt(preset.id).prompt;
-    label = preset.name;
+  } else if (look) {
+    prompt = lookPrompt(look);
+    label = look.id;
   } else return NextResponse.json({ error: "Pick a style or type an idea" }, { status: 400 });
 
-  // the source photo: a new selfie, or the one from the booth
-  let source: Buffer;
+  let source: string | null;
   try {
-    if (typeof photo === "string" && photo.startsWith("data:image/")) source = await loadImageBuffer(photo);
-    else if ((await studioPhoto(orderId)) ?? creation.photoUrl) source = await loadImageBuffer(((await studioPhoto(orderId)) ?? creation.photoUrl)!);
-    else return NextResponse.json({ error: "Take a selfie to start" }, { status: 400 });
-    source = await sharp(source).rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    source = await studioSource(orderId, creation.photoUrl, photo);
   } catch {
     return NextResponse.json({ error: "Couldn't read that photo, try another" }, { status: 400 });
   }
+  if (!source) return NextResponse.json({ error: "Take a selfie to start" }, { status: 400 });
 
   const slot = await reserveGeneration(guest.id, orderId, label);
   if (slot === null) return NextResponse.json({ error: `You've made all ${STUDIO_LIMIT} new stickers. Order a sheet, or message us for more!`, limit: true }, { status: 429 });
   try {
-    const out = await generateSticker(`data:image/jpeg;base64,${source.toString("base64")}`, prompt, "preview");
-    recordGeneration("preview");
-    const url = out.image.startsWith("data:") ? await uploadImage(out.image) : out.image;
+    const url = await drawSticker(source, prompt);
     await fillGeneration(slot, url);
     return NextResponse.json({ url, style: label });
   } catch (e) {

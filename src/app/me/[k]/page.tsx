@@ -18,7 +18,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
   if (!orderId || !creation) notFound();
   const guest = creation.guestId ? await getGuest(creation.guestId) : null;
   const all = guest ? await creationsOf(guest.id) : [creation];
-  const made = guest && studioOn() ? await studioStickers(guest.id).catch(() => []) : [];
+  const made = studioOn() ? await studioStickers(guest?.id ?? null, orderId).catch(() => []) : [];
   const paidOk = paid ? await confirmStudioOrder(paid) : false;
   return (
     <MeStudio
@@ -34,7 +34,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
         stickers: c.stickers,
         hero: c.stickerUrl,
       }))}
-      made={made.filter((m) => m.url).map((m) => ({ url: m.url, style: m.style }))}
+      made={made.map((m) => ({ url: m.url, style: m.style, bonus: m.bonus }))}
       limit={STUDIO_LIMIT}
       paid={paidOk}
     />
