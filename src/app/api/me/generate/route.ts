@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { orderFromKey } from "@/lib/me-link";
 import { getCreation, getGuest, hasEmail } from "@/lib/guests";
-import { STUDIO_LIMIT, fillGeneration, releaseGeneration, reserveGeneration, studioOn } from "@/lib/studio";
+import { STUDIO_LIMIT, fillGeneration, releaseGeneration, reserveGeneration, studioOn, studioPhoto } from "@/lib/studio";
 import { STICKER_SUFFIX, resolvePresetPrompt, stylePresets } from "@/lib/presets";
 import { moderatePrompt } from "@/lib/moderation";
 import { generateSticker } from "@/lib/image-providers";
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
   let source: Buffer;
   try {
     if (typeof photo === "string" && photo.startsWith("data:image/")) source = await loadImageBuffer(photo);
-    else if (creation.photoUrl) source = await loadImageBuffer(creation.photoUrl);
+    else if ((await studioPhoto(orderId)) ?? creation.photoUrl) source = await loadImageBuffer(((await studioPhoto(orderId)) ?? creation.photoUrl)!);
     else return NextResponse.json({ error: "Take a selfie to start" }, { status: 400 });
     source = await sharp(source).rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
   } catch {

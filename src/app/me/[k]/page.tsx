@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { orderFromKey } from "@/lib/me-link";
 import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
-import { STUDIO_LIMIT, studioOn, studioStickers } from "@/lib/studio";
+import { STUDIO_LIMIT, studioOn, studioPhoto, studioStickers } from "@/lib/studio";
 import { confirmStudioOrder } from "@/lib/studio-notify";
 import MeStudio from "@/components/me-studio";
 
@@ -25,7 +25,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       k={k}
       name={guest?.name?.split(" ")[0] ?? null}
       hasAccount={!!guest && hasEmail(guest.email)}
-      photoUrl={creation.photoUrl}
+      photoUrl={(studioOn() ? await studioPhoto(orderId).catch(() => null) : null) ?? creation.photoUrl}
       events={all.map((c) => ({
         orderId: c.orderId,
         event: getPartyEvent(c.event)?.name ?? "MeSticker booth",

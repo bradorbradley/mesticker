@@ -17,6 +17,7 @@ function ensure() {
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_orders (
         session_id TEXT PRIMARY KEY, guest_id TEXT NOT NULL, order_id TEXT NOT NULL, queue_id TEXT NOT NULL,
         sheets INT NOT NULL, alerted_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+      .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       .catch((e) => {
         ready = null;
         throw e;
@@ -68,4 +69,15 @@ export async function claimStudioAlert(sessionId: string): Promise<{ queueId: st
   await ensure();
   const rows = await getDb()`UPDATE studio_orders SET alerted_at = NOW() WHERE session_id = ${sessionId} AND alerted_at IS NULL RETURNING queue_id, sheets`;
   return rows.length ? { queueId: String(rows[0].queue_id), sheets: Number(rows[0].sheets) } : null;
+}
+
+/** The photo the studio starts from for this order, when the owner set a better one (e.g. a solo shot instead of a group photo). */
+export async function studioPhoto(orderId: string): Promise<string | null> {
+  await ensure();
+  const [r] = await getDb()`SELECT url FROM studio_photos WHERE order_id = ${orderId}`;
+  return r ? String(r.url) : null;
+}
+export async function setStudioPhoto(orderId: string, url: string) {
+  await ensure();
+  await getDb()`INSERT INTO studio_photos (order_id, url) VALUES (${orderId}, ${url}) ON CONFLICT (order_id) DO UPDATE SET url = EXCLUDED.url, updated_at = NOW()`;
 }
