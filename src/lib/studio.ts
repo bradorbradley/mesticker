@@ -17,6 +17,8 @@ function ensure() {
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_orders (
         session_id TEXT PRIMARY KEY, guest_id TEXT NOT NULL, order_id TEXT NOT NULL, queue_id TEXT NOT NULL,
         sheets INT NOT NULL, alerted_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+      .then(() => sql`ALTER TABLE studio_stickers ADD COLUMN IF NOT EXISTS bonus BOOLEAN NOT NULL DEFAULT FALSE`)
+      .then(() => sql`CREATE UNIQUE INDEX IF NOT EXISTS studio_bonus_once ON studio_stickers (order_id, style) WHERE bonus`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       .catch((e) => {
         ready = null;
@@ -28,12 +30,33 @@ function ensure() {
 
 export const studioOn = () => dbOn();
 
-export interface StudioSticker { url: string; style: string | null; createdAt: string }
+export interface StudioSticker { url: string; style: string | null; createdAt: string; bonus: boolean }
 
-export async function studioStickers(guestId: string): Promise<StudioSticker[]> {
+/** Everything made in the studio for this guest, plus the free previews made for this order. */
+export async function studioStickers(guestId: string | null, orderId: string): Promise<StudioSticker[]> {
   await ensure();
-  const rows = await getDb()`SELECT url, style, created_at FROM studio_stickers WHERE guest_id = ${guestId} ORDER BY created_at ASC`;
-  return rows.map((r) => ({ url: String(r.url), style: (r.style as string) ?? null, createdAt: new Date(r.created_at as string).toISOString() }));
+  const rows = await getDb()`SELECT url, style, created_at, bonus FROM studio_stickers
+    WHERE url <> '' AND ((${guestId}::text IS NOT NULL AND guest_id = ${guestId}) OR (bonus AND order_id = ${orderId}))
+    ORDER BY created_at ASC`;
+  return rows.map((r) => ({ url: String(r.url), style: (r.style as string) ?? null, createdAt: new Date(r.created_at as string).toISOString(), bonus: !!r.bonus }));
+}
+
+/**
+ * A free preview ("see yourself as…") for this order in one look: made once, never counted
+ * against the guest's limit. Returns the url when it's done, "pending" while another request
+ * is drawing it, or a slot id to draw it now.
+ */
+export async function claimPreview(orderId: string, guestId: string | null, look: string): Promise<{ url: string } | "pending" | number> {
+  await ensure();
+  const sql = getDb();
+  // a stuck draw (the function died) frees up after 3 minutes
+  await sql`DELETE FROM studio_stickers WHERE bonus AND order_id = ${orderId} AND style = ${look} AND url = '' AND created_at < NOW() - INTERVAL '3 minutes'`;
+  const ins = await sql`INSERT INTO studio_stickers (guest_id, order_id, url, style, bonus)
+    VALUES (${guestId ?? `order:${orderId}`}, ${orderId}, '', ${look}, TRUE)
+    ON CONFLICT (order_id, style) WHERE bonus DO NOTHING RETURNING id`;
+  if (ins.length) return Number(ins[0].id);
+  const [r] = await sql`SELECT url FROM studio_stickers WHERE bonus AND order_id = ${orderId} AND style = ${look}`;
+  return r && r.url ? { url: String(r.url) } : "pending";
 }
 
 /** Reserve one of the guest's generations; false once they've used them all. */
@@ -42,7 +65,7 @@ export async function reserveGeneration(guestId: string, orderId: string, style:
   const rows = await getDb()`
     INSERT INTO studio_stickers (guest_id, order_id, url, style)
     SELECT ${guestId}, ${orderId}, '', ${style.slice(0, 200)}
-    WHERE (SELECT COUNT(*) FROM studio_stickers WHERE guest_id = ${guestId}) < ${STUDIO_LIMIT}
+    WHERE (SELECT COUNT(*) FROM studio_stickers WHERE guest_id = ${guestId} AND NOT bonus) < ${STUDIO_LIMIT}
     RETURNING id`;
   return rows.length ? Number(rows[0].id) : null;
 }
@@ -55,7 +78,7 @@ export async function releaseGeneration(id: number) {
 }
 export async function usedGenerations(guestId: string): Promise<number> {
   await ensure();
-  const [r] = await getDb()`SELECT COUNT(*)::int AS n FROM studio_stickers WHERE guest_id = ${guestId}`;
+  const [r] = await getDb()`SELECT COUNT(*)::int AS n FROM studio_stickers WHERE guest_id = ${guestId} AND NOT bonus`;
   return Number(r.n);
 }
 
