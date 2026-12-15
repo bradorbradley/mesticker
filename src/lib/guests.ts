@@ -389,3 +389,31 @@ export async function madeStickersAt(token: unknown, event: string): Promise<boo
   if (!g) return false;
   return (await creationsOf(g.id)).some((c) => c.event === event && !!c.stickerUrl);
 }
+
+/**
+ * Give a guest who signed up without an email (or never signed up) a real one, from their
+ * "my stickers" page. If that email already belongs to another guest, this creation moves to them.
+ */
+export async function setGuestEmail(orderId: string, input: { email: string; name?: string | null; marketing: boolean }): Promise<Guest | null> {
+  const email = input.email.trim().toLowerCase();
+  const name = input.name?.trim().slice(0, 80) || null;
+  if (inMemory()) return null;
+  await ensureTables();
+  const sql = getDb();
+  const [c] = await sql`SELECT guest_id FROM guest_creations WHERE order_id = ${orderId}`;
+  if (!c) return null;
+  const [other] = await sql`SELECT * FROM event_guests WHERE email = ${email}`;
+  if (other) {
+    if (c.guest_id !== other.id) await sql`UPDATE guest_creations SET guest_id = ${other.id} WHERE order_id = ${orderId}`;
+    const rows = await sql`UPDATE event_guests SET name = COALESCE(${name}, name), marketing_consent = marketing_consent OR ${input.marketing}, updated_at = NOW() WHERE id = ${other.id} RETURNING *`;
+    return guestFrom(rows[0] as Row);
+  }
+  if (c.guest_id) {
+    const rows = await sql`UPDATE event_guests SET email = ${email}, name = COALESCE(${name}, name), marketing_consent = ${input.marketing}, updated_at = NOW() WHERE id = ${c.guest_id} RETURNING *`;
+    if (rows.length) return guestFrom(rows[0] as Row);
+  }
+  const rows = await sql`INSERT INTO event_guests (id, email, name, token, marketing_consent) VALUES (${randomUUID()}, ${email}, ${name}, ${randomBytes(18).toString("base64url")}, ${input.marketing}) RETURNING *`;
+  const g = guestFrom(rows[0] as Row);
+  await sql`UPDATE guest_creations SET guest_id = ${g.id} WHERE order_id = ${orderId}`;
+  return g;
+}
