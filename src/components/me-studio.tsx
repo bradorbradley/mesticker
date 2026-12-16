@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Camera, Check, ImagePlus, Loader2, Minus, Plus, Sparkles, Truck, Wand2, X } from "lucide-react";
+import { Camera, Check, ChevronLeft, ChevronRight, ImagePlus, Loader2, Minus, Plus, ShoppingBag, Sparkles, Truck, X } from "lucide-react";
 import CameraCapture from "@/components/camera-capture";
 import { addStickerBorder, composePrintSheet, slotPlacement, trimmedAspect } from "@/lib/booth-print";
-import { PREVIEW_LOOKS, SHEET_RECIPE, STUDIO_LOOKS, lookById } from "@/lib/studio-themes";
+import { DECK, SHEET_RECIPE, deckLook } from "@/lib/studio-themes";
 import { MAX_SHEETS, dollars, perSheet, sheetTotal } from "@/lib/studio-price";
 import type { StudioSheet } from "@/lib/studio";
 import { cn } from "@/lib/utils";
@@ -17,7 +17,6 @@ interface Props {
   hasAccount: boolean;
   photoUrl: string | null;
   events: EventPart[];
-  previews: { look: string; url: string }[];
   sheets: StudioSheet[];
   photos: string[];
   left: number;
@@ -25,11 +24,11 @@ interface Props {
 }
 
 const PILL = "https://mesticker.fun/brand/handle-pill.png";
-const price = (n: number) => dollars(sheetTotal(n));
 const GRAD = "bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D]";
-const CHECKER = "bg-[repeating-conic-gradient(#f3eefc_0_25%,#fff_0_50%)] bg-[length:16px_16px]";
-const BIG = cn("flex h-14 w-full items-center justify-center gap-2 rounded-[18px] text-[17px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.35)] disabled:opacity-50", GRAD);
-const GHOST = "flex h-14 w-full items-center justify-center gap-2 rounded-[18px] border-2 border-[#e4dcff] bg-white text-[17px] font-extrabold text-[#7C5CFC] disabled:opacity-50";
+const CHECKER = "bg-[repeating-conic-gradient(#f4f0fb_0_25%,#fff_0_50%)] bg-[length:16px_16px]";
+const BIG = cn("flex h-14 w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.32)] disabled:opacity-50", GRAD);
+const IDEAS = ["🏖️ Beach day", "🦸 Superhero", "🎂 Birthday", "⛷️ Ski trip", "🎃 Halloween", "👑 Royal portrait", "🐶 With my dog", "🎤 Rock star"];
+const LADDER = [1, 2, 3, 5, 10];
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -37,6 +36,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
   if (!r.ok) throw Object.assign(new Error(j.error || `Something went wrong (${r.status})`), j);
   return j as T;
 }
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function shrink(src: string, max = 1280): Promise<string> {
   return new Promise((resolve) => {
@@ -54,7 +54,6 @@ function shrink(src: string, max = 1280): Promise<string> {
   });
 }
 
-/** Bordered copies are slow; make each once. */
 const borderCache = new Map<string, Promise<string>>();
 const bordered = (src: string) => {
   if (!borderCache.has(src)) borderCache.set(src, addStickerBorder(src));
@@ -62,174 +61,171 @@ const bordered = (src: string) => {
 };
 const recipeSrcs = (s: StudioSheet) => SHEET_RECIPE.map((r) => (r === "hero" ? s.hero : s.poses[r] ?? null));
 
-type View = "home" | "photo" | "style" | "reveal";
-type Pending = { kind: "create" } | { kind: "buy" } | null;
-/** which photo a new sheet starts from: the booth one, one saved to their account, or one just added */
-type PhotoPick = { kind: "booth" } | { kind: "saved"; url: string } | { kind: "new"; data: string };
+/** a card in the deck: a booth sheet, a ready-made style, a sheet they made, or "your idea" */
+type Card =
+  | { key: string; kind: "party"; title: string; sub: string; hero: string | null; sheetImg: string; orderId: string }
+  | { key: string; kind: "sheet"; title: string; sub: string; lookId: string; sheet: StudioSheet | null }
+  | { key: string; kind: "idea"; title: string; sub: string };
 
 /**
- * A returning guest's page, like the booth: pick a photo, pick a style, Generate, a big reveal of
- * the sticker, then the whole sheet builds itself. Home shows every sheet they have, to buy.
+ * A guest's page: swipe through yourself in ready-made styles (sticker on top, the full sheet
+ * below), add any sheets to one bag, check out once. The last card makes a style of their own.
  */
-export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl, events, previews: initialPreviews, sheets: initialSheets, photos: savedPhotos, left: initialLeft, paid }: Props) {
-  const [view, setView] = useState<View>("home");
+export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl, events, sheets: initialSheets, photos: savedPhotos, left: initialLeft, paid }: Props) {
   const [account, setAccount] = useState(initialAccount);
-  const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState(initialLeft);
+  const [error, setError] = useState<string | null>(null);
+  const [sheets, setSheets] = useState<StudioSheet[]>(initialSheets);
+  const upd = useCallback((id: number, f: (s: StudioSheet) => StudioSheet) => setSheets((all) => all.map((s) => (s.id === id ? f(s) : s))), []);
 
-  // ---- free previews of them in a few looks (shown on the style tiles)
-  const [previews, setPreviews] = useState<Record<string, string>>(() => Object.fromEntries(initialPreviews.map((p) => [p.look, p.url])));
-  const started = useRef(false);
+  // ---- the cards
+  const party = useMemo(() => events.filter((e) => e.sheets[0]), [events]);
+  const cards: Card[] = useMemo(() => {
+    const own = sheets.filter((s) => !s.bonus);
+    return [
+      ...party.map((e) => ({ key: `p${e.orderId}`, kind: "party" as const, title: "Your party sheet", sub: e.event, hero: e.hero, sheetImg: e.sheets[0], orderId: e.orderId })),
+      ...own.map((s) => ({ key: `s${s.id}`, kind: "sheet" as const, title: s.label ? s.label.replace(/^./, (c) => c.toUpperCase()) : "Your style", sub: "Your own idea", lookId: s.look, sheet: s })),
+      ...DECK.map((d) => ({ key: `d${d.id}`, kind: "sheet" as const, title: d.name, sub: d.tagline, lookId: d.id, sheet: sheets.find((s) => s.bonus && s.look === d.id) ?? null })),
+      { key: "idea", kind: "idea" as const, title: "Your idea", sub: "Dream up your own" },
+    ];
+  }, [party, sheets]);
+
+  // ---- ready-made styles: their main sticker in each look (drawn ahead; asked for here in case it isn't yet)
+  const asked = useRef(false);
   useEffect(() => {
-    if (started.current || !photoUrl) return;
-    started.current = true;
-    PREVIEW_LOOKS.filter((id) => !previews[id]).forEach(async (look) => {
-      for (let i = 0; i < 12; i++) {
+    if (asked.current) return;
+    asked.current = true;
+    DECK.filter((d) => !initialSheets.some((s) => s.bonus && s.look === d.id)).forEach(async (d) => {
+      for (let i = 0; i < 40; i++) {
         try {
-          const r = await post<{ url?: string }>("/api/me/preview", { k, look });
-          if (r.url) return setPreviews((p) => ({ ...p, [look]: r.url! }));
+          const r = await post<{ sheet?: StudioSheet; pending?: boolean }>("/api/me/deck", { k, look: d.id });
+          if (r.sheet) return setSheets((all) => (all.some((s) => s.id === r.sheet!.id) ? all : [...all, r.sheet!]));
         } catch {
-          return;
+          if (i > 2) return;
         }
-        await new Promise((res) => setTimeout(res, 8000));
+        await wait(6000);
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ---- their sheets: party sheets, then the ones they made (newest first)
-  const [made, setMade] = useState<StudioSheet[]>(initialSheets);
-  const party = useMemo(() => events.filter((e) => e.sheets[0]), [events]);
-  const [pick, setPick] = useState<string>(initialSheets[0] && paid ? `s${initialSheets[0].id}` : party[0] ? `p${party[0].orderId}` : initialSheets[0] ? `s${initialSheets[0].id}` : "");
-  const pickedParty = party.find((e) => `p${e.orderId}` === pick);
-  const pickedMade = made.find((s) => `s${s.id}` === pick);
+  // ---- poses: drawn for the card they're on and the next one, so the sheet's ready when they get there
+  const [idx, setIdx] = useState(0);
+  const requested = useRef(new Set<string>());
+  useEffect(() => {
+    [cards[idx], cards[idx + 1]].forEach((c) => {
+      if (c?.kind !== "sheet" || !c.sheet?.hero) return;
+      const s = c.sheet;
+      s.poses.forEach((done, i) => {
+        const key = `${s.id}:${i}`;
+        if (done || requested.current.has(key)) return;
+        requested.current.add(key);
+        post<{ url: string }>("/api/me/sheet/pose", { k, sheet: s.id, i })
+          .catch(() => post<{ url: string }>("/api/me/sheet/pose", { k, sheet: s.id, i }))
+          .then((p) => upd(s.id, (x) => ({ ...x, poses: x.poses.map((v, j) => (j === i ? p.url : v)) })))
+          .catch(() => requested.current.delete(key));
+      });
+    });
+  }, [idx, cards, k, upd]);
 
-  // sheet pictures for made sheets, composed on the phone (and saved once complete)
+  // ---- sheet pictures, composed on the phone as stickers arrive (saved once complete)
   const [pics, setPics] = useState<Record<number, string>>(() => Object.fromEntries(initialSheets.filter((s) => s.sheetUrl).map((s) => [s.id, s.sheetUrl!])));
   const savedPic = useRef(new Set(initialSheets.filter((s) => s.sheetUrl).map((s) => s.id)));
+  const composed = useRef(new Map<number, string>());
   useEffect(() => {
-    made.forEach(async (s) => {
-      if (savedPic.current.has(s.id) && pics[s.id]) return;
+    sheets.forEach(async (s) => {
+      if (!s.hero || savedPic.current.has(s.id)) return;
+      const sig = recipeSrcs(s).map((u) => (u ? 1 : 0)).join("");
+      if (composed.current.get(s.id) === sig) return;
+      composed.current.set(s.id, sig);
       const srcs = await Promise.all(recipeSrcs(s).map((u) => (u ? bordered(u).catch(() => null) : null)));
       const pic = await composePrintSheet([...srcs, PILL], "pack13").catch(() => null);
       if (!pic) return;
       setPics((p) => ({ ...p, [s.id]: pic }));
-      if (srcs.every(Boolean) && !savedPic.current.has(s.id)) {
+      if (srcs.every(Boolean)) {
         savedPic.current.add(s.id);
         post<{ url: string }>("/api/upload", { image: pic })
           .then((r) => post("/api/me/sheet/image", { k, sheet: s.id, url: r.url }))
           .catch(() => savedPic.current.delete(s.id));
       }
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [made]);
-  const shown = pickedParty ? pickedParty.sheets[0] : pickedMade ? pics[pickedMade.id] ?? null : null;
-  const thumbs = [
-    ...made.map((s) => ({ id: `s${s.id}`, img: pics[s.id] ?? s.hero, label: s.label ?? lookById(s.look)?.name ?? "New", fresh: true })),
-    ...party.map((e) => ({ id: `p${e.orderId}`, img: e.sheets[0], label: "Party sheet", fresh: false })),
-  ];
+  }, [sheets, k]);
 
-  // ---- account (email unlocks making and ordering)
-  const [pending, setPending] = useState<Pending>(null);
-  const [form, setForm] = useState({ name: name ?? "", email: "", marketing: true });
-  const [savingAcct, setSavingAcct] = useState(false);
-  const needAccount = (p: Pending, ok = false) => {
-    if (account || ok) return false;
-    setPending(p);
-    return true;
+  // ---- swiping (native scroll-snap), with arrows, tabs and a first-visit nudge so nobody misses it
+  const deckRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const goTo = (i: number) => {
+    const el = deckRef.current?.children[i] as HTMLElement | undefined;
+    if (el && deckRef.current) deckRef.current.scrollTo({ left: el.offsetLeft - 20, behavior: "smooth" });
   };
-
-  // ---- make a new sheet
-  const [photo, setPhoto] = useState<PhotoPick>(savedPhotos[0] ? { kind: "saved", url: savedPhotos[0] } : { kind: "booth" });
-  const [added, setAdded] = useState<string[]>([]); // photos added this visit (not saved until used)
-  const [camera, setCamera] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const addPhoto = (data: string) => {
-    setAdded((a) => [data, ...a.filter((x) => x !== data)].slice(0, 4));
-    setPhoto({ kind: "new", data });
+  const onScroll = () => {
+    const d = deckRef.current;
+    if (!d) return;
+    const w = (d.children[0] as HTMLElement | undefined)?.offsetWidth ?? 1;
+    const i = Math.round(d.scrollLeft / (w + 12));
+    if (i !== idx) setIdx(Math.max(0, Math.min(cards.length - 1, i)));
   };
-  const [look, setLook] = useState<string | null>(null);
-  const [idea, setIdea] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [current, setCurrent] = useState<StudioSheet | null>(null);
-  const [stage, setStage] = useState<"hero" | "sheet">("hero");
-  const chosen = idea.trim() ? null : lookById(look);
-  const ready = !!(idea.trim() || chosen);
-  const photoSrc = photo.kind === "booth" ? photoUrl : photo.kind === "saved" ? photo.url : photo.data;
-
-  // a sheet's 7 poses, all at once; each lands on the sheet as it arrives
-  const drawPoses = (sheet: StudioSheet) =>
-    sheet.poses.forEach((done, i) => {
-      if (done) return;
-      post<{ url: string }>("/api/me/sheet/pose", { k, sheet: sheet.id, i })
-        .catch(() => post<{ url: string }>("/api/me/sheet/pose", { k, sheet: sheet.id, i }))
-        .then((p) => {
-          const upd = (s: StudioSheet) => (s.id === sheet.id ? { ...s, poses: s.poses.map((x, j) => (j === i ? p.url : x)) } : s);
-          setMade((m) => m.map(upd));
-          setCurrent((c) => (c ? upd(c) : c));
-        })
-        .catch(() => {});
-    });
-  // a sheet left half-drawn (they closed the page): finish it
   useEffect(() => {
-    if (initialAccount) initialSheets.filter((s) => s.poses.some((p) => !p)).forEach(drawPoses);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    (tabsRef.current?.children[idx] as HTMLElement | undefined)?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [idx]);
+  const [swiped, setSwiped] = useState(false);
+  useEffect(() => {
+    if (idx > 0) setSwiped(true);
+  }, [idx]);
+  useEffect(() => {
+    const d = deckRef.current;
+    if (!d) return;
+    const t1 = setTimeout(() => d.scrollTo({ left: 90, behavior: "smooth" }), 1100);
+    const t2 = setTimeout(() => d.scrollTo({ left: 0, behavior: "smooth" }), 1700);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, []);
 
-  const generate = async (ok = false) => {
-    if (needAccount({ kind: "create" }, ok)) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await post<{ sheet: StudioSheet; left: number }>("/api/me/sheet", {
-        k,
-        look: chosen?.id,
-        idea: idea.trim() || undefined,
-        photo: photo.kind === "new" ? photo.data : undefined,
-        photoUrl: photo.kind === "saved" ? photo.url : undefined,
-      });
-      setLeft(r.left);
-      setCurrent(r.sheet);
-      setMade((m) => [r.sheet, ...m]);
-      setPick(`s${r.sheet.id}`);
-      setStage("hero");
-      setView("reveal");
-      setTimeout(() => setStage("sheet"), 2600);
-      drawPoses(r.sheet);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  // ---- the bag: any sheets, one checkout, priced on the total
+  const [bag, setBag] = useState<Record<string, number>>({});
+  const [bagOpen, setBagOpen] = useState(false);
+  const [zoom, setZoom] = useState<string | null>(null);
+  const count = Object.values(bag).reduce((a, b) => a + b, 0);
+  const setQty = (key: string, n: number) =>
+    setBag((b) => {
+      const total = Object.entries(b).reduce((a, [k2, v]) => a + (k2 === key ? 0 : v), 0);
+      const q = Math.max(0, Math.min(n, MAX_SHEETS - total));
+      const next = { ...b };
+      if (q) next[key] = q;
+      else delete next[key];
+      return next;
+    });
+  const nextTier = LADDER.find((n) => n > count && perSheet(n) < perSheet(Math.max(1, count)));
+  const cardFor = (key: string) => cards.find((c) => c.key === key);
+  const imgOf = (c: Card | undefined) => (!c ? null : c.kind === "party" ? c.sheetImg : c.kind === "sheet" && c.sheet ? pics[c.sheet.id] ?? c.sheet.hero : null);
 
-  // ---- buy the picked sheet
-  const [qty, setQty] = useState(1);
   const [ordering, setOrdering] = useState(false);
-  const buy = async (ok = false) => {
-    if (needAccount({ kind: "buy" }, ok)) return;
+  const checkout = async () => {
     setOrdering(true);
     setError(null);
     try {
-      let body: Record<string, unknown>;
-      if (pickedParty) body = { k, reprint: pickedParty.orderId, sheets: qty };
-      else if (pickedMade) {
-        const s = made.find((x) => x.id === pickedMade.id)!;
-        const raw = recipeSrcs(s);
-        if (raw.some((u) => !u)) throw new Error("Your sheet is still being drawn, one moment!");
-        // each sticker goes up with its white edge, so the printer cuts around it
-        const up = new Map<string, { url: string; src: string }>();
-        for (const u of Array.from(new Set(raw as string[]))) {
-          const b = await bordered(u);
-          up.set(u, { url: (await post<{ url: string }>("/api/upload", { image: b })).url, src: b });
+      const cart: unknown[] = [];
+      for (const [key, qty] of Object.entries(bag)) {
+        const c = cardFor(key);
+        if (c?.kind === "party") cart.push({ party: c.orderId, qty });
+        else if (c?.kind === "sheet" && c.sheet) {
+          const s = sheets.find((x) => x.id === c.sheet!.id)!;
+          const raw = recipeSrcs(s);
+          if (raw.some((u) => !u)) throw new Error(`Your ${c.title} sheet is still being drawn. Give it a few seconds!`);
+          // each sticker goes up with its white edge, so the printer cuts around it
+          const up = new Map<string, { url: string; src: string }>();
+          for (const u of Array.from(new Set(raw as string[]))) {
+            const b = await bordered(u);
+            up.set(u, { url: (await post<{ url: string }>("/api/upload", { image: b })).url, src: b });
+          }
+          const slots = [...(raw as string[]).map((u) => up.get(u)!), { url: PILL, src: PILL }];
+          const items = await Promise.all(slots.map(async (f, i) => ({ n: i + 1, url: f.url, ...slotPlacement("pack13", i, await trimmedAspect(f.src)), ...(i === slots.length - 1 ? { brand: true } : {}) })));
+          cart.push({ sheet: s.id, qty, items });
         }
-        const slots = [...(raw as string[]).map((u) => up.get(u)!), { url: PILL, src: PILL }];
-        const items = await Promise.all(slots.map(async (f, i) => ({ n: i + 1, url: f.url, ...slotPlacement("pack13", i, await trimmedAspect(f.src)), ...(i === slots.length - 1 ? { brand: true } : {}) })));
-        const pic = pics[s.id];
-        const preview = s.sheetUrl ?? (pic ? (await post<{ url: string }>("/api/upload", { image: pic }).catch(() => null))?.url : undefined);
-        body = { k, items, sheets: qty, preview };
-      } else throw new Error("Pick a sheet first");
-      const r = await post<{ url: string }>("/api/me/order", body);
+      }
+      const r = await post<{ url: string }>("/api/me/order", { k, cart });
       window.location.href = r.url;
     } catch (e) {
       setError((e as Error).message);
@@ -237,15 +233,47 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
     }
   };
 
+  // ---- your idea
+  const [idea, setIdea] = useState("");
+  const [photo, setPhoto] = useState<{ kind: "booth" } | { kind: "saved"; url: string } | { kind: "new"; data: string }>({ kind: "booth" });
+  const [camera, setCamera] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [needEmail, setNeedEmail] = useState(false);
+  const [form, setForm] = useState({ name: name ?? "", email: "", marketing: true });
+  const [savingAcct, setSavingAcct] = useState(false);
+  const photoSrc = photo.kind === "booth" ? photoUrl : photo.kind === "saved" ? photo.url : photo.data;
+
+  const create = async (ok = false) => {
+    if (!account && !ok) return setNeedEmail(true);
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await post<{ sheet: StudioSheet; left: number }>("/api/me/sheet", {
+        k,
+        idea: idea.trim(),
+        photo: photo.kind === "new" ? photo.data : undefined,
+        photoUrl: photo.kind === "saved" ? photo.url : undefined,
+      });
+      setLeft(r.left);
+      setIdea("");
+      setSheets((all) => [r.sheet, ...all]);
+      // their new card sits right after the party sheets; take them to it
+      setTimeout(() => goTo(party.length), 150);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const saveAccount = async () => {
     setSavingAcct(true);
     setError(null);
     try {
       await post("/api/me/account", { k, ...form });
       setAccount(true);
-      const p = pending;
-      setPending(null);
-      setTimeout(() => (p?.kind === "create" ? generate(true) : p?.kind === "buy" ? buy(true) : null), 0);
+      setNeedEmail(false);
+      setTimeout(() => create(true), 0);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -253,304 +281,414 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
     }
   };
 
-  const startNew = () => {
-    setError(null);
-    setLook(null);
-    setIdea("");
-    setView("photo");
-  };
-
-  const BuyBox = ({ compact = false }: { compact?: boolean }) => (
-    <div className={cn("flex flex-col gap-2.5", compact && "gap-2")}>
-      <div className="flex h-12 items-center justify-between rounded-2xl border-2 border-[#eee8ff] bg-white">
-        <button aria-label="Fewer" onClick={() => setQty((n) => Math.max(1, n - 1))} disabled={qty <= 1} className="flex h-full w-11 items-center justify-center text-[#7C5CFC] disabled:opacity-30">
-          <Minus size={20} strokeWidth={3} />
-        </button>
-        <span className="whitespace-nowrap text-center text-[15px] font-extrabold leading-none">
-          {qty} sheet{qty > 1 ? "s" : ""}
-        </span>
-        <button aria-label="More" onClick={() => setQty((n) => Math.min(MAX_SHEETS, n + 1))} disabled={qty >= MAX_SHEETS} className="flex h-full w-11 items-center justify-center text-[#7C5CFC] disabled:opacity-30">
-          <Plus size={20} strokeWidth={3} />
-        </button>
-      </div>
-      <button onClick={() => buy()} disabled={ordering || !shown} className={BIG}>
-        {ordering && <Loader2 className="animate-spin" size={18} />} Buy · {price(qty)}
-      </button>
-      <div className="text-center text-[12px] text-[#8b84a0]">{qty > 1 ? `${dollars(perSheet(qty))} a sheet · ` : "More sheets, less each · "}free US shipping</div>
-    </div>
-  );
-
-  const Top = ({ back, title, step }: { back?: View; title: string; step?: string }) => (
-    <>
-      <header className="flex shrink-0 items-center justify-between px-5 pb-1 pt-4">
-        {back ? (
-          <button onClick={() => setView(back)} className="flex items-center gap-1 font-extrabold text-[#7C5CFC]">
-            <ArrowLeft size={18} /> Back
-          </button>
-        ) : (
-          <Link href="/" className="bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D] bg-clip-text font-display text-[22px] font-bold text-transparent">MeSticker</Link>
-        )}
-        <span className="rounded-full border-[1.5px] border-[#eee8ff] bg-white px-3 py-1.5 text-[13px] font-bold">{left} free sheet{left === 1 ? "" : "s"} left</span>
-      </header>
-      {step && <div className="px-5 pt-1 text-[12px] font-extrabold uppercase tracking-wide text-[#8b84a0]">{step}</div>}
-      <h1 className="shrink-0 px-5 font-display text-[28px] font-bold leading-tight">{title}</h1>
-    </>
-  );
-
   return (
-    <main className="fixed inset-0 overflow-hidden bg-gradient-to-b from-[#f7f2ff] to-[#fff1f6] text-[#1d1530]">
+    <main className="fixed inset-0 overflow-hidden bg-[#FBF9FE] text-[#1a1325]">
       <div className="mx-auto flex h-full max-w-md flex-col">
-        {/* ================= HOME: your sheets, buy, or make a new one ================= */}
-        {view === "home" && (
-          <>
-            <Top title={name ? `${name}'s stickers` : "Your stickers"} />
-            {paid && (
-              <div className="mx-5 mt-2 flex shrink-0 items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
-                <Truck size={16} className="shrink-0" /> <b>Order received!</b> We&apos;ll print and mail it.
-              </div>
-            )}
-            <section className="mt-3 flex min-h-0 flex-1 items-center gap-4 px-5">
-              <div className="flex h-full min-h-0 w-[54%] items-center justify-center">
-                {shown ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={shown} alt="Your sticker sheet" className="max-h-full w-auto max-w-full rounded-xl bg-white object-contain shadow-[0_14px_30px_rgba(60,20,90,.2)]" />
+        <header className="flex shrink-0 items-center justify-between px-5 pb-1 pt-3.5">
+          <Link href="/" className="bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D] bg-clip-text font-display text-[21px] font-bold text-transparent">MeSticker</Link>
+          <span className="text-[13px] font-bold text-[#7d7591]">{name ? `Hey ${name} 👋` : "Hey there 👋"}</span>
+        </header>
+        {paid && (
+          <div className="mx-5 mb-1 flex shrink-0 items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2 text-[13px] text-emerald-900 ring-1 ring-emerald-200">
+            <Truck size={16} className="shrink-0" /> <b>Order received!</b> We&apos;ll print and mail it.
+          </div>
+        )}
+
+        {/* every style, at a glance: tap to jump */}
+        <div ref={tabsRef} className="flex shrink-0 gap-1.5 overflow-x-auto px-5 py-1.5 [scrollbar-width:none]">
+          {cards.map((c, i) => {
+            const thumb = c.kind === "party" ? c.hero : c.kind === "sheet" ? c.sheet?.hero : null;
+            return (
+              <button
+                key={c.key}
+                onClick={() => goTo(i)}
+                className={cn(
+                  "flex flex-none items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-[13px] font-bold transition",
+                  i === idx ? "bg-[#1a1325] text-white" : c.kind === "idea" ? "border-[1.5px] border-dashed border-[#c9b9ff] bg-white text-[#7C5CFC]" : "border-[1.5px] border-[#ece6f6] bg-white text-[#5f5774]"
+                )}
+              >
+                <span className={cn("flex h-7 w-7 items-center justify-center overflow-hidden rounded-full", i === idx ? "bg-white/15" : "bg-[#f4f0fb]")}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover object-top" /> : c.kind === "idea" ? <Plus size={14} /> : <Loader2 size={12} className="animate-spin text-[#7C5CFC]" />}
+                </span>
+                {c.kind === "party" ? "Party" : c.kind === "idea" ? "Your idea" : c.title.length > 14 ? c.title.slice(0, 13) + "…" : c.title}
+                {bag[c.key] ? <span className="ml-0.5 rounded-full bg-[#7C5CFC] px-1.5 text-[10px] text-white">{bag[c.key]}</span> : null}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* the deck */}
+        <div className="relative min-h-0 flex-1">
+          <div ref={deckRef} onScroll={onScroll} className="flex h-full snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-5 px-5 py-2 [scrollbar-width:none]">
+            {cards.map((c, i) => (
+              <div key={c.key} className={cn("relative flex h-full w-[calc(100%-56px)] flex-none snap-start flex-col overflow-hidden rounded-[26px] bg-white shadow-[0_2px_4px_rgba(30,10,60,.04),0_14px_34px_rgba(30,10,60,.10)] transition-opacity", i !== idx && "opacity-70")}>
+                {c.kind === "idea" ? (
+                  <IdeaCard
+                    idea={idea}
+                    setIdea={setIdea}
+                    left={left}
+                    photoUrl={photoUrl}
+                    savedPhotos={savedPhotos}
+                    photo={photo}
+                    setPhoto={setPhoto}
+                    onUpload={() => fileRef.current?.click()}
+                    onCamera={() => setCamera(true)}
+                    onCreate={() => create()}
+                    busy={busy}
+                    error={idx === i ? error : null}
+                  />
                 ) : (
-                  <div className={cn("flex aspect-[3/5] max-h-full w-full items-center justify-center rounded-xl", CHECKER)}>{pick ? <Loader2 className="animate-spin text-[#7C5CFC]" /> : null}</div>
+                  <StyleCard
+                    card={c}
+                    pic={c.kind === "party" ? c.sheetImg : c.sheet ? pics[c.sheet.id] ?? null : null}
+                    qty={bag[c.key] ?? 0}
+                    onAdd={(n) => setQty(c.key, n)}
+                    onZoom={setZoom}
+                    canAdd={count < MAX_SHEETS}
+                  />
                 )}
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="mb-3 text-[13px] font-bold text-[#7a7190]">{pickedParty ? pickedParty.event : pickedMade ? (pickedMade.label ?? lookById(pickedMade.look)?.name) : ""}</div>
-                <BuyBox />
-              </div>
-            </section>
-            {error && <p className="mx-5 mt-2 shrink-0 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
+            ))}
+            <div className="w-1 flex-none" />
+          </div>
+          {idx > 0 && (
+            <button aria-label="Previous style" onClick={() => goTo(idx - 1)} className="absolute left-1.5 top-[38%] flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#1a1325] shadow-[0_4px_14px_rgba(30,10,60,.18)]">
+              <ChevronLeft size={22} />
+            </button>
+          )}
+          {idx < cards.length - 1 && (
+            <button aria-label="Next style" onClick={() => goTo(idx + 1)} className={cn("absolute right-1.5 top-[38%] flex h-12 w-12 items-center justify-center rounded-full text-white shadow-[0_6px_18px_rgba(124,92,252,.45)]", GRAD, !swiped && "animate-[nudge_1.4s_ease-in-out_infinite]")}>
+              <ChevronRight size={26} strokeWidth={3} />
+            </button>
+          )}
+        </div>
 
-            {thumbs.length > 1 && (
-              <>
-                <div className="shrink-0 px-5 pb-1.5 pt-3 text-[13px] font-extrabold uppercase tracking-wide text-[#8b84a0]">Your sheets · tap to see</div>
-                <div className="flex shrink-0 gap-2.5 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
-                  {thumbs.map((t) => (
-                    <button key={t.id} onClick={() => setPick(t.id)} className="w-[72px] flex-none text-center">
-                      <div className={cn("relative h-[96px] overflow-hidden rounded-xl bg-white", pick === t.id ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/10")}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {t.img && <img src={t.img} alt="" className="h-full w-full object-contain" />}
-                      </div>
-                      <div className="mt-1 truncate text-[11px] font-bold">{t.label}</div>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+        {/* where am I + what's next */}
+        <div className="flex shrink-0 items-center justify-center gap-2 pb-1 pt-0.5 text-[12.5px] font-bold text-[#7d7591]">
+          {idx < cards.length - 1 ? (
+            <button onClick={() => goTo(idx + 1)} className="flex items-center gap-1 text-[#7C5CFC]">
+              Swipe for {cards[idx + 1].kind === "idea" ? "your own idea" : `${cards[idx + 1].title}`} <ChevronRight size={15} />
+            </button>
+          ) : (
+            <span>That&apos;s every style · {idx + 1} of {cards.length}</span>
+          )}
+          <span className="text-[#c8c1d8]">·</span>
+          <span>
+            {idx + 1}/{cards.length}
+          </span>
+        </div>
 
-            <div className="shrink-0 px-5 pb-5 pt-4">
-              <button onClick={startNew} className={GHOST}>
-                <Sparkles size={18} /> {left ? "Make a new sheet in any style" : "Order a sheet to unlock 5 more"}
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* ================= STEP 1: PHOTO ================= */}
-        {view === "photo" && (
-          <>
-            <Top back="home" step="Step 1 of 2" title="Pick your photo" />
-            <div className="grid shrink-0 grid-cols-2 gap-2.5 px-5 pt-3">
-              <button onClick={() => fileRef.current?.click()} className="flex h-14 items-center justify-center gap-2 rounded-[18px] border-2 border-[#d9d0ff] bg-white text-[15px] font-extrabold text-[#7C5CFC]">
-                <ImagePlus size={20} /> Upload photo
-              </button>
-              <button onClick={() => setCamera(true)} className="flex h-14 items-center justify-center gap-2 rounded-[18px] border-2 border-[#d9d0ff] bg-white text-[15px] font-extrabold text-[#7C5CFC]">
-                <Camera size={20} /> Take photo
-              </button>
-            </div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (!f) return;
-                const data = await new Promise<string>((res, rej) => {
-                  const r = new FileReader();
-                  r.onload = () => res(String(r.result));
-                  r.onerror = rej;
-                  r.readAsDataURL(f);
-                }).catch(() => null);
-                if (data) addPhoto(await shrink(data));
-              }}
-            />
-            <div className="shrink-0 px-5 pb-2 pt-4 text-[13px] font-extrabold uppercase tracking-wide text-[#8b84a0]">Or use one of yours</div>
-            <div className="grid min-h-0 flex-1 auto-rows-[150px] grid-cols-2 gap-2.5 overflow-y-auto px-5 pb-2 [scrollbar-width:none]">
-              {[
-                ...added.map((d) => ({ p: { kind: "new", data: d } as PhotoPick, src: d, label: "New photo" })),
-                ...savedPhotos.map((u) => ({ p: { kind: "saved", url: u } as PhotoPick, src: u, label: "Your photo" })),
-                ...(photoUrl ? [{ p: { kind: "booth" } as PhotoPick, src: photoUrl, label: "Party photo" }] : []),
-              ].map(({ p, src, label }) => {
-                const on = (p.kind === "booth" && photo.kind === "booth") || (p.kind === "saved" && photo.kind === "saved" && photo.url === p.url) || (p.kind === "new" && photo.kind === "new" && photo.data === p.data);
-                return (
-                  <button key={src.slice(-48)} onClick={() => setPhoto(p)} className={cn("relative overflow-hidden rounded-2xl bg-white", on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/10")}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={src} alt="" className="h-full w-full object-cover" />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/60 px-2 pb-1.5 pt-5 text-left text-[12px] font-extrabold text-white">{label}</div>
-                    {on && (
-                      <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#7C5CFC] text-white">
-                        <Check size={14} strokeWidth={3} />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="shrink-0 px-5 pb-5 pt-3">
-              <button onClick={() => setView("style")} disabled={!photoSrc} className={BIG}>
-                Next: pick a style <ArrowRight size={18} />
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* ================= STEP 2: STYLE + GENERATE ================= */}
-        {view === "style" && (
-          <>
-            <Top back="photo" step="Step 2 of 2" title="Pick a style" />
-            <div className="grid min-h-0 flex-1 auto-rows-[118px] grid-cols-3 gap-2.5 overflow-y-auto px-5 pb-2 pt-3 [scrollbar-width:none]">
-              {STUDIO_LOOKS.map((l) => {
-                const mine = previews[l.id];
-                const on = look === l.id && !idea.trim();
-                return (
-                  <button key={l.id} onClick={() => { setLook(l.id); setIdea(""); }} className={cn("relative overflow-hidden rounded-2xl bg-white", on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/5", mine && CHECKER)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={mine ?? l.image} alt="" className={cn("h-full w-full", mine ? "object-contain p-1" : "object-cover object-top")} />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent to-black/65 px-1.5 pb-1 pt-4 text-left text-[12px] font-extrabold text-white">{l.name}</div>
-                    {on && (
-                      <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#7C5CFC] text-white">
-                        <Check size={14} strokeWidth={3} />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="shrink-0 px-5 pt-2">
-              <input
-                value={idea}
-                onChange={(e) => setIdea(e.target.value)}
-                maxLength={240}
-                placeholder="✍️ Or type your own: ski trip, superhero…"
-                className={cn("w-full rounded-2xl border-2 bg-white px-3.5 py-3 text-base outline-none", idea.trim() ? "border-[#7C5CFC]" : "border-[#eee8ff]")}
-              />
-            </div>
-            {error && <p className="mx-5 mt-2 shrink-0 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
-            <div className="shrink-0 px-5 pb-5 pt-3">
-              <button onClick={() => generate()} disabled={!ready || busy || left === 0} className={cn(BIG, "h-16 text-[19px]", ready && "animate-[glow_1.6s_ease-in-out_infinite]")}>
-                <Wand2 size={20} /> {left === 0 ? "No free sheets left" : ready ? `Generate · ${chosen ? chosen.name : "my idea"}` : "Pick a style above"}
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* ================= REVEAL: the sticker, then the sheet ================= */}
-        {view === "reveal" && current && (
-          <>
-            <Top title={stage === "hero" ? "Ta-da! 🤩" : "Your new sheet ✨"} />
-            {stage === "hero" ? (
-              <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-4">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={current.hero!} alt="Your new sticker" className={cn("max-h-full max-w-full animate-[reveal_0.7s_cubic-bezier(.2,1.4,.4,1)_both] rounded-3xl object-contain p-3", CHECKER)} />
-              </div>
-            ) : (
-              <>
-                <div className="flex min-h-0 flex-1 items-center gap-4 px-5 pt-3">
-                  <div className="flex h-full min-h-0 w-[54%] items-center justify-center">
-                    {pics[current.id] ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={pics[current.id]} alt="Your sheet" className="max-h-full w-auto max-w-full rounded-xl bg-white object-contain shadow-[0_14px_30px_rgba(60,20,90,.2)]" />
-                    ) : (
-                      <div className={cn("flex aspect-[3/5] w-full items-center justify-center rounded-xl", CHECKER)}>
-                        <Loader2 className="animate-spin text-[#7C5CFC]" />
-                      </div>
-                    )}
+        {/* bag / pricing */}
+        <div className="shrink-0 px-5 pb-4 pt-1">
+          {count === 0 ? (
+            <div className="rounded-2xl bg-white px-3 py-2.5 ring-1 ring-[#ece6f6]">
+              <div className="text-center text-[11px] font-extrabold uppercase tracking-wide text-[#7d7591]">The more sheets, the less each · free shipping</div>
+              <div className="mt-1.5 grid grid-cols-4 gap-1.5 text-center">
+                {[1, 2, 3, 5].map((n) => (
+                  <div key={n} className={cn("rounded-xl py-1", n === 3 ? "bg-[#f1ecfb]" : "")}>
+                    <div className="text-[13px] font-extrabold">{n} for {dollars(sheetTotal(n))}</div>
+                    <div className="text-[10.5px] font-bold text-[#7d7591]">{dollars(perSheet(n))} each</div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    {current.poses.some((p) => !p) ? (
-                      <div className="mb-3 flex items-center gap-2 text-[13px] font-extrabold text-[#7C5CFC]">
-                        <Loader2 className="animate-spin" size={16} /> Adding poses… {current.poses.filter(Boolean).length}/{current.poses.length}
-                      </div>
-                    ) : (
-                      <div className="mb-3 text-[13px] font-extrabold text-emerald-700">✓ All done! Saved to your sheets.</div>
-                    )}
-                    <BuyBox />
-                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              {nextTier && (
+                <div className="mb-1.5 text-center text-[12.5px] font-bold text-[#7C5CFC]">
+                  🔥 Add {nextTier - count} more → {nextTier} for {dollars(sheetTotal(nextTier))} ({dollars(perSheet(nextTier))} each)
                 </div>
-                {error && <p className="mx-5 mt-2 shrink-0 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
-                <div className="grid shrink-0 grid-cols-2 gap-2.5 px-5 pb-5 pt-4">
-                  <button onClick={startNew} disabled={left === 0} className={cn(GHOST, "text-[15px]")}>
-                    <Sparkles size={16} /> {left ? `Another style (${left})` : "None left"}
-                  </button>
-                  <button onClick={() => setView("home")} className={cn(GHOST, "text-[15px]")}>
-                    All my sheets
-                  </button>
-                </div>
-              </>
-            )}
-          </>
-        )}
+              )}
+              <button onClick={() => setBagOpen(true)} className="flex h-[60px] w-full items-center justify-between rounded-2xl bg-[#1a1325] pl-4 pr-2 text-white shadow-[0_12px_30px_rgba(20,10,40,.28)]">
+                <span className="flex items-center gap-2 text-left">
+                  <ShoppingBag size={20} />
+                  <span>
+                    <span className="block text-[15px] font-extrabold">
+                      {count} sheet{count > 1 ? "s" : ""} · {dollars(sheetTotal(count))}
+                    </span>
+                    <span className="block text-[11.5px] opacity-70">{dollars(perSheet(count))} each · free shipping</span>
+                  </span>
+                </span>
+                <span className={cn("flex h-11 items-center rounded-xl px-4 text-[15px] font-extrabold", GRAD)}>Checkout →</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* drawing */}
-      {busy && (
-        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-white/90 backdrop-blur">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {photoSrc && <img src={photoSrc} alt="" className="h-32 w-32 animate-pulse rounded-full object-cover ring-4 ring-[#7C5CFC]/40" />}
-          <div className="flex items-center gap-2 font-display text-[24px] font-bold">
-            <Loader2 className="animate-spin text-[#7C5CFC]" /> Drawing you…
+      {/* the bag */}
+      {bagOpen && (
+        <div className="fixed inset-0 z-40 flex items-end bg-black/45" onClick={() => setBagOpen(false)}>
+          <div className="mx-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-white px-5 pb-7 pt-2.5" onClick={(e) => e.stopPropagation()}>
+            <div className="mx-auto mb-3 h-[5px] w-10 rounded-full bg-[#e3ddef]" />
+            <div className="flex items-center justify-between">
+              <div className="font-display text-[24px] font-bold">Your bag</div>
+              <button onClick={() => setBagOpen(false)} aria-label="Close" className="p-1 text-[#7d7591]">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="mt-3 grid gap-3">
+              {Object.entries(bag).map(([key, q]) => {
+                const c = cardFor(key);
+                const img = imgOf(c);
+                return (
+                  <div key={key} className="flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {img ? <img src={img} alt="" className="h-16 w-11 rounded-md border border-[#ece6f6] bg-white object-contain" /> : <div className="h-16 w-11 rounded-md bg-[#f4f0fb]" />}
+                    <div className="min-w-0 flex-1 truncate text-[15px] font-extrabold">{c?.kind === "party" ? "Party sheet" : c?.title}</div>
+                    <Stepper value={q} onChange={(n) => setQty(key, n)} max={MAX_SHEETS - count + q} small />
+                  </div>
+                );
+              })}
+            </div>
+            {nextTier && (
+              <button onClick={() => { setBagOpen(false); const i = cards.findIndex((c) => c.kind !== "idea" && !bag[c.key]); if (i >= 0) goTo(i); }} className="mt-4 flex w-full items-center gap-2 rounded-2xl bg-gradient-to-br from-[#efe9ff] to-[#ffe9f1] px-3.5 py-3 text-left text-[13.5px]">
+                <span className="text-[18px]">💸</span>
+                <span className="flex-1">
+                  Add <b>{nextTier - count} more</b> and every sheet is <b>{dollars(perSheet(nextTier))}</b>
+                </span>
+                <b className="text-[#7C5CFC]">Pick one →</b>
+              </button>
+            )}
+            <div className="mt-4 flex items-center justify-between text-[15px]">
+              <span className="text-[#7d7591]">
+                {count} × {dollars(perSheet(count))} · free US shipping
+              </span>
+              <b className="text-[18px]">{dollars(sheetTotal(count))}</b>
+            </div>
+            {error && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
+            <button onClick={checkout} disabled={ordering || !count} className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#1a1325] text-[18px] font-extrabold text-white disabled:opacity-50">
+              {ordering && <Loader2 className="animate-spin" size={18} />} Pay · {dollars(sheetTotal(count))}
+            </button>
+            <p className="mt-2 text-center text-[12px] text-[#7d7591]">Apple Pay, Google Pay or card. Printed by us and mailed in 3–5 days.</p>
           </div>
-          <div className="text-[14px] text-[#7a7190]">About 30 seconds. Don&apos;t close this page.</div>
         </div>
       )}
 
-      {/* camera */}
+      {/* full sheet */}
+      {zoom && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-5" onClick={() => setZoom(null)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={zoom} alt="Sticker sheet" className="max-h-full max-w-full rounded-xl bg-white" />
+          <button aria-label="Close" className="absolute right-4 top-4 rounded-full bg-white/20 p-2 text-white">
+            <X size={22} />
+          </button>
+        </div>
+      )}
+
+      {/* drawing their idea */}
+      {busy && (
+        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-white/90 px-8 text-center backdrop-blur">
+          <div className="rounded-full bg-[conic-gradient(#7C5CFC,#FF6B9D,#ffd36b,#7C5CFC)] p-1.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {photoSrc && <img src={photoSrc} alt="" className="h-36 w-36 animate-pulse rounded-full border-4 border-white object-cover" />}
+          </div>
+          <div className="font-display text-[26px] font-bold leading-tight">Drawing you…</div>
+          <div className="text-[14px] text-[#7d7591]">About 30 seconds. Your new sheet appears as its own card.</div>
+        </div>
+      )}
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          const data = await new Promise<string>((res, rej) => {
+            const r = new FileReader();
+            r.onload = () => res(String(r.result));
+            r.onerror = rej;
+            r.readAsDataURL(f);
+          }).catch(() => null);
+          if (data) setPhoto({ kind: "new", data: await shrink(data) });
+        }}
+      />
       {camera && (
         <div className="fixed inset-0 z-50 flex flex-col bg-black">
           <button onClick={() => setCamera(false)} aria-label="Close camera" className="absolute right-4 top-4 z-10 rounded-full bg-white/20 p-2 text-white">
             <X size={22} />
           </button>
           <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center p-4">
-            <CameraCapture onCapture={async (img) => { setCamera(false); addPhoto(await shrink(img)); }} />
+            <CameraCapture onCapture={async (img) => { setCamera(false); setPhoto({ kind: "new", data: await shrink(img) }); }} />
           </div>
         </div>
       )}
 
-      {/* email: unlocks making and ordering, and saves everything to their account */}
-      {pending && (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/40" onClick={() => setPending(null)}>
+      {needEmail && (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/40" onClick={() => setNeedEmail(false)}>
           <div className="mx-auto w-full max-w-md rounded-t-3xl bg-white p-5 pb-7" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start justify-between">
-              <div className="font-display text-[22px] font-bold leading-tight">{pending.kind === "create" ? `Save your sheets 🎨` : "Where should we send it? 💌"}</div>
-              <button onClick={() => setPending(null)} aria-label="Close" className="p-1 text-[#8b84a0]">
-                <X size={20} />
-              </button>
-            </div>
-            <p className="mt-1 text-[14px] text-[#7a7190]">Add your email so we can save everything you make to your account.</p>
+            <div className="font-display text-[22px] font-bold leading-tight">Save your new sheet 🎨</div>
+            <p className="mt-1 text-[14px] text-[#7d7591]">Your email keeps everything you make on your account.</p>
             <div className="mt-3 grid gap-2">
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="First name" className="rounded-2xl border-2 border-[#eee8ff] px-3.5 py-3 text-base outline-none focus:border-[#7C5CFC]" />
-              <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" placeholder="Email" autoFocus className="rounded-2xl border-2 border-[#eee8ff] px-3.5 py-3 text-base outline-none focus:border-[#7C5CFC]" />
-              <label className="flex items-center gap-2 text-[13px] text-[#7a7190]">
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="First name" className="rounded-2xl border-2 border-[#ece6f6] px-3.5 py-3 text-base outline-none focus:border-[#7C5CFC]" />
+              <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" placeholder="Email" autoFocus className="rounded-2xl border-2 border-[#ece6f6] px-3.5 py-3 text-base outline-none focus:border-[#7C5CFC]" />
+              <label className="flex items-center gap-2 text-[13px] text-[#7d7591]">
                 <input type="checkbox" checked={form.marketing} onChange={(e) => setForm({ ...form, marketing: e.target.checked })} /> Send me new styles and offers
               </label>
               {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
               <button onClick={saveAccount} disabled={savingAcct || !form.email.includes("@")} className={BIG}>
                 {savingAcct && <Loader2 className="animate-spin" size={18} />} Continue
               </button>
-              <p className="text-center text-[11px] text-[#8b84a0]">
+              <p className="text-center text-[11px] text-[#7d7591]">
                 By continuing you agree to our <a href="/terms" className="underline">Terms</a> and <a href="/privacy" className="underline">Privacy Policy</a>.
               </p>
             </div>
           </div>
         </div>
       )}
-      <style>{`@keyframes reveal{0%{transform:scale(.3) rotate(-8deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}@keyframes glow{0%,100%{box-shadow:0 10px 24px rgba(124,92,252,.35),0 0 0 0 rgba(255,107,157,.5)}50%{box-shadow:0 10px 24px rgba(124,92,252,.35),0 0 0 10px rgba(255,107,157,0)}}`}</style>
+      <style>{`@keyframes nudge{0%,100%{transform:translateX(0)}50%{transform:translateX(5px)}}@keyframes pop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}`}</style>
     </main>
+  );
+}
+
+function Stepper({ value, onChange, max = MAX_SHEETS, small = false }: { value: number; onChange: (n: number) => void; max?: number; small?: boolean }) {
+  return (
+    <div className={cn("flex items-center rounded-xl border-[1.5px] border-[#ece6f6] bg-white", small ? "h-10" : "h-[52px]")}>
+      <button aria-label="Fewer" onClick={() => onChange(value - 1)} className="flex h-full w-10 items-center justify-center text-[#7C5CFC]">
+        <Minus size={18} strokeWidth={3} />
+      </button>
+      <span className="min-w-[22px] text-center text-[16px] font-extrabold">{value}</span>
+      <button aria-label="More" onClick={() => onChange(value + 1)} disabled={value >= max} className="flex h-full w-10 items-center justify-center text-[#7C5CFC] disabled:opacity-30">
+        <Plus size={18} strokeWidth={3} />
+      </button>
+    </div>
+  );
+}
+
+function StyleCard({ card, pic, qty, onAdd, onZoom, canAdd }: { card: Exclude<Card, { kind: "idea" }>; pic: string | null; qty: number; onAdd: (n: number) => void; onZoom: (u: string) => void; canAdd: boolean }) {
+  const hero = card.kind === "party" ? card.hero : card.sheet?.hero ?? null;
+  const s = card.kind === "sheet" ? card.sheet : null;
+  const posesDone = s ? s.poses.filter(Boolean).length : 0;
+  const drawing = card.kind === "sheet" && (!s || posesDone < s.poses.length);
+  const look = card.kind === "sheet" ? deckLook(card.lookId) : null;
+  return (
+    <>
+      <div className="flex items-start justify-between px-4 pt-3.5">
+        <div className="min-w-0">
+          <div className="truncate font-display text-[22px] font-bold leading-none">{card.title}</div>
+          <div className="mt-1 truncate text-[12px] text-[#7d7591]">{card.sub}</div>
+        </div>
+        {card.kind === "party" && <span className="rounded-full bg-[#f1ecfb] px-2.5 py-1 text-[11px] font-extrabold text-[#7C5CFC]">🎉 Original</span>}
+      </div>
+      {/* you, in this style */}
+      <div className={cn("relative mx-3.5 mt-2.5 flex min-h-0 flex-[1.15] items-center justify-center rounded-[18px]", CHECKER)}>
+        {hero ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={hero} alt="" className="h-full max-h-full w-full animate-[pop_.5s_ease-out] object-contain p-2 drop-shadow-[0_8px_14px_rgba(40,10,60,.18)]" />
+        ) : (
+          <div className="flex flex-col items-center gap-2 text-center text-[13px] font-extrabold text-[#7C5CFC]">
+            <Loader2 className="animate-spin" size={26} />
+            Drawing you{look ? ` as ${look.name}` : ""}…
+          </div>
+        )}
+      </div>
+      {/* the sheet */}
+      <div className="flex min-h-0 flex-1 items-center gap-3 px-4 pt-2.5">
+        <button onClick={() => pic && onZoom(pic)} className="flex h-full min-h-0 items-center">
+          {pic ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={pic} alt="Sticker sheet" className="h-full max-h-full w-auto rounded-md border border-[#ece6f6] bg-white object-contain shadow-[0_6px_16px_rgba(40,10,80,.12)]" />
+          ) : (
+            <div className={cn("aspect-[3/5] h-full rounded-md", CHECKER)} />
+          )}
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-extrabold">The full sheet</div>
+          <div className="text-[12px] leading-snug text-[#7d7591]">13 kiss-cut stickers · 4 × 6.7 in</div>
+          {drawing ? (
+            <div className="mt-1.5 flex items-center gap-1.5 text-[12px] font-bold text-[#7C5CFC]">
+              <Loader2 size={13} className="animate-spin" /> {hero ? `Adding poses ${posesDone}/7` : "Starting…"}
+            </div>
+          ) : (
+            pic && (
+              <button onClick={() => onZoom(pic)} className="mt-1.5 text-[12px] font-bold text-[#7C5CFC]">
+                Tap to see it big
+              </button>
+            )
+          )}
+        </div>
+      </div>
+      <div className="px-3.5 pb-3.5 pt-3">
+        {qty ? (
+          <div className="flex gap-2">
+            <div className="flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-emerald-50 text-[15px] font-extrabold text-emerald-700">
+              <Check size={18} strokeWidth={3} /> In your bag
+            </div>
+            <Stepper value={qty} onChange={onAdd} />
+          </div>
+        ) : (
+          <button onClick={() => onAdd(1)} disabled={!hero || !canAdd} className={cn(BIG, "h-[52px] text-[16px]")}>
+            <Plus size={18} strokeWidth={3} /> Add this sheet
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function IdeaCard(p: {
+  idea: string;
+  setIdea: (s: string) => void;
+  left: number;
+  photoUrl: string | null;
+  savedPhotos: string[];
+  photo: { kind: "booth" } | { kind: "saved"; url: string } | { kind: "new"; data: string };
+  setPhoto: (x: { kind: "booth" } | { kind: "saved"; url: string }) => void;
+  onUpload: () => void;
+  onCamera: () => void;
+  onCreate: () => void;
+  busy: boolean;
+  error: string | null;
+}) {
+  const tiles = [
+    ...(p.photo.kind === "new" ? [{ src: p.photo.data, on: true, pick: null }] : []),
+    ...(p.photoUrl ? [{ src: p.photoUrl, on: p.photo.kind === "booth", pick: { kind: "booth" } as const }] : []),
+    ...p.savedPhotos.slice(0, 3).map((u) => ({ src: u, on: p.photo.kind === "saved" && p.photo.url === u, pick: { kind: "saved", url: u } as const })),
+  ];
+  return (
+    <div className="flex h-full flex-col overflow-y-auto px-4 pb-3.5 pt-4 [scrollbar-width:none]">
+      <div className="font-display text-[24px] font-bold leading-tight">Dream up your own ✨</div>
+      <div className="mt-1 text-[13px] text-[#7d7591]">Any theme. We draw a whole sheet of you.</div>
+      <textarea
+        value={p.idea}
+        onChange={(e) => p.setIdea(e.target.value)}
+        maxLength={200}
+        rows={2}
+        placeholder="e.g. ski trip in retro 70s gear"
+        className={cn("mt-3 w-full resize-none rounded-2xl border-2 bg-white px-3.5 py-3 text-base outline-none", p.idea.trim() ? "border-[#7C5CFC]" : "border-[#ece6f6]")}
+      />
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {IDEAS.map((t) => (
+          <button key={t} onClick={() => p.setIdea(t.replace(/^\S+\s/, ""))} className="rounded-full bg-[#f1ecfb] px-2.5 py-1.5 text-[12px] font-bold text-[#7C5CFC]">
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3.5 text-[11px] font-extrabold uppercase tracking-wide text-[#7d7591]">Photo</div>
+      <div className="mt-1.5 flex gap-2">
+        {tiles.map((t) => (
+          <button key={t.src.slice(-40)} onClick={() => t.pick && p.setPhoto(t.pick)} className={cn("h-14 w-14 flex-none overflow-hidden rounded-xl", t.on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/10")}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={t.src} alt="" className="h-full w-full object-cover" />
+          </button>
+        ))}
+        <button onClick={p.onCamera} className="flex h-14 w-14 flex-none flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#c9b9ff] text-[10px] font-extrabold text-[#7C5CFC]">
+          <Camera size={16} /> Selfie
+        </button>
+        <button onClick={p.onUpload} className="flex h-14 w-14 flex-none flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#c9b9ff] text-[10px] font-extrabold text-[#7C5CFC]">
+          <ImagePlus size={16} /> Upload
+        </button>
+      </div>
+      <div className="flex-1" />
+      {p.error && <p className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{p.error}</p>}
+      <button onClick={p.onCreate} disabled={!p.idea.trim() || p.busy || p.left === 0} className={cn(BIG, "mt-3")}>
+        <Sparkles size={18} /> {p.left === 0 ? "Order a sheet to unlock more" : "Create my sheet"}
+      </button>
+      <div className="mt-1.5 text-center text-[11.5px] text-[#7d7591]">Free · {p.left} left · about 30 seconds</div>
+    </div>
   );
 }

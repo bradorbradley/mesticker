@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { orderFromKey } from "@/lib/me-link";
 import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
-import { SHEET_LIMIT, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets, studioStickers } from "@/lib/studio";
+import { SHEET_LIMIT, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { confirmStudioOrder } from "@/lib/studio-notify";
 import MeStudio from "@/components/me-studio";
 
@@ -20,8 +20,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const all = guest ? await creationsOf(guest.id) : [creation];
   const on = studioOn();
   const paidOk = paid ? await confirmStudioOrder(paid) : false;
-  const previews = on ? await studioStickers(guest?.id ?? null, orderId).catch(() => []) : [];
-  const sheets = on && guest ? await studioSheets(guest.id).catch(() => []) : [];
+  const sheets = on ? await studioSheets(guest?.id ?? `order:${orderId}`, orderId).catch(() => []) : [];
   const photos = on && guest ? await guestPhotos(guest.id).catch(() => []) : [];
   const left = on && guest ? await sheetsLeft(guest.id).catch(() => null) : null;
   return (
@@ -38,7 +37,6 @@ export default async function MePage({ params, searchParams }: { params: Promise
         stickers: c.stickers,
         hero: c.stickerUrl,
       }))}
-      previews={previews.filter((m) => m.bonus && m.style).map((m) => ({ look: m.style!, url: m.url }))}
       sheets={sheets}
       photos={photos}
       left={left ? Math.max(0, left.allowed - left.used) : SHEET_LIMIT}

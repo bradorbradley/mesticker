@@ -29,6 +29,9 @@ function ensure() {
         photo_url TEXT NOT NULL, people INT NOT NULL DEFAULT 1, hero TEXT, poses JSONB NOT NULL DEFAULT '[]'::jsonb,
         ideas JSONB NOT NULL DEFAULT '[]'::jsonb, sheet_url TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       .then(() => sql`CREATE INDEX IF NOT EXISTS studio_sheets_guest ON studio_sheets (guest_id)`)
+      .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS bonus BOOLEAN NOT NULL DEFAULT FALSE`)
+      .then(() => sql`CREATE UNIQUE INDEX IF NOT EXISTS studio_deck_once ON studio_sheets (order_id, look) WHERE bonus`)
+      .then(() => sql`ALTER TABLE studio_orders ADD COLUMN IF NOT EXISTS lines JSONB`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_guest_photos (
         id BIGSERIAL PRIMARY KEY, guest_id TEXT NOT NULL, url TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (guest_id, url))`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
@@ -98,12 +101,14 @@ export interface MailOrder {
   sessionId: string; guestId: string; orderId: string; queueId: string; sheets: number;
   status: "pending" | "paid" | "printing" | "shipped"; items: unknown[] | null; frame: string | null; preview: string | null;
   email: string | null; amount: number | null; ship: { name?: string; address?: Record<string, string | null> } | null;
+  lines: { label: string; preview: string | null; qty: number }[] | null;
   createdAt: string; paidAt: string | null; printedAt: string | null; shippedAt: string | null;
 }
 const mailFrom = (r: Record<string, unknown>): MailOrder => ({
   sessionId: String(r.session_id), guestId: String(r.guest_id), orderId: String(r.order_id), queueId: String(r.queue_id), sheets: Number(r.sheets),
   status: (r.status as MailOrder["status"]) ?? "pending", items: (r.items as unknown[]) ?? null, frame: (r.frame as string) ?? null, preview: (r.preview as string) ?? null,
   email: (r.email as string) ?? null, amount: r.amount == null ? null : Number(r.amount), ship: (r.ship as MailOrder["ship"]) ?? null,
+  lines: (r.lines as MailOrder["lines"]) ?? null,
   createdAt: new Date(r.created_at as string).toISOString(),
   paidAt: r.paid_at ? new Date(r.paid_at as string).toISOString() : null,
   printedAt: r.printed_at ? new Date(r.printed_at as string).toISOString() : null,
@@ -111,10 +116,10 @@ const mailFrom = (r: Record<string, unknown>): MailOrder => ({
 });
 
 /** A mail order waiting on Stripe: everything needed to print it later, by hand. */
-export async function recordStudioOrder(o: { sessionId: string; guestId: string; orderId: string; queueId: string; sheets: number; items: unknown[]; frame: string | null; preview: string | null; email: string; amount: number }) {
+export async function recordStudioOrder(o: { sessionId: string; guestId: string; orderId: string; queueId: string; sheets: number; items: unknown[]; frame: string | null; preview: string | null; email: string | null; amount: number; lines?: MailOrder["lines"] }) {
   await ensure();
-  await getDb()`INSERT INTO studio_orders (session_id, guest_id, order_id, queue_id, sheets, items, frame, preview, email, amount)
-    VALUES (${o.sessionId}, ${o.guestId}, ${o.orderId}, ${o.queueId}, ${o.sheets}, ${JSON.stringify(o.items)}::jsonb, ${o.frame}, ${o.preview}, ${o.email}, ${o.amount})
+  await getDb()`INSERT INTO studio_orders (session_id, guest_id, order_id, queue_id, sheets, items, frame, preview, email, amount, lines)
+    VALUES (${o.sessionId}, ${o.guestId}, ${o.orderId}, ${o.queueId}, ${o.sheets}, ${JSON.stringify(o.items)}::jsonb, ${o.frame}, ${o.preview}, ${o.email}, ${o.amount}, ${JSON.stringify(o.lines ?? null)}::jsonb)
     ON CONFLICT (session_id) DO NOTHING`;
 }
 export async function markStudioPaid(sessionId: string, ship: MailOrder["ship"], amount: number | null) {
@@ -165,30 +170,30 @@ export const SHEETS_PER_ORDER = 5;
 
 export interface StudioSheet {
   id: number; look: string; label: string | null; photoUrl: string; people: number; hero: string | null;
-  poses: (string | null)[]; ideas: string[]; sheetUrl: string | null; createdAt: string;
+  poses: (string | null)[]; ideas: string[]; sheetUrl: string | null; createdAt: string; bonus: boolean;
 }
 const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
   id: Number(r.id), look: String(r.look), label: (r.label as string) ?? null, photoUrl: String(r.photo_url), people: Number(r.people) || 1,
   hero: (r.hero as string) || null, poses: (r.poses as (string | null)[]) ?? [], ideas: (r.ideas as string[]) ?? [],
-  sheetUrl: (r.sheet_url as string) || null, createdAt: new Date(r.created_at as string).toISOString(),
+  sheetUrl: (r.sheet_url as string) || null, createdAt: new Date(r.created_at as string).toISOString(), bonus: !!r.bonus,
 });
 
-/** Finished sheets (hero drawn), newest first. */
-export async function studioSheets(guestId: string): Promise<StudioSheet[]> {
+/** Finished sheets (hero drawn), newest first: theirs, plus the ready-made style sheets for this link. */
+export async function studioSheets(ownerId: string, orderId: string): Promise<StudioSheet[]> {
   await ensure();
-  const rows = await getDb()`SELECT * FROM studio_sheets WHERE guest_id = ${guestId} AND hero IS NOT NULL ORDER BY created_at DESC`;
+  const rows = await getDb()`SELECT * FROM studio_sheets WHERE (guest_id = ${ownerId} OR (bonus AND order_id = ${orderId})) AND hero IS NOT NULL ORDER BY created_at DESC`;
   return rows.map((r) => sheetFrom(r as Record<string, unknown>));
 }
-export async function getStudioSheet(id: number, guestId: string): Promise<StudioSheet | null> {
+export async function getStudioSheet(id: number, ownerId: string, orderId = ""): Promise<StudioSheet | null> {
   await ensure();
-  const [r] = await getDb()`SELECT * FROM studio_sheets WHERE id = ${id} AND guest_id = ${guestId}`;
+  const [r] = await getDb()`SELECT * FROM studio_sheets WHERE id = ${id} AND (guest_id = ${ownerId} OR (bonus AND order_id = ${orderId}))`;
   return r ? sheetFrom(r as Record<string, unknown>) : null;
 }
 /** How many new sheets this guest may still make: the free ones plus more for each paid order. */
 export async function sheetsLeft(guestId: string): Promise<{ used: number; allowed: number }> {
   await ensure();
   const sql = getDb();
-  const [u] = await sql`SELECT COUNT(*)::int AS n FROM studio_sheets WHERE guest_id = ${guestId}`;
+  const [u] = await sql`SELECT COUNT(*)::int AS n FROM studio_sheets WHERE guest_id = ${guestId} AND NOT bonus`;
   const [p] = await sql`SELECT COUNT(*)::int AS n FROM studio_orders WHERE guest_id = ${guestId} AND status <> 'pending'`;
   return { used: Number(u.n), allowed: SHEET_LIMIT + SHEETS_PER_ORDER * Number(p.n) };
 }
@@ -198,7 +203,7 @@ export async function reserveSheet(o: { guestId: string; orderId: string; look: 
   const rows = await getDb()`
     INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, ideas, poses)
     SELECT ${o.guestId}, ${o.orderId}, ${o.look}, ${o.label}, ${o.photoUrl}, ${o.people}, ${JSON.stringify(o.ideas)}::jsonb, ${JSON.stringify(o.ideas.map(() => null))}::jsonb
-    WHERE (SELECT COUNT(*) FROM studio_sheets WHERE guest_id = ${o.guestId}) < ${allowed}
+    WHERE (SELECT COUNT(*) FROM studio_sheets WHERE guest_id = ${o.guestId} AND NOT bonus) < ${allowed}
     RETURNING id`;
   return rows.length ? Number(rows[0].id) : null;
 }
@@ -212,8 +217,35 @@ export async function dropSheet(id: number) {
 export async function setSheetPose(id: number, i: number, url: string) {
   await getDb()`UPDATE studio_sheets SET poses = jsonb_set(poses, ${`{${i}}`}::text[], to_jsonb(${url}::text)) WHERE id = ${id}`;
 }
-export async function setSheetImage(id: number, guestId: string, url: string) {
-  await getDb()`UPDATE studio_sheets SET sheet_url = ${url} WHERE id = ${id} AND guest_id = ${guestId}`;
+export async function setSheetImage(id: number, ownerId: string, orderId: string, url: string) {
+  await getDb()`UPDATE studio_sheets SET sheet_url = ${url} WHERE id = ${id} AND (guest_id = ${ownerId} OR (bonus AND order_id = ${orderId}))`;
+}
+
+/**
+ * A ready-made style sheet for this link (free, made once): the sheet if it's drawn, "pending" while
+ * another request draws its sticker, or a new id to draw it now. Stuck draws free up after 4 minutes.
+ */
+export async function claimDeckSheet(o: { orderId: string; ownerId: string; look: string; photoUrl: string; people: number; ideas: string[] }): Promise<StudioSheet | "pending" | number> {
+  await ensure();
+  const sql = getDb();
+  await sql`DELETE FROM studio_sheets WHERE bonus AND order_id = ${o.orderId} AND look = ${o.look} AND hero IS NULL AND created_at < NOW() - INTERVAL '4 minutes'`;
+  const ins = await sql`INSERT INTO studio_sheets (guest_id, order_id, look, photo_url, people, ideas, poses, bonus)
+    VALUES (${o.ownerId}, ${o.orderId}, ${o.look}, ${o.photoUrl}, ${o.people}, ${JSON.stringify(o.ideas)}::jsonb, ${JSON.stringify(o.ideas.map(() => null))}::jsonb, TRUE)
+    ON CONFLICT (order_id, look) WHERE bonus DO NOTHING RETURNING id`;
+  if (ins.length) return Number(ins[0].id);
+  const [r] = await sql`SELECT * FROM studio_sheets WHERE bonus AND order_id = ${o.orderId} AND look = ${o.look}`;
+  return r && r.hero ? sheetFrom(r as Record<string, unknown>) : "pending";
+}
+/** Owner: throw away a ready-made style sheet so it's drawn again (e.g. after a prompt change). */
+export async function resetDeckSheet(orderId: string, look: string) {
+  await ensure();
+  await getDb()`DELETE FROM studio_sheets WHERE bonus AND order_id = ${orderId} AND look = ${look}`;
+}
+/** Is the ready-made style sheet for this link already claimed? (cheap check for the page) */
+export async function deckOrderPeople(orderId: string): Promise<number | null> {
+  await ensure();
+  const [r] = await getDb()`SELECT people FROM studio_sheets WHERE bonus AND order_id = ${orderId} LIMIT 1`;
+  return r ? Number(r.people) : null;
 }
 
 /** Photos a guest added (uploaded or taken in the studio), newest first. */

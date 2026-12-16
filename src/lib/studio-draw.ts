@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { generateSticker } from "@/lib/image-providers";
+import { generateSticker, type Tier } from "@/lib/image-providers";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { uploadImage } from "@/lib/storage";
 import { recordGeneration } from "@/lib/spend-tracker";
@@ -19,8 +19,8 @@ export async function studioSource(orderId: string, boothPhoto: string | null, s
 }
 
 /** Draw one sticker and store it; returns its public url. */
-export async function drawSticker(source: string, prompt: string): Promise<string> {
-  const out = await generateSticker(source, prompt, "preview");
-  recordGeneration("preview");
+export async function drawSticker(source: string, prompt: string, tier: Tier = "preview"): Promise<string> {
+  const out = await generateSticker(source, prompt, tier);
+  recordGeneration(tier === "print" ? "print" : "preview");
   return out.image.startsWith("data:") ? await uploadImage(out.image) : out.image;
 }

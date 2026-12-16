@@ -53,6 +53,17 @@ export default function MailQueue({ k, orders }: { k: string; orders: MailOrder[
                   <span className="font-bold text-[#7C5CFC]">${((o.amount ?? 0) / 100).toFixed(2)}</span>
                 </div>
                 <div className="text-[#8b84a0]">{new Date(o.paidAt ?? o.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · {o.email}</div>
+                {o.lines?.length ? (
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {o.lines.map((l, i) => (
+                      <a key={i} href={l.preview ?? undefined} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-lg bg-[#f1ecfb] py-0.5 pl-0.5 pr-2 text-[12px] font-bold">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {l.preview && <img src={l.preview} alt="" className="h-8 w-5 rounded object-cover" />}
+                        {l.qty}× {l.label}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
                 <div className="mt-1.5 whitespace-pre-line rounded-lg bg-[#faf8ff] p-2 font-semibold leading-snug select-all">
                   {[o.ship?.name, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(" ")].filter(Boolean).join("\n") || "No address"}
                 </div>
