@@ -59,7 +59,7 @@ export function lookPrompt(look: StudioLook) {
  */
 export interface DeckLook { id: string; name: string; tagline: string; prompt: string; poses: string[]; /** extra direction for the main sticker only */ hero?: string }
 
-const DIE_CUT = " Clean die-cut sticker: the subject isolated on a fully transparent background, crisp clean edges, a subtle soft shadow on the character only. No background scene, no frame, no border, no text, letters or logos anywhere.";
+const DIE_CUT = " Clean die-cut sticker: the subject isolated on a fully transparent background, crisp clean edges, no drop shadow or glow. No background scene, no frame, no border, no text, letters or logos anywhere.";
 const LIKENESS =
   " Their face must be instantly recognizable to friends: keep their exact face shape, eyes and eye color, eyebrows, nose, lips and smile, skin tone, hairstyle, hair color and any facial hair or glasses. Flattering and polished, never goofy or distorted.";
 const CROWD = " If there are several people in the photo, draw every one of them together, each recognizable.";
