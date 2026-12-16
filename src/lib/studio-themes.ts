@@ -57,15 +57,17 @@ export function lookPrompt(look: StudioLook) {
  * The ready-made styles every guest swipes through on their page, drawn ahead of time (their main
  * sticker) so nothing waits. Each one should look great, flatter them and keep them recognizable.
  */
-export interface DeckLook { id: string; name: string; tagline: string; prompt: string; poses: string[] }
+export interface DeckLook { id: string; name: string; tagline: string; prompt: string; poses: string[]; /** extra direction for the main sticker only */ hero?: string }
 
 const DIE_CUT = " Clean die-cut sticker: the subject isolated on a fully transparent background, crisp clean edges, a subtle soft shadow on the character only. No background scene, no frame, no border, no text, letters or logos anywhere.";
 const LIKENESS =
   " Their face must be instantly recognizable to friends: keep their exact face shape, eyes and eye color, eyebrows, nose, lips and smile, skin tone, hairstyle, hair color and any facial hair or glasses. Flattering and polished, never goofy or distorted.";
 const CROWD = " If there are several people in the photo, draw every one of them together, each recognizable.";
+/** don't copy the photo's scene (tables, food, chairs): the person, freshly posed */
+const FRESH = " Ignore the photo's background, furniture, food and other objects: draw only the person, freshly posed.";
 /** premium semi-realistic caricature: the look guests liked best */
 const caricature = (theme: string) =>
-  `Transform this photo into a premium semi-realistic caricature sticker of this exact person (or people), like a high-end illustrated portrait by a top caricature artist: a slightly larger head on a natural body, realistic soft shading and lighting, richly detailed hair, skin and fabric, warm and vibrant colors.${LIKENESS}${CROWD} Theme and outfit: ${theme}.${DIE_CUT}`;
+  `Transform this photo into a premium semi-realistic caricature sticker of this exact person (or people), painted like a high-end digital caricature illustration by a top caricature artist: a noticeably larger head on a smaller body, gently exaggerated expressive features and a big warm genuine smile, painterly illustrated finish with soft brushwork and rich color. Clearly an illustration, never a photo.${LIKENESS}${CROWD} Full body or three-quarter body. Theme, outfit and props: ${theme}.${FRESH}${DIE_CUT}`;
 const pose = (p: string) => `${p}. Full body, just the character and their prop.`;
 
 export const DECK: DeckLook[] = [
@@ -88,7 +90,8 @@ export const DECK: DeckLook[] = [
     id: "chibi",
     name: "Chibi",
     tagline: "Big head, big heart",
-    prompt: resolvePresetPrompt("chibi").prompt,
+    prompt: resolvePresetPrompt("chibi").prompt + FRESH,
+    hero: " Big happy smile, waving hello.",
     poses: [
       "heart eyes, hands clasped, totally in love",
       "laughing so hard they're crying, clutching their belly",
@@ -103,7 +106,8 @@ export const DECK: DeckLook[] = [
     id: "simpsons",
     name: "Simpsons",
     tagline: "Welcome to Springfield",
-    prompt: resolvePresetPrompt("simpsons").prompt,
+    prompt: resolvePresetPrompt("simpsons").prompt + FRESH + " Keep their real hairstyle, hair color, clothes and any facial hair so they're recognizable as a Springfield resident.",
+    hero: " Big grin, waving hello.",
     poses: [
       "biting into a giant pink frosted donut with sprinkles, blissful face",
       "a dramatic facepalm with an exasperated groan face",
