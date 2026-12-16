@@ -3,6 +3,7 @@ import { claimStudioAlert, markStudioPaid } from "@/lib/studio";
 import { sendAlert } from "@/lib/alerts";
 import { LEGAL } from "@/lib/legal";
 import { meKey } from "@/lib/me-link";
+import { getCreation, getGuest, hasEmail, setGuestEmail } from "@/lib/guests";
 
 /** The owner's private mail-order queue, where paid sheets wait to be printed and marked shipped. */
 export const MAIL_ADMIN_ID = "mail-orders-admin";
@@ -22,6 +23,14 @@ export async function confirmStudioOrder(sessionId: string): Promise<boolean> {
     const loose = s as unknown as { collected_information?: { shipping_details?: Ship }; shipping_details?: Ship };
     const ship = loose.collected_information?.shipping_details ?? loose.shipping_details;
     await markStudioPaid(sessionId, ship ? { name: ship.name ?? undefined, address: ship.address ?? undefined } : null, s.amount_total ?? null);
+    // no email on the guest yet: keep the one they paid with, so their sheets are tied to them
+    const paidEmail = s.customer_details?.email;
+    const orderId = s.metadata?.orderId;
+    if (paidEmail && orderId) {
+      const c = await getCreation(orderId).catch(() => null);
+      const g = c?.guestId ? await getGuest(c.guestId).catch(() => null) : null;
+      if (!g || !hasEmail(g.email)) await setGuestEmail(orderId, { email: paidEmail, name: ship?.name ?? undefined, marketing: false }).catch(() => {});
+    }
     const first = await claimStudioAlert(sessionId);
     if (first) {
       const a = ship?.address ?? {};

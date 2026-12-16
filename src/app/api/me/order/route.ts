@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { orderFromKey, meKey } from "@/lib/me-link";
-import { getCreation, getGuest, hasEmail } from "@/lib/guests";
+import { meKey } from "@/lib/me-link";
+import { getCreation } from "@/lib/guests";
 import { getOrder, type QueueItem } from "@/lib/booth-queue";
 import { MAX_SHEETS, sheetTotal } from "@/lib/studio-price";
-import { recordStudioOrder, studioOn } from "@/lib/studio";
+import { getStudioSheet, recordStudioOrder, studioOn } from "@/lib/studio";
+import { linkOwner } from "@/lib/studio-guest";
+import { deckLook } from "@/lib/studio-themes";
 import { getStripe } from "@/lib/stripe";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
-
 
 const okUrl = (u: unknown): u is string => {
   try {
@@ -23,60 +24,82 @@ const origin = (req: NextRequest) => {
   return `${req.headers.get("x-forwarded-proto") || "https"}://${req.headers.get("x-forwarded-host") || req.headers.get("host")}`;
 };
 
+type Line =
+  | { party: string; qty: number } // a sheet from the booth, reprinted exactly
+  | { sheet: number; qty: number; items: unknown; preview?: unknown }; // a sheet made on the page
+
+/** One sheet's stickers, checked: inside the printable area, our images only. */
+function cleanItems(raw: unknown): QueueItem[] | null {
+  const list = Array.isArray(raw) ? raw.slice(0, 16) : [];
+  const out: QueueItem[] = [];
+  for (const it of list as Record<string, unknown>[]) {
+    const n = Number(it.n), x = Number(it.x), y = Number(it.y), w = Number(it.w), h = Number(it.h);
+    if (!okUrl(it.url) || ![n, x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 3.95 || y + h > 6.75) return null;
+    out.push({ n, url: it.url, x, y, w, h, ...(it.brand ? { brand: true } : {}) });
+  }
+  return out.filter((i) => !i.brand).length ? out : null;
+}
+
 /**
- * Order sheets from the studio: Stripe Checkout (with a US shipping address). The order waits in
- * the owner's mail queue (/booth/mail/<key>) until they print it by hand and mail it.
+ * Check out a bag of sheets from a guest's page: Stripe Checkout (US shipping, Apple Pay / card),
+ * priced on the total number of sheets. The order waits in the owner's mail queue
+ * (/booth/mail/<key>) until they print it by hand and mail it. POST { k, cart: Line[] } → { url }
  */
 export async function POST(req: NextRequest) {
   if (!studioOn() || !process.env.STRIPE_SECRET_KEY) return NextResponse.json({ error: "Ordering isn't available right now" }, { status: 503 });
   if (!checkRateLimit(`me-order:${getClientIP(req)}`, 20, 3600_000).allowed) return NextResponse.json({ error: "Too many tries" }, { status: 429 });
-  const { k, items: raw, sheets: rawSheets, reprint, preview: rawPreview } = (await req.json().catch(() => ({}))) as { k?: string; items?: unknown; sheets?: unknown; reprint?: unknown; preview?: unknown };
-  const orderId = orderFromKey(k);
-  const creation = orderId ? await getCreation(orderId) : null;
-  if (!orderId || !creation?.guestId) return NextResponse.json({ error: "This link isn't valid" }, { status: 404 });
-  const guest = await getGuest(creation.guestId);
-  if (!guest || !hasEmail(guest.email)) return NextResponse.json({ error: "Add your email first", needAccount: true }, { status: 403 });
+  const { k, cart } = (await req.json().catch(() => ({}))) as { k?: string; cart?: Line[] };
+  const o = await linkOwner(k);
+  if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
+  if (!Array.isArray(cart) || !cart.length) return NextResponse.json({ error: "Your bag is empty" }, { status: 400 });
 
-  const sheets = Math.max(1, Math.min(MAX_SHEETS, Math.floor(Number(rawSheets) || 1)));
+  // every copy of every sheet, in order; sheet index s is the printed page
   const items: QueueItem[] = [];
+  const lines: { label: string; preview: string | null; qty: number }[] = [];
   let frame: string | null = null;
-  let preview: string | null = okUrl(rawPreview) ? rawPreview : null;
-  if (typeof reprint === "string") {
-    // the exact sheet from the party, as it went to the printer (only the guest's own)
-    const original = await getCreation(reprint);
-    preview = original?.sheets[0] ?? null;
-    const queued = original?.guestId === guest.id ? await getOrder(reprint) : null;
-    if (!queued) return NextResponse.json({ error: "Couldn't find that sheet, message us and we'll sort it" }, { status: 404 });
-    items.push(...queued.items.filter((it) => (it.sheet ?? 0) === 0).map((it) => ({ ...it, sheet: undefined })));
-    frame = queued.frame ?? null;
-  }
-  const list = items.length ? [] : Array.isArray(raw) ? raw.slice(0, 16) : [];
-  for (const it of list as Record<string, unknown>[]) {
-    const n = Number(it.n), x = Number(it.x), y = Number(it.y), w = Number(it.w), h = Number(it.h);
-    if (!okUrl(it.url) || ![n, x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 3.95 || y + h > 6.75) {
-      return NextResponse.json({ error: "Something's off with that sheet, rebuild it and try again" }, { status: 400 });
+  let count = 0;
+  for (const line of cart.slice(0, MAX_SHEETS)) {
+    const qty = Math.max(1, Math.min(MAX_SHEETS, Math.floor(Number(line.qty) || 1)));
+    let sheetItems: QueueItem[] | null = null;
+    let label = "Sheet";
+    let preview: string | null = null;
+    if ("party" in line) {
+      // only the guest's own booth sheets
+      const original = await getCreation(String(line.party));
+      const mine = original && (original.orderId === o.orderId || (o.guestId && original.guestId === o.guestId));
+      const queued = mine ? await getOrder(original.orderId) : null;
+      if (!queued) return NextResponse.json({ error: "Couldn't find your party sheet, message us and we'll sort it" }, { status: 404 });
+      sheetItems = queued.items.filter((it) => (it.sheet ?? 0) === 0).map((it) => ({ ...it, sheet: undefined }));
+      frame = queued.frame ?? frame;
+      label = "Party sheet";
+      preview = original?.sheets[0] ?? null;
+    } else {
+      const sheet = await getStudioSheet(Number(line.sheet), o.ownerId, o.orderId);
+      if (!sheet) return NextResponse.json({ error: "Couldn't find that sheet" }, { status: 404 });
+      sheetItems = cleanItems(line.items);
+      label = sheet.label ?? deckLook(sheet.look)?.name ?? "Sheet";
+      preview = sheet.sheetUrl ?? (okUrl(line.preview) ? line.preview : null);
     }
-    items.push({ n, url: it.url, x, y, w, h, ...(it.brand ? { brand: true } : {}) });
+    if (!sheetItems) return NextResponse.json({ error: "Something's off with a sheet, try again" }, { status: 400 });
+    for (let c = 0; c < qty && count < MAX_SHEETS; c++, count++) items.push(...sheetItems.map((it) => ({ ...it, sheet: count })));
+    lines.push({ label, preview, qty });
   }
-  if (items.filter((i) => !i.brand).length < 1) return NextResponse.json({ error: "Add some stickers to your sheet" }, { status: 400 });
-
+  // the event's trim only fits booth sheets; a mixed bag prints without it
+  if (!cart.every((l) => "party" in l)) frame = null;
+  const sheets = count;
+  const amount = sheetTotal(sheets);
   const queueId = randomUUID();
-  const productId = Array(sheets).fill("pose").join("+");
-  const key = meKey(orderId);
+  const key = meKey(o.orderId);
   const session = await getStripe().checkout.sessions.create({
     mode: "payment",
-    customer_email: guest.email,
-    line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: sheetTotal(sheets), product_data: { name: `MeSticker · ${sheets} custom sticker sheet${sheets === 1 ? "" : "s"}`, description: "Printed and kiss-cut by us, mailed free in the US" } } }],
+    ...(o.email ? { customer_email: o.email } : {}),
+    line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: amount, product_data: { name: `MeSticker · ${sheets} sticker sheet${sheets === 1 ? "" : "s"}`, description: lines.map((l) => `${l.qty}× ${l.label}`).join(", ") + " · printed by us, mailed free in the US" } } }],
     shipping_address_collection: { allowed_countries: ["US"] },
-    metadata: { source: "booth", kind: "studio", sheets: productId, queueId, orderId, guestId: guest.id },
-    payment_intent_data: { metadata: { source: "studio", queueId, orderId } },
+    metadata: { source: "booth", kind: "studio", sheets: Array(sheets).fill("pose").join("+"), queueId, orderId: o.orderId, guestId: o.guestId ?? "" },
+    payment_intent_data: { metadata: { source: "studio", queueId, orderId: o.orderId } },
     success_url: `${origin(req)}/me/${key}?paid={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin(req)}/me/${key}`,
   });
-  // held in the owner's mail queue: once paid, they print it by hand and mail it
-  await recordStudioOrder({
-    sessionId: session.id, guestId: guest.id, orderId, queueId, sheets, frame, preview, email: guest.email, amount: sheetTotal(sheets),
-    items: Array.from({ length: sheets }, (_, s) => items.map((it) => ({ ...it, sheet: s }))).flat(),
-  });
+  await recordStudioOrder({ sessionId: session.id, guestId: o.ownerId, orderId: o.orderId, queueId, sheets, frame, preview: lines[0]?.preview ?? null, email: o.email, amount, items, lines });
   return NextResponse.json({ url: session.url });
 }

@@ -50,3 +50,92 @@ export function ideaPrompt(idea: string) {
 export function lookPrompt(look: StudioLook) {
   return look.kind === "style" ? resolvePresetPrompt(look.id).prompt : ideaPrompt(look.idea ?? look.name);
 }
+
+// ---------------------------------------------------------------- the swipe deck
+
+/**
+ * The ready-made styles every guest swipes through on their page, drawn ahead of time (their main
+ * sticker) so nothing waits. Each one should look great, flatter them and keep them recognizable.
+ */
+export interface DeckLook { id: string; name: string; tagline: string; prompt: string; poses: string[] }
+
+const DIE_CUT = " Clean die-cut sticker: the subject isolated on a fully transparent background, crisp clean edges, a subtle soft shadow on the character only. No background scene, no frame, no border, no text, letters or logos anywhere.";
+const LIKENESS =
+  " Their face must be instantly recognizable to friends: keep their exact face shape, eyes and eye color, eyebrows, nose, lips and smile, skin tone, hairstyle, hair color and any facial hair or glasses. Flattering and polished, never goofy or distorted.";
+const CROWD = " If there are several people in the photo, draw every one of them together, each recognizable.";
+/** premium semi-realistic caricature: the look guests liked best */
+const caricature = (theme: string) =>
+  `Transform this photo into a premium semi-realistic caricature sticker of this exact person (or people), like a high-end illustrated portrait by a top caricature artist: a slightly larger head on a natural body, realistic soft shading and lighting, richly detailed hair, skin and fabric, warm and vibrant colors.${LIKENESS}${CROWD} Theme and outfit: ${theme}.${DIE_CUT}`;
+const pose = (p: string) => `${p}. Full body, just the character and their prop.`;
+
+export const DECK: DeckLook[] = [
+  {
+    id: "holiday",
+    name: "Holiday",
+    tagline: "Cozy, festive and very you",
+    prompt: caricature("cozy festive Christmas: a chunky knit holiday sweater or elegant velvet, a Santa hat, warm twinkling string lights draped over the shoulders, holding a steaming mug of cocoa, a big genuine smile"),
+    poses: [
+      "chugging a giant mug of eggnog with a big whipped-cream mustache, eyes wide and delighted",
+      "hopelessly tangled in a string of glowing Christmas lights, a funny 'oops' face",
+      "wearing felt reindeer antlers and a red nose, cheeky grin, double thumbs up",
+      "belting out a carol from a songbook, eyes closed, mouth wide open",
+      "sneaking a gingerbread cookie behind their back with a guilty side-eye",
+      "shaking a wrapped present next to their ear, squinting suspiciously",
+      "snuggled in a plaid blanket with a mug of cocoa, blissfully happy",
+    ].map(pose),
+  },
+  {
+    id: "chibi",
+    name: "Chibi",
+    tagline: "Big head, big heart",
+    prompt: resolvePresetPrompt("chibi").prompt,
+    poses: [
+      "heart eyes, hands clasped, totally in love",
+      "laughing so hard they're crying, clutching their belly",
+      "too cool in dark sunglasses, arms crossed, smug smirk",
+      "peace sign next to the face with a wink",
+      "jumping for joy with both arms up, confetti around",
+      "shocked face, hands on cheeks, mouth wide open",
+      "flexing a bicep proudly, confident grin",
+    ].map(pose),
+  },
+  {
+    id: "simpsons",
+    name: "Simpsons",
+    tagline: "Welcome to Springfield",
+    prompt: resolvePresetPrompt("simpsons").prompt,
+    poses: [
+      "biting into a giant pink frosted donut with sprinkles, blissful face",
+      "a dramatic facepalm with an exasperated groan face",
+      "lounging on a comfy couch with a TV remote, totally relaxed",
+      "riding a skateboard, hair blowing back, big grin",
+      "sipping a giant soda through a long straw",
+      "sneaking away on tiptoes with a guilty grin",
+      "waving hello with a huge toothy smile",
+    ].map(pose),
+  },
+  {
+    id: "glam",
+    name: "Glam",
+    tagline: "Your night-out era",
+    prompt: caricature("a glamorous night out: a sleek, stylish party outfit with a touch of sparkle, holding a cocktail, a confident, camera-ready pose and a big smile"),
+    poses: [
+      "clinking two champagne glasses, laughing",
+      "blowing a kiss while wearing sunglasses",
+      "popping a champagne bottle, bubbles spraying",
+      "taking a mirror selfie with a phone, striking a pose",
+      "dancing with both arms up, mid-groove",
+      "lounging inside a giant martini glass",
+      "strutting with shopping bags over one arm",
+    ].map(pose),
+  },
+];
+export const deckLook = (id: unknown) => DECK.find((d) => d.id === id);
+/** A pose sticker for a deck look (same look as its main sticker). */
+export const deckPosePrompt = (d: DeckLook, p: string, people: number) =>
+  `${d.prompt} Pose and expression for this sticker: ${p}${people > 1 ? ` Draw all ${people} people from the photo together in this pose.` : " Same person, same hairstyle, fully recognizable."} No text, captions or letters anywhere.`;
+
+/** A guest's own idea, drawn in the semi-realistic caricature look. */
+export const customPrompt = (idea: string) => caricature(idea);
+export const customPoses = (idea: string) =>
+  ["big thumbs up with a huge grin", "laughing out loud, eyes squeezed shut", "jumping for joy, arms up", "too cool in sunglasses, arms crossed", "heart eyes, hands clasped", "dancing mid-groove, one arm up", "peace sign with a wink"].map((p) => pose(`${p}, in the theme: ${idea}`));
