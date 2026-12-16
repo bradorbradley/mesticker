@@ -6,6 +6,7 @@ import { getDb, dbOn } from "@/lib/db";
 import { generatePrint } from "@/lib/generation";
 import { composeSheet } from "@/lib/sheet-composer";
 import { uploadImage } from "@/lib/storage";
+import { confirmStudioOrder } from "@/lib/studio-notify";
 
 interface CartBlobItem {
   composedImageUrl: string;
@@ -110,6 +111,18 @@ export async function POST(request: NextRequest) {
     if (event.type === "payment_intent.succeeded") {
       const paymentIntent = event.data.object;
       const meta = paymentIntent.metadata;
+
+      // Guest-page mail orders: mark paid in the owner's mail queue and alert them, even if the
+      // guest closed the tab before Stripe sent them back. Never goes to Printful.
+      if (meta?.source === "studio") {
+        try {
+          const list = await stripe.checkout.sessions.list({ payment_intent: paymentIntent.id, limit: 1 });
+          if (list.data[0]) await confirmStudioOrder(list.data[0].id);
+        } catch (e) {
+          console.error("[webhook] studio confirm failed:", e);
+        }
+        return NextResponse.json({ received: true });
+      }
 
       // Booth sales print on-site; nothing to fulfill here.
       if (meta?.source === "booth") {

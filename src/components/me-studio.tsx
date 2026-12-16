@@ -218,11 +218,15 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
         const raw = recipeSrcs(s);
         if (raw.some((u) => !u)) throw new Error("Your sheet is still being drawn, one moment!");
         // each sticker goes up with its white edge, so the printer cuts around it
-        const up = new Map<string, { url: string; src: string }>();
-        for (const u of Array.from(new Set(raw as string[]))) {
-          const b = await bordered(u);
-          up.set(u, { url: (await post<{ url: string }>("/api/upload", { image: b })).url, src: b });
-        }
+        // all stickers border and upload at once, not one after another
+        const up = new Map<string, { url: string; src: string }>(
+          await Promise.all(
+            Array.from(new Set(raw as string[])).map(async (u) => {
+              const b = await bordered(u);
+              return [u, { url: (await post<{ url: string }>("/api/upload", { image: b })).url, src: b }] as const;
+            }),
+          ),
+        );
         const slots = [...(raw as string[]).map((u) => up.get(u)!), { url: PILL, src: PILL }];
         const items = await Promise.all(slots.map(async (f, i) => ({ n: i + 1, url: f.url, ...slotPlacement("pack13", i, await trimmedAspect(f.src)), ...(i === slots.length - 1 ? { brand: true } : {}) })));
         const pic = pics[s.id];
@@ -343,8 +347,8 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
             )}
 
             <div className="shrink-0 px-5 pb-5 pt-4">
-              <button onClick={startNew} className={GHOST}>
-                <Sparkles size={18} /> {left ? "Make a new sheet in any style" : "Order a sheet to unlock 5 more"}
+              <button onClick={() => (left ? startNew() : buy())} disabled={!left && (ordering || !shown)} className={GHOST}>
+                <Sparkles size={18} /> {left ? "Make a new sheet in any style" : `Buy this sheet to unlock 5 more styles`}
               </button>
             </div>
           </>

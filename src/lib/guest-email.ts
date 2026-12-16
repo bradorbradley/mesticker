@@ -1,3 +1,4 @@
+import { meKey } from "@/lib/me-link";
 import { getCreation, getGuest, markEmailed, type Creation, type Guest } from "@/lib/guests";
 import { hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
@@ -17,6 +18,12 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export function guestEmail(guest: Guest, c: Creation) {
   const event = getPartyEvent(c.event);
   const gallery = `${SITE}/my/${guest.token}`;
+  let studio: string | null = null;
+  try {
+    studio = `${SITE}/me/${meKey(c.orderId)}`;
+  } catch {
+    studio = null;
+  }
   const unsub = `${SITE}/api/events/unsubscribe?t=${guest.token}`;
   const hi = guest.name ? `${esc(guest.name.split(" ")[0])}, here` : "Here";
   const extras = c.stickers.filter((u) => u !== c.stickerUrl).slice(0, 15);
@@ -28,6 +35,7 @@ export function guestEmail(guest: Guest, c: Creation) {
   ${extras.length ? `<div style="margin:12px 0">${extras.map((u) => `<a href="${u}"><img src="${u}" alt="Sticker" width="120" style="width:120px;height:auto;margin:6px" /></a>`).join("")}</div>` : ""}
   ${c.sheets[0] ? `<p style="margin:18px 0 6px;color:#5d5b72">Your sticker sheet:</p><img src="${c.sheets[0]}" alt="Your sticker sheet" width="260" style="max-width:70%;height:auto;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.15)" />` : ""}
   <p style="margin:22px 0"><a href="${gallery}" style="background:#7c5cfc;color:#fff;padding:14px 26px;border-radius:999px;text-decoration:none;font-weight:bold">See and save all your stickers</a></p>
+  ${studio ? `<p style="margin:0 0 22px"><a href="${studio}" style="color:#7c5cfc;font-weight:bold">Order more sheets or make new styles</a></p>` : ""}
   <p style="color:#5d5b72;font-size:14px">Your sticker character can go on mugs, shirts and more. Make more anytime at <a href="${SITE}" style="color:#7c5cfc">mesticker.fun</a>.</p>
   <p style="color:#9c99a6;font-size:11px;margin-top:28px;line-height:1.5">You're getting this because you signed up at the MeSticker booth.
   ${guest.marketingConsent && !guest.unsubscribedAt ? `<a href="${unsub}" style="color:#9c99a6">Unsubscribe from offers</a> · ` : ""}<a href="${SITE}/privacy" style="color:#9c99a6">Privacy</a> · Questions or delete my data: ${LEGAL.email}<br/>${LEGAL.business}</p>
