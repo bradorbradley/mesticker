@@ -24,6 +24,13 @@ function ensure() {
         ADD COLUMN IF NOT EXISTS items JSONB, ADD COLUMN IF NOT EXISTS frame TEXT, ADD COLUMN IF NOT EXISTS preview TEXT,
         ADD COLUMN IF NOT EXISTS email TEXT, ADD COLUMN IF NOT EXISTS amount INT, ADD COLUMN IF NOT EXISTS ship JSONB,
         ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS printed_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMPTZ`)
+      .then(() => sql`CREATE TABLE IF NOT EXISTS studio_sheets (
+        id BIGSERIAL PRIMARY KEY, guest_id TEXT NOT NULL, order_id TEXT NOT NULL, look TEXT NOT NULL, label TEXT,
+        photo_url TEXT NOT NULL, people INT NOT NULL DEFAULT 1, hero TEXT, poses JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ideas JSONB NOT NULL DEFAULT '[]'::jsonb, sheet_url TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+      .then(() => sql`CREATE INDEX IF NOT EXISTS studio_sheets_guest ON studio_sheets (guest_id)`)
+      .then(() => sql`CREATE TABLE IF NOT EXISTS studio_guest_photos (
+        id BIGSERIAL PRIMARY KEY, guest_id TEXT NOT NULL, url TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (guest_id, url))`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       .catch((e) => {
         ready = null;
@@ -148,4 +155,74 @@ export async function studioPhoto(orderId: string): Promise<string | null> {
 export async function setStudioPhoto(orderId: string, url: string) {
   await ensure();
   await getDb()`INSERT INTO studio_photos (order_id, url) VALUES (${orderId}, ${url}) ON CONFLICT (order_id) DO UPDATE SET url = EXCLUDED.url, updated_at = NOW()`;
+}
+
+// ---------------------------------------------------------------- sheets made in the studio
+
+/** Free sheets per account, and how many more each paid order unlocks. */
+export const SHEET_LIMIT = Number(process.env.STUDIO_SHEET_LIMIT) || 5;
+export const SHEETS_PER_ORDER = 5;
+
+export interface StudioSheet {
+  id: number; look: string; label: string | null; photoUrl: string; people: number; hero: string | null;
+  poses: (string | null)[]; ideas: string[]; sheetUrl: string | null; createdAt: string;
+}
+const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
+  id: Number(r.id), look: String(r.look), label: (r.label as string) ?? null, photoUrl: String(r.photo_url), people: Number(r.people) || 1,
+  hero: (r.hero as string) || null, poses: (r.poses as (string | null)[]) ?? [], ideas: (r.ideas as string[]) ?? [],
+  sheetUrl: (r.sheet_url as string) || null, createdAt: new Date(r.created_at as string).toISOString(),
+});
+
+/** Finished sheets (hero drawn), newest first. */
+export async function studioSheets(guestId: string): Promise<StudioSheet[]> {
+  await ensure();
+  const rows = await getDb()`SELECT * FROM studio_sheets WHERE guest_id = ${guestId} AND hero IS NOT NULL ORDER BY created_at DESC`;
+  return rows.map((r) => sheetFrom(r as Record<string, unknown>));
+}
+export async function getStudioSheet(id: number, guestId: string): Promise<StudioSheet | null> {
+  await ensure();
+  const [r] = await getDb()`SELECT * FROM studio_sheets WHERE id = ${id} AND guest_id = ${guestId}`;
+  return r ? sheetFrom(r as Record<string, unknown>) : null;
+}
+/** How many new sheets this guest may still make: the free ones plus more for each paid order. */
+export async function sheetsLeft(guestId: string): Promise<{ used: number; allowed: number }> {
+  await ensure();
+  const sql = getDb();
+  const [u] = await sql`SELECT COUNT(*)::int AS n FROM studio_sheets WHERE guest_id = ${guestId}`;
+  const [p] = await sql`SELECT COUNT(*)::int AS n FROM studio_orders WHERE guest_id = ${guestId} AND status <> 'pending'`;
+  return { used: Number(u.n), allowed: SHEET_LIMIT + SHEETS_PER_ORDER * Number(p.n) };
+}
+/** Start a sheet if they have one left; null when they've used them all. */
+export async function reserveSheet(o: { guestId: string; orderId: string; look: string; label: string | null; photoUrl: string; people: number; ideas: string[] }): Promise<number | null> {
+  const { allowed } = await sheetsLeft(o.guestId);
+  const rows = await getDb()`
+    INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, ideas, poses)
+    SELECT ${o.guestId}, ${o.orderId}, ${o.look}, ${o.label}, ${o.photoUrl}, ${o.people}, ${JSON.stringify(o.ideas)}::jsonb, ${JSON.stringify(o.ideas.map(() => null))}::jsonb
+    WHERE (SELECT COUNT(*) FROM studio_sheets WHERE guest_id = ${o.guestId}) < ${allowed}
+    RETURNING id`;
+  return rows.length ? Number(rows[0].id) : null;
+}
+export async function setSheetHero(id: number, url: string) {
+  await getDb()`UPDATE studio_sheets SET hero = ${url} WHERE id = ${id}`;
+}
+/** A failed first sticker doesn't count against them. */
+export async function dropSheet(id: number) {
+  await getDb()`DELETE FROM studio_sheets WHERE id = ${id} AND hero IS NULL`;
+}
+export async function setSheetPose(id: number, i: number, url: string) {
+  await getDb()`UPDATE studio_sheets SET poses = jsonb_set(poses, ${`{${i}}`}::text[], to_jsonb(${url}::text)) WHERE id = ${id}`;
+}
+export async function setSheetImage(id: number, guestId: string, url: string) {
+  await getDb()`UPDATE studio_sheets SET sheet_url = ${url} WHERE id = ${id} AND guest_id = ${guestId}`;
+}
+
+/** Photos a guest added (uploaded or taken in the studio), newest first. */
+export async function guestPhotos(guestId: string): Promise<string[]> {
+  await ensure();
+  const rows = await getDb()`SELECT url FROM studio_guest_photos WHERE guest_id = ${guestId} ORDER BY created_at DESC LIMIT 12`;
+  return rows.map((r) => String(r.url));
+}
+export async function addGuestPhoto(guestId: string, url: string) {
+  await ensure();
+  await getDb()`INSERT INTO studio_guest_photos (guest_id, url) VALUES (${guestId}, ${url}) ON CONFLICT DO NOTHING`;
 }
