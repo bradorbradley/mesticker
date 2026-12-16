@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   try {
     source ??= (await studioSource(o.orderId, photoUrl))!;
     const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable.` : "";
-    const hero = await drawSticker(source, look.prompt + crowd, "print");
+    const hero = await drawSticker(source, look.prompt + (look.hero ?? "") + crowd, "print");
     await setSheetHero(slot, hero);
     return NextResponse.json({
       sheet: { id: slot, look: look.id, label: null, photoUrl, people, hero, poses: look.poses.map(() => null), ideas: look.poses, sheetUrl: null, createdAt: new Date().toISOString(), bonus: true },
