@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Check, ChevronDown, ChevronUp, Loader2, Minus, Plus, Sparkles, Truck, Wand2, X } from "lucide-react";
+import { Camera, Check, ImagePlus, ChevronDown, ChevronUp, Loader2, Minus, Plus, Sparkles, Truck, Wand2, X } from "lucide-react";
 import Link from "next/link";
 import CameraCapture from "@/components/camera-capture";
 import { addStickerBorder, composePrintSheet, slotPlacement, trimmedAspect } from "@/lib/booth-print";
@@ -144,6 +144,13 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
   const [idea, setIdea] = useState("");
   const [selfie, setSelfie] = useState<string | null>(null);
   const [camera, setCamera] = useState(false);
+  // photos they've uploaded or taken here (newest first); the chosen one is `selfie`
+  const [photos, setPhotos] = useState<string[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const addPhoto = (src: string) => {
+    setPhotos((p) => [src, ...p.filter((x) => x !== src)].slice(0, 6));
+    setSelfie(src);
+  };
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<string | null>(null);
   const [justMade, setJustMade] = useState(false);
@@ -337,34 +344,52 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
             <span className="rounded-full border-[1.5px] border-[#eee8ff] bg-white px-3 py-1 text-[12px] font-bold">{left} free left</span>
           </div>
 
-          <div className="mt-3 text-[13px] font-extrabold uppercase tracking-wide text-[#8b84a0]">1 · Photo</div>
+          <div className="mt-3 text-[13px] font-extrabold uppercase tracking-wide text-[#8b84a0]">1 · Photo: the booth one or your own</div>
           <div className="mt-2 grid grid-cols-2 gap-2.5">
-            <button onClick={() => setSelfie(null)} className={cn("flex items-center gap-2 rounded-[18px] bg-white p-2 text-left text-[13px] font-extrabold", !selfie ? "border-[2.5px] border-[#7C5CFC]" : "border-2 border-[#eee8ff]")}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {photoUrl && <img src={photoUrl} alt="" className="h-11 w-11 rounded-xl object-cover" />}
-              <span>
-                Booth photo
-                <br />
-                <span className="text-[#7C5CFC]">{!selfie ? "✓ using this" : "use this"}</span>
-              </span>
+            <button onClick={() => fileRef.current?.click()} className="flex h-14 items-center justify-center gap-2 rounded-[18px] border-2 border-[#d9d0ff] bg-white text-[15px] font-extrabold text-[#7C5CFC]">
+              <ImagePlus size={20} /> Upload a photo
             </button>
-            <button onClick={() => setCamera(true)} className={cn("flex items-center justify-center gap-2 rounded-[18px] bg-white p-2 text-[13px] font-extrabold text-[#7C5CFC]", selfie ? "border-[2.5px] border-[#7C5CFC]" : "border-2 border-dashed border-[#d9d0ff]")}>
-              {selfie ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={selfie} alt="" className="h-11 w-11 rounded-xl object-cover" />
-                  <span className="text-left text-[#1d1530]">
-                    New photo
-                    <br />
-                    <span className="text-[#7C5CFC]">✓ using this</span>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Camera size={18} /> Take new photo
-                </>
-              )}
+            <button onClick={() => setCamera(true)} className="flex h-14 items-center justify-center gap-2 rounded-[18px] border-2 border-[#d9d0ff] bg-white text-[15px] font-extrabold text-[#7C5CFC]">
+              <Camera size={20} /> Take a photo
             </button>
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              const data = await new Promise<string>((res, rej) => {
+                const r = new FileReader();
+                r.onload = () => res(String(r.result));
+                r.onerror = rej;
+                r.readAsDataURL(f);
+              }).catch(() => null);
+              if (data) addPhoto(await shrink(data));
+            }}
+          />
+          {/* every photo they can start from: the booth one, plus any they've added; tap to pick */}
+          <div className="-mx-5 mt-2.5 flex gap-2.5 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
+            {[...(photoUrl ? [{ src: photoUrl, booth: true }] : []), ...photos.map((src) => ({ src, booth: false }))].map(({ src, booth }) => {
+              const on = booth ? !selfie : selfie === src;
+              return (
+                <button key={src.slice(-40)} onClick={() => setSelfie(booth ? null : src)} className="w-[84px] flex-none text-center">
+                  <div className={cn("relative h-[84px] overflow-hidden rounded-2xl bg-white", on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/10")}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={src} alt="" className="h-full w-full object-cover" />
+                    {on && (
+                      <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#7C5CFC] text-white">
+                        <Check size={12} strokeWidth={3} />
+                      </span>
+                    )}
+                  </div>
+                  <div className={cn("mt-1 text-[11px] font-bold", on ? "text-[#7C5CFC]" : "text-[#8b84a0]")}>{booth ? "Booth photo" : "Your photo"}</div>
+                </button>
+              );
+            })}
           </div>
 
           <div className="mt-4 text-[13px] font-extrabold uppercase tracking-wide text-[#8b84a0]">2 · Style</div>
@@ -451,7 +476,7 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
             <X size={22} />
           </button>
           <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center p-4">
-            <CameraCapture onCapture={(img) => { setSelfie(img); setCamera(false); }} />
+            <CameraCapture onCapture={async (img) => { setCamera(false); addPhoto(await shrink(img)); }} />
           </div>
         </div>
       )}
