@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { orderFromKey } from "@/lib/me-link";
 import { getCreation } from "@/lib/guests";
-import { claimPreview, releaseGeneration, fillGeneration, studioOn } from "@/lib/studio";
+import { claimPreview, releaseGeneration, fillGeneration, studioOn, studioPhoto } from "@/lib/studio";
 import { PREVIEW_LOOKS, lookById, lookPrompt } from "@/lib/studio-themes";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   if (slot === "pending") return NextResponse.json({ pending: true });
   if (typeof slot !== "number") return NextResponse.json({ url: slot.url, look: look.id });
   try {
-    const source = await studioSource(orderId, creation.photoUrl);
+    const source = await studioSource(orderId, (await studioPhoto(orderId).catch(() => null)) ?? creation.photoUrl);
     if (!source) throw new Error("no photo");
     const url = await drawSticker(source, lookPrompt(look));
     await fillGeneration(slot, url);
