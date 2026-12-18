@@ -139,6 +139,8 @@ export const DECK: DeckLook[] = [
     ].map(pose),
   },
 ];
+/** stand-in poses when the image model refuses one */
+export const SAFE_POSES = ["big thumbs up with a huge grin", "waving hello with a big smile", "peace sign with a wink", "laughing happily", "arms crossed, confident smile", "jumping for joy", "pointing at the viewer with a grin"].map((p) => `${p}. Full body, just the character.`);
 export const deckLook = (id: unknown) => DECK.find((d) => d.id === id);
 /** A pose sticker for a deck look (same look as its main sticker). */
 export const deckPosePrompt = (d: DeckLook, p: string, people: number) =>

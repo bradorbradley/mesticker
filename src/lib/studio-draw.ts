@@ -24,7 +24,15 @@ export async function studioSource(orderId: string, boothPhoto: string | null, s
 
 /** Draw one sticker and store it; returns its public url. */
 export async function drawSticker(source: string, prompt: string, tier: Tier = "preview"): Promise<string> {
-  const out = await generateSticker(source, prompt, tier);
+  let out;
+  try {
+    out = await generateSticker(source, prompt, tier);
+  } catch (e) {
+    // the high-quality model refuses some photos the standard one draws fine
+    if (tier !== "print") throw e;
+    out = await generateSticker(source, prompt, "preview");
+    tier = "preview";
+  }
   recordGeneration(tier === "print" ? "print" : "preview");
   return out.image.startsWith("data:") ? await uploadImage(out.image) : out.image;
 }
