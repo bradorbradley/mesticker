@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { orderFromKey } from "@/lib/me-link";
 import { getCreation, getGuest, hasEmail } from "@/lib/guests";
-import { STUDIO_LIMIT, fillGeneration, releaseGeneration, reserveGeneration, studioOn } from "@/lib/studio";
+import { STUDIO_LIMIT, fillGeneration, releaseGeneration, reserveGeneration, studioOn, studioPhoto } from "@/lib/studio";
 import { ideaPrompt, lookById, lookPrompt } from "@/lib/studio-themes";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
 import { moderatePrompt } from "@/lib/moderation";
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
 
   let source: string | null;
   try {
-    source = await studioSource(orderId, creation.photoUrl, photo);
+    source = await studioSource(orderId, (await studioPhoto(orderId).catch(() => null)) ?? creation.photoUrl, photo);
   } catch {
     return NextResponse.json({ error: "Couldn't read that photo, try another" }, { status: 400 });
   }

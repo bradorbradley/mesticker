@@ -9,12 +9,15 @@ import { uploadImage } from "@/lib/storage";
 import { recordGeneration } from "@/lib/spend-tracker";
 
 
-/** The photo a studio sticker starts from: a new selfie, else the owner-picked photo, else the booth photo. */
-export async function studioSource(orderId: string, boothPhoto: string | null, selfie?: unknown): Promise<string | null> {
+/**
+ * The photo a sticker starts from, ready to send: a new selfie if given, else the photo asked for
+ * (a sheet's own photo always wins), else the owner-picked photo for this order.
+ */
+export async function studioSource(orderId: string, photoUrl: string | null, selfie?: unknown): Promise<string | null> {
   let buf: Buffer;
   if (typeof selfie === "string" && selfie.startsWith("data:image/")) buf = await loadImageBuffer(selfie);
   else {
-    const url = (await studioPhoto(orderId).catch(() => null)) ?? boothPhoto;
+    const url = photoUrl ?? (await studioPhoto(orderId).catch(() => null));
     if (!url) return null;
     buf = await loadImageBuffer(url);
   }

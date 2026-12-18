@@ -221,6 +221,17 @@ export async function dropSheet(id: number) {
 export async function setSheetPose(id: number, i: number, url: string) {
   await getDb()`UPDATE studio_sheets SET poses = jsonb_set(poses, ${`{${i}}`}::text[], to_jsonb(${url}::text)) WHERE id = ${id}`;
 }
+/** Owner: clear a sheet's drawings so it's drawn again (same photo, same idea). */
+export async function clearSheet(id: number) {
+  await ensure();
+  await getDb()`UPDATE studio_sheets SET hero = NULL, poses = (SELECT jsonb_agg(NULL::text) FROM jsonb_array_elements(ideas)), sheet_url = NULL, items = NULL WHERE id = ${id}`;
+}
+/** Owner: delete a sheet (e.g. a broken duplicate); it no longer counts against the guest. */
+export async function deleteSheet(id: number) {
+  await ensure();
+  await getDb()`DELETE FROM studio_sheets WHERE id = ${id}`;
+}
+
 /** The finished sheet: its picture and its print layout. */
 export async function setSheetFinal(id: number, sheetUrl: string, items: unknown[]) {
   await getDb()`UPDATE studio_sheets SET sheet_url = ${sheetUrl}, items = ${JSON.stringify(items)}::jsonb WHERE id = ${id}`;

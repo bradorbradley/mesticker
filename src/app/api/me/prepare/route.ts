@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ownerAuthorized } from "@/lib/owner-auth";
 import { getCreation } from "@/lib/guests";
-import { claimDeckSheet, deckOrderPeople, dropSheet, resetDeckSheet, setSheetHero, setSheetPose, sheetById, studioOn, studioPhoto } from "@/lib/studio";
-import { DECK, SAFE_POSES, deckPosePrompt } from "@/lib/studio-themes";
+import { clearSheet, deleteSheet, getStudioSheet, claimDeckSheet, deckOrderPeople, dropSheet, resetDeckSheet, setSheetHero, setSheetPose, sheetById, studioOn, studioPhoto } from "@/lib/studio";
+import { DECK, SAFE_POSES, customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
 import { drawSticker, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
 import { countPeople } from "@/lib/vision";
 import { meKey } from "@/lib/me-link";
@@ -17,12 +17,47 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest) {
   if (!(await ownerAuthorized(req))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (!studioOn()) return NextResponse.json({ error: "Not available" }, { status: 503 });
-  const { orderId, looks, reset } = (await req.json().catch(() => ({}))) as { orderId?: string; looks?: string[]; reset?: boolean };
+  const { orderId, looks, reset, redraw, remove } = (await req.json().catch(() => ({}))) as { orderId?: string; looks?: string[]; reset?: boolean; redraw?: number[]; remove?: number[] };
   const creation = typeof orderId === "string" ? await getCreation(orderId) : null;
   if (!orderId || !creation) return NextResponse.json({ error: "no such order" }, { status: 404 });
   const photoUrl = (await studioPhoto(orderId).catch(() => null)) ?? creation.photoUrl;
   if (!photoUrl) return NextResponse.json({ error: "no photo" }, { status: 400 });
   const ownerId = creation.guestId ?? `order:${orderId}`;
+
+  // owner fixes to sheets the guest made: delete broken ones, or draw them again from their own photo
+  if (remove?.length || redraw?.length) {
+    // only this guest's own sheets
+    const mine = async (id: number) => {
+      const s = await getStudioSheet(Number(id), ownerId, orderId);
+      return s && !s.bonus ? s : null;
+    };
+    for (const id of remove ?? []) if (await mine(id)) await deleteSheet(id);
+    const redone = await Promise.all(
+      (redraw ?? []).map(async (id) => {
+        const s0 = await mine(id);
+        if (!s0) return { id, status: "not found" };
+        await clearSheet(id);
+        const src = (await studioSource(orderId, s0.photoUrl))!;
+        const look = deckLook(s0.look);
+        const crowd = s0.people > 1 ? ` There are ${s0.people} people in the photo: draw ALL ${s0.people} of them together, each one recognizable.` : "";
+        try {
+          await setSheetHero(id, await drawSticker(src, (look ? look.prompt + (look.hero ?? "") : customPrompt(s0.label ?? "a fun party")) + crowd));
+          const tries = await Promise.allSettled(
+            s0.ideas.map(async (idea, i) => {
+              const p = look ? deckPosePrompt(look, idea, s0.people) : `${customPrompt(s0.label ?? "a fun party")} Pose and expression for this sticker: ${idea}${crowd} No text, captions or letters anywhere.`;
+              await setSheetPose(id, i, await drawSticker(src, p));
+            })
+          );
+          for (const [i, t] of tries.entries()) if (t.status === "rejected") await fillRefusedPose(id, i);
+          return { id, sheetUrl: await finishSheet(id) };
+        } catch (e) {
+          console.error("[me/prepare] redraw", id, e);
+          return { id, status: "failed" };
+        }
+      })
+    );
+    return NextResponse.json({ removed: remove ?? [], redrawn: redone });
+  }
   const todo = DECK.filter((d) => !looks?.length || looks.includes(d.id));
   if (reset) await Promise.all(todo.map((d) => resetDeckSheet(orderId, d.id)));
   const source = (await studioSource(orderId, photoUrl))!;
