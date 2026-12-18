@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { linkOwner } from "@/lib/studio-guest";
 import { getStudioSheet, setSheetPose, studioOn } from "@/lib/studio";
-import { SAFE_POSES, customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
+import { SAFE_POSES, customPosePrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
 import { drawSticker, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
 
 export const maxDuration = 120;
@@ -19,11 +19,11 @@ export async function POST(req: NextRequest) {
   try {
     const source = (await studioSource(o.orderId, sheet.photoUrl))!;
     const look = deckLook(sheet.look);
-    const crowd = sheet.people > 1 ? ` Draw all ${sheet.people} people from the photo together in this pose.` : " Same person, same hairstyle, fully recognizable.";
-    const prompt = look ? deckPosePrompt(look, sheet.ideas[i], sheet.people) : `${customPrompt(sheet.label ?? "a fun party")} Pose and expression for this sticker: ${sheet.ideas[i]}${crowd} No text, captions or letters anywhere.`;
-    const safe = look ? deckPosePrompt(look, SAFE_POSES[i % SAFE_POSES.length], sheet.people) : null;
+    const idea = sheet.promptIdea ?? sheet.label ?? "a fun party";
+    const prompt = look ? deckPosePrompt(look, sheet.ideas[i], sheet.people) : customPosePrompt(idea, sheet.label ? sheet.ideas[i].split(sheet.label).join(idea) : sheet.ideas[i], sheet.people);
+    const safe = look ? deckPosePrompt(look, SAFE_POSES[i % SAFE_POSES.length], sheet.people) : customPosePrompt(idea, SAFE_POSES[i % SAFE_POSES.length], sheet.people);
     // a pose the image model refuses is swapped for a safe one, so the sheet still fills up
-    const url = await drawSticker(source, prompt).catch((e) => (safe ? drawSticker(source, safe) : Promise.reject(e)));
+    const url = await drawSticker(source, prompt).catch(() => drawSticker(source, safe));
     await setSheetPose(sheet.id, i, url);
     // the last sticker in: lay out the finished sheet
     const sheetUrl = await finishSheet(sheet.id).catch((e) => (console.error("[me/sheet/finish]", e), null));

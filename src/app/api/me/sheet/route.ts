@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { studioGuest } from "@/lib/studio-guest";
-import { addGuestPhoto, dropSheet, guestPhotos, reserveSheet, setSheetHero, sheetsLeft, studioOn, studioPhoto } from "@/lib/studio";
+import { setSheetLabelPrompt, addGuestPhoto, dropSheet, guestPhotos, reserveSheet, setSheetHero, sheetsLeft, studioOn, studioPhoto } from "@/lib/studio";
 import { customPoses, customPrompt, deckLook } from "@/lib/studio-themes";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
 import { moderatePrompt } from "@/lib/moderation";
 import { uploadImage } from "@/lib/storage";
-import { countPeople } from "@/lib/vision";
+import { countPeople, describeWithoutNames } from "@/lib/vision";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 
 export const maxDuration = 120;
@@ -48,7 +48,16 @@ export async function POST(req: NextRequest) {
   if (id === null) return NextResponse.json({ error: "You've used your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
   try {
     const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable. Never leave anyone out.` : "";
-    const hero = await drawSticker(source, (look ? look.prompt + (look.hero ?? "") : customPrompt(text)) + crowd);
+    let hero: string;
+    try {
+      hero = await drawSticker(source, (look ? look.prompt + (look.hero ?? "") : customPrompt(text)) + crowd);
+    } catch (e) {
+      // a typed idea naming a character or brand gets refused: describe it instead and try once more
+      if (look || !/safety|moderat|refus|policy/i.test(e instanceof Error ? e.message : "")) throw e;
+      const plain = await describeWithoutNames(text);
+      hero = await drawSticker(source, customPrompt(plain) + crowd);
+      await setSheetLabelPrompt(id, plain);
+    }
     await setSheetHero(id, hero);
     const left = await sheetsLeft(g.guestId);
     return NextResponse.json({
