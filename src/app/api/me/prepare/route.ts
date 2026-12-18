@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ownerAuthorized } from "@/lib/owner-auth";
 import { getCreation } from "@/lib/guests";
 import { claimDeckSheet, deckOrderPeople, dropSheet, resetDeckSheet, setSheetHero, setSheetPose, sheetById, studioOn, studioPhoto } from "@/lib/studio";
-import { DECK, deckPosePrompt } from "@/lib/studio-themes";
+import { DECK, SAFE_POSES, deckPosePrompt } from "@/lib/studio-themes";
 import { drawSticker, finishSheet, studioSource } from "@/lib/studio-draw";
 import { countPeople } from "@/lib/vision";
 import { meKey } from "@/lib/me-link";
@@ -47,7 +47,10 @@ export async function POST(req: NextRequest) {
         const s = (await sheetById(id))!;
         await Promise.all(
           s.poses.map(async (done, i) => {
-            if (!done) await setSheetPose(id, i, await drawSticker(source, deckPosePrompt(look, s.ideas[i], people)));
+            if (done) return;
+            // a pose the image model refuses is swapped for a safe one, so the sheet still fills up
+            const url = await drawSticker(source, deckPosePrompt(look, s.ideas[i], people)).catch(() => drawSticker(source, deckPosePrompt(look, SAFE_POSES[i % SAFE_POSES.length], people)));
+            await setSheetPose(id, i, url);
           })
         );
         return { look: look.id, sheetUrl: await finishSheet(id) };

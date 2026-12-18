@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { linkOwner } from "@/lib/studio-guest";
 import { getStudioSheet, setSheetPose, studioOn } from "@/lib/studio";
-import { customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
+import { SAFE_POSES, customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
 import { drawSticker, finishSheet, studioSource } from "@/lib/studio-draw";
 
 export const maxDuration = 120;
@@ -21,7 +21,9 @@ export async function POST(req: NextRequest) {
     const look = deckLook(sheet.look);
     const crowd = sheet.people > 1 ? ` Draw all ${sheet.people} people from the photo together in this pose.` : " Same person, same hairstyle, fully recognizable.";
     const prompt = look ? deckPosePrompt(look, sheet.ideas[i], sheet.people) : `${customPrompt(sheet.label ?? "a fun party")} Pose and expression for this sticker: ${sheet.ideas[i]}${crowd} No text, captions or letters anywhere.`;
-    const url = await drawSticker(source, prompt);
+    const safe = look ? deckPosePrompt(look, SAFE_POSES[i % SAFE_POSES.length], sheet.people) : null;
+    // a pose the image model refuses is swapped for a safe one, so the sheet still fills up
+    const url = await drawSticker(source, prompt).catch((e) => (safe ? drawSticker(source, safe) : Promise.reject(e)));
     await setSheetPose(sheet.id, i, url);
     // the last sticker in: lay out the finished sheet
     const sheetUrl = await finishSheet(sheet.id).catch((e) => (console.error("[me/sheet/finish]", e), null));
