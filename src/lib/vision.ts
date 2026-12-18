@@ -188,3 +188,29 @@ export async function countPeople(photoBase64: string): Promise<number> {
     return 1;
   }
 }
+
+/**
+ * A guest's sticker idea rewritten without brand, character or celebrity names (described by look
+ * instead), for when the image model refuses the original. "this baby as Wonder Woman flying" →
+ * "this baby as a tiny superhero in a red-and-gold costume with a gold tiara and cape, flying".
+ */
+export async function describeWithoutNames(idea: string): Promise<string> {
+  try {
+    const r = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_tokens: 80,
+      temperature: 0.3,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Rewrite the user's sticker idea so it names no brand, franchise, character, celebrity or trademark: describe the look instead (colors, costume, props, pose). Keep it short, fun and family-friendly. Reply with only the rewritten idea.",
+        },
+        { role: "user", content: idea.slice(0, 240) },
+      ],
+    });
+    return r.choices[0]?.message?.content?.trim().replace(/^"|"$/g, "") || idea;
+  } catch {
+    return idea;
+  }
+}

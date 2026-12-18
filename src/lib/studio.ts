@@ -33,6 +33,7 @@ function ensure() {
       .then(() => sql`CREATE UNIQUE INDEX IF NOT EXISTS studio_deck_once ON studio_sheets (order_id, look) WHERE bonus`)
       .then(() => sql`ALTER TABLE studio_orders ADD COLUMN IF NOT EXISTS lines JSONB`)
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS items JSONB`)
+      .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS prompt_idea TEXT`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_guest_photos (
         id BIGSERIAL PRIMARY KEY, guest_id TEXT NOT NULL, url TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (guest_id, url))`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
@@ -174,12 +175,15 @@ export interface StudioSheet {
   poses: (string | null)[]; ideas: string[]; sheetUrl: string | null; createdAt: string; bonus: boolean;
   /** the print layout (bordered stickers, placed), once the sheet is finished */
   items?: unknown[] | null;
+  /** the idea as sent to the image model, when it had to be reworded (no brand or character names) */
+  promptIdea?: string | null;
 }
 const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
   id: Number(r.id), look: String(r.look), label: (r.label as string) ?? null, photoUrl: String(r.photo_url), people: Number(r.people) || 1,
   hero: (r.hero as string) || null, poses: (r.poses as (string | null)[]) ?? [], ideas: (r.ideas as string[]) ?? [],
   sheetUrl: (r.sheet_url as string) || null, createdAt: new Date(r.created_at as string).toISOString(), bonus: !!r.bonus,
   items: (r.items as unknown[]) ?? null,
+  promptIdea: (r.prompt_idea as string) ?? null,
 });
 
 /** Finished sheets (hero drawn), newest first: theirs, plus the ready-made style sheets for this link. */
@@ -221,6 +225,11 @@ export async function dropSheet(id: number) {
 export async function setSheetPose(id: number, i: number, url: string) {
   await getDb()`UPDATE studio_sheets SET poses = jsonb_set(poses, ${`{${i}}`}::text[], to_jsonb(${url}::text)) WHERE id = ${id}`;
 }
+/** Keep the reworded idea a sheet was drawn from, so its poses use it too. */
+export async function setSheetLabelPrompt(id: number, idea: string) {
+  await getDb()`UPDATE studio_sheets SET prompt_idea = ${idea} WHERE id = ${id}`;
+}
+
 /** Owner: clear a sheet's drawings so it's drawn again (same photo, same idea). */
 export async function clearSheet(id: number) {
   await ensure();

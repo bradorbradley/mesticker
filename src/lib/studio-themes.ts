@@ -148,5 +148,8 @@ export const deckPosePrompt = (d: DeckLook, p: string, people: number) =>
 
 /** A guest's own idea, drawn in the semi-realistic caricature look. */
 export const customPrompt = (idea: string) => caricature(idea);
+/** the pose prompt for a sheet made from a guest's own idea */
+export const customPosePrompt = (idea: string, p: string, people: number) =>
+  `${customPrompt(idea)} Pose and expression for this sticker: ${p}${people > 1 ? ` Draw all ${people} people from the photo together in this pose.` : " Same person, same hairstyle, fully recognizable."} No text, captions or letters anywhere.`;
 export const customPoses = (idea: string) =>
   ["big thumbs up with a huge grin", "laughing out loud, eyes squeezed shut", "jumping for joy, arms up", "too cool in sunglasses, arms crossed", "heart eyes, hands clasped", "dancing mid-groove, one arm up", "peace sign with a wink"].map((p) => pose(`${p}, in the theme: ${idea}`));

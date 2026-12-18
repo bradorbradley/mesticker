@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ownerAuthorized } from "@/lib/owner-auth";
 import { getCreation } from "@/lib/guests";
-import { clearSheet, deleteSheet, getStudioSheet, claimDeckSheet, deckOrderPeople, dropSheet, resetDeckSheet, setSheetHero, setSheetPose, sheetById, studioOn, studioPhoto } from "@/lib/studio";
-import { DECK, SAFE_POSES, customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
+import { setSheetLabelPrompt, clearSheet, deleteSheet, getStudioSheet, claimDeckSheet, deckOrderPeople, dropSheet, resetDeckSheet, setSheetHero, setSheetPose, sheetById, studioOn, studioPhoto } from "@/lib/studio";
+import { DECK, SAFE_POSES, customPosePrompt, customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
 import { drawSticker, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
-import { countPeople } from "@/lib/vision";
+import { countPeople, describeWithoutNames } from "@/lib/vision";
 import { meKey } from "@/lib/me-link";
 
 export const maxDuration = 300;
@@ -41,11 +41,15 @@ export async function POST(req: NextRequest) {
         const look = deckLook(s0.look);
         const crowd = s0.people > 1 ? ` There are ${s0.people} people in the photo: draw ALL ${s0.people} of them together, each one recognizable.` : "";
         try {
-          await setSheetHero(id, await drawSticker(src, (look ? look.prompt + (look.hero ?? "") : customPrompt(s0.label ?? "a fun party")) + crowd));
+          // a typed idea is reworded without brand or character names up front (the image model refuses those)
+          const idea = look ? null : s0.promptIdea ?? (await describeWithoutNames(s0.label ?? "a fun party"));
+          if (idea) await setSheetLabelPrompt(id, idea);
+          await setSheetHero(id, await drawSticker(src, (look ? look.prompt + (look.hero ?? "") : customPrompt(idea!)) + crowd));
           const tries = await Promise.allSettled(
-            s0.ideas.map(async (idea, i) => {
-              const p = look ? deckPosePrompt(look, idea, s0.people) : `${customPrompt(s0.label ?? "a fun party")} Pose and expression for this sticker: ${idea}${crowd} No text, captions or letters anywhere.`;
-              await setSheetPose(id, i, await drawSticker(src, p));
+            s0.ideas.map(async (p0, i) => {
+              const p = look ? deckPosePrompt(look, p0, s0.people) : customPosePrompt(idea!, s0.label ? p0.split(s0.label).join(idea!) : p0, s0.people);
+              const safe = look ? deckPosePrompt(look, SAFE_POSES[i % SAFE_POSES.length], s0.people) : customPosePrompt(idea!, SAFE_POSES[i % SAFE_POSES.length], s0.people);
+              await setSheetPose(id, i, await drawSticker(src, p).catch(() => drawSticker(src, safe)));
             })
           );
           for (const [i, t] of tries.entries()) if (t.status === "rejected") await fillRefusedPose(id, i);
