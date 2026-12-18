@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { linkOwner } from "@/lib/studio-guest";
 import { getStudioSheet, setSheetPose, studioOn } from "@/lib/studio";
 import { SAFE_POSES, customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
-import { drawSticker, finishSheet, studioSource } from "@/lib/studio-draw";
+import { drawSticker, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
 
 export const maxDuration = 120;
 
@@ -30,6 +30,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ url, sheetUrl });
   } catch (e) {
     console.error("[me/sheet/pose]", e);
+    // refused even after the fallbacks: reuse one of the sheet's other poses here
+    const filled = await fillRefusedPose(sheet.id, i).catch(() => null);
+    const again = await getStudioSheet(sheet.id, o.ownerId, o.orderId).catch(() => null);
+    if (again?.poses[i]) return NextResponse.json({ url: again.poses[i], sheetUrl: filled });
     return NextResponse.json({ error: "Couldn't draw that one" }, { status: 502 });
   }
 }

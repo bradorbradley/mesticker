@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { borderSticker, renderSheet } from "@/lib/sheet-render";
 import { slotPlacement } from "@/lib/booth-print";
 import { SHEET_RECIPE } from "@/lib/studio-themes";
-import { setSheetFinal, sheetById, studioPhoto } from "@/lib/studio";
+import { setSheetFinal, setSheetPose, sheetById, studioPhoto } from "@/lib/studio";
 import { generateSticker, hasKey, type Tier } from "@/lib/image-providers";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { uploadImage } from "@/lib/storage";
@@ -43,6 +43,19 @@ export async function drawSticker(source: string, prompt: string, tier: Tier = "
 
 
 const PILL_URL = "https://mesticker.fun/brand/handle-pill.png";
+
+/**
+ * A pose the image model won't draw: once most of the sheet is drawn, reuse another of its poses
+ * in that spot so one refusal can't hold the whole sheet back. Returns the sheet picture if done.
+ */
+export async function fillRefusedPose(id: number, i: number): Promise<string | null> {
+  const s = await sheetById(id);
+  if (!s?.hero) return null;
+  const drawn = s.poses.filter((p): p is string => !!p);
+  if (s.poses[i] || drawn.length < 4) return null;
+  await setSheetPose(id, i, drawn[i % drawn.length]);
+  return finishSheet(id);
+}
 
 /**
  * Once every sticker of a sheet is drawn: give each its white die-cut edge, lay out the sheet

@@ -3,7 +3,7 @@ import { ownerAuthorized } from "@/lib/owner-auth";
 import { getCreation } from "@/lib/guests";
 import { claimDeckSheet, deckOrderPeople, dropSheet, resetDeckSheet, setSheetHero, setSheetPose, sheetById, studioOn, studioPhoto } from "@/lib/studio";
 import { DECK, SAFE_POSES, deckPosePrompt } from "@/lib/studio-themes";
-import { drawSticker, finishSheet, studioSource } from "@/lib/studio-draw";
+import { drawSticker, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
 import { countPeople } from "@/lib/vision";
 import { meKey } from "@/lib/me-link";
 
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
           }
         } else id = slot.id;
         const s = (await sheetById(id))!;
-        await Promise.all(
+        const tries = await Promise.allSettled(
           s.poses.map(async (done, i) => {
             if (done) return;
             // a pose the image model refuses is swapped for a safe one, so the sheet still fills up
@@ -53,6 +53,8 @@ export async function POST(req: NextRequest) {
             await setSheetPose(id, i, url);
           })
         );
+        // the few poses still refused: reuse the sheet's other poses there
+        for (const [i, t] of tries.entries()) if (t.status === "rejected") await fillRefusedPose(id, i);
         return { look: look.id, sheetUrl: await finishSheet(id) };
       } catch (e) {
         console.error("[me/prepare]", look.id, e);
