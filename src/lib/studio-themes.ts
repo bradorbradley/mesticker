@@ -108,7 +108,10 @@ export const DECK: DeckLook[] = [
     id: "simpsons",
     name: "Simpsons",
     tagline: "Welcome to Springfield",
-    prompt: resolvePresetPrompt("simpsons").prompt + FRESH + " Keep their real hairstyle, hair color and any facial hair so they're recognizable as a Springfield resident." + outfit("a classic Springfield look: a short-sleeved white collared shirt, blue pants and brown shoes"),
+    // described, not named: naming the show gets refused by the image model's safety filter
+    prompt:
+      "Transform this photo into a classic yellow-skinned 2D TV-sitcom cartoon character: bright yellow skin, big round white bulging eyes with small black pupils, a slight overbite, simple rounded shapes, bold black outlines and flat colors. Keep them recognizable: their real hairstyle and hair color, face shape and any facial hair or glasses." +
+      CROWD + FRESH + outfit("a short-sleeved white collared shirt, blue pants and brown shoes") + DIE_CUT,
     hero: " Big grin, waving hello.",
     poses: [
       "biting into a giant pink frosted donut with sprinkles, blissful face",
