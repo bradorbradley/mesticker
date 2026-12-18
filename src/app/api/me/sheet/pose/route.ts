@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { linkOwner } from "@/lib/studio-guest";
 import { getStudioSheet, setSheetPose, studioOn } from "@/lib/studio";
 import { customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
-import { drawSticker, studioSource } from "@/lib/studio-draw";
+import { drawSticker, finishSheet, studioSource } from "@/lib/studio-draw";
 
 export const maxDuration = 120;
 
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   const sheet = await getStudioSheet(Number(sheetId), o.ownerId, o.orderId);
   const i = Math.floor(Number(rawI));
   if (!sheet?.hero || !(i >= 0 && i < sheet.ideas.length)) return NextResponse.json({ error: "No such sticker" }, { status: 404 });
-  if (sheet.poses[i]) return NextResponse.json({ url: sheet.poses[i] });
+  if (sheet.poses[i]) return NextResponse.json({ url: sheet.poses[i], sheetUrl: sheet.sheetUrl ?? (await finishSheet(sheet.id).catch(() => null)) });
   try {
     const source = (await studioSource(o.orderId, sheet.photoUrl))!;
     const look = deckLook(sheet.look);
@@ -23,7 +23,9 @@ export async function POST(req: NextRequest) {
     const prompt = look ? deckPosePrompt(look, sheet.ideas[i], sheet.people) : `${customPrompt(sheet.label ?? "a fun party")} Pose and expression for this sticker: ${sheet.ideas[i]}${crowd} No text, captions or letters anywhere.`;
     const url = await drawSticker(source, prompt);
     await setSheetPose(sheet.id, i, url);
-    return NextResponse.json({ url });
+    // the last sticker in: lay out the finished sheet
+    const sheetUrl = await finishSheet(sheet.id).catch((e) => (console.error("[me/sheet/finish]", e), null));
+    return NextResponse.json({ url, sheetUrl });
   } catch (e) {
     console.error("[me/sheet/pose]", e);
     return NextResponse.json({ error: "Couldn't draw that one" }, { status: 502 });

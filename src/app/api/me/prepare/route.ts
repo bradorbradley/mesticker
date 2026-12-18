@@ -1,0 +1,61 @@
+import { NextRequest, NextResponse } from "next/server";
+import { ownerAuthorized } from "@/lib/owner-auth";
+import { getCreation } from "@/lib/guests";
+import { claimDeckSheet, deckOrderPeople, dropSheet, resetDeckSheet, setSheetHero, setSheetPose, sheetById, studioOn, studioPhoto } from "@/lib/studio";
+import { DECK, deckPosePrompt } from "@/lib/studio-themes";
+import { drawSticker, finishSheet, studioSource } from "@/lib/studio-draw";
+import { countPeople } from "@/lib/vision";
+import { meKey } from "@/lib/me-link";
+
+export const maxDuration = 300;
+
+/**
+ * Owner only: make a guest's ready-made sheets in full before their link goes out, so the page
+ * opens with every sheet finished. POST { orderId, looks?, reset? } → { url, sheets }
+ * (reset: redraw those looks from scratch, e.g. after a prompt change)
+ */
+export async function POST(req: NextRequest) {
+  if (!(await ownerAuthorized(req))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!studioOn()) return NextResponse.json({ error: "Not available" }, { status: 503 });
+  const { orderId, looks, reset } = (await req.json().catch(() => ({}))) as { orderId?: string; looks?: string[]; reset?: boolean };
+  const creation = typeof orderId === "string" ? await getCreation(orderId) : null;
+  if (!orderId || !creation) return NextResponse.json({ error: "no such order" }, { status: 404 });
+  const photoUrl = (await studioPhoto(orderId).catch(() => null)) ?? creation.photoUrl;
+  if (!photoUrl) return NextResponse.json({ error: "no photo" }, { status: 400 });
+  const ownerId = creation.guestId ?? `order:${orderId}`;
+  const todo = DECK.filter((d) => !looks?.length || looks.includes(d.id));
+  if (reset) await Promise.all(todo.map((d) => resetDeckSheet(orderId, d.id)));
+  const source = (await studioSource(orderId, photoUrl))!;
+  const people = (await deckOrderPeople(orderId)) ?? (await countPeople(source).catch(() => 1));
+
+  const results = await Promise.all(
+    todo.map(async (look) => {
+      try {
+        const slot = await claimDeckSheet({ orderId, ownerId, look: look.id, photoUrl, people, ideas: look.poses });
+        if (slot === "pending") return { look: look.id, status: "busy" };
+        let id: number;
+        if (typeof slot === "number") {
+          id = slot;
+          try {
+            const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable.` : "";
+            await setSheetHero(id, await drawSticker(source, look.prompt + (look.hero ?? "") + crowd, "print"));
+          } catch (e) {
+            await dropSheet(id).catch(() => {});
+            throw e;
+          }
+        } else id = slot.id;
+        const s = (await sheetById(id))!;
+        await Promise.all(
+          s.poses.map(async (done, i) => {
+            if (!done) await setSheetPose(id, i, await drawSticker(source, deckPosePrompt(look, s.ideas[i], people)));
+          })
+        );
+        return { look: look.id, sheetUrl: await finishSheet(id) };
+      } catch (e) {
+        console.error("[me/prepare]", look.id, e);
+        return { look: look.id, status: "failed" };
+      }
+    })
+  );
+  return NextResponse.json({ url: `https://mesticker.fun/me/${meKey(orderId)}`, sheets: results });
+}

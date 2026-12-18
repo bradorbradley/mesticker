@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, Check, ChevronLeft, ChevronRight, ImagePlus, Loader2, Minus, Plus, ShoppingBag, Sparkles, Truck, X } from "lucide-react";
+import { Camera, Check, ImagePlus, Loader2, Maximize2, Minus, Plus, ShoppingBag, Sparkles, Truck, X } from "lucide-react";
 import CameraCapture from "@/components/camera-capture";
-import { addStickerBorder, composePrintSheet, slotPlacement, trimmedAspect } from "@/lib/booth-print";
-import { DECK, SHEET_RECIPE, deckLook } from "@/lib/studio-themes";
+import { DECK, deckLook } from "@/lib/studio-themes";
 import { MAX_SHEETS, dollars, perSheet, sheetTotal } from "@/lib/studio-price";
 import type { StudioSheet } from "@/lib/studio";
 import { cn } from "@/lib/utils";
@@ -23,12 +22,19 @@ interface Props {
   paid: boolean;
 }
 
-const PILL = "https://mesticker.fun/brand/handle-pill.png";
 const GRAD = "bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D]";
-const CHECKER = "bg-[repeating-conic-gradient(#f4f0fb_0_25%,#fff_0_50%)] bg-[length:16px_16px]";
-const BIG = cn("flex h-14 w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.32)] disabled:opacity-50", GRAD);
-const IDEAS = ["🏖️ Beach day", "🦸 Superhero", "🎂 Birthday", "⛷️ Ski trip", "🎃 Halloween", "👑 Royal portrait", "🐶 With my dog", "🎤 Rock star"];
-const LADDER = [1, 2, 3, 5, 10];
+const INK = "#1a1325";
+const LADDER = [1, 2, 3, 5];
+/** each look's card colour and emoji */
+const SKIN: Record<string, { bg: string; emoji: string }> = {
+  party: { bg: "from-[#fbe7ec] to-[#f1e6ff]", emoji: "🎉" },
+  holiday: { bg: "from-[#e1f4e7] to-[#fdeee4]", emoji: "🎄" },
+  chibi: { bg: "from-[#e6ecff] to-[#f6e8ff]", emoji: "🌸" },
+  simpsons: { bg: "from-[#fff4cf] to-[#e3f1ff]", emoji: "🍩" },
+  glam: { bg: "from-[#e8e4ff] to-[#ffe3ef]", emoji: "🥂" },
+  idea: { bg: "from-[#f3ecff] to-[#e9f7ff]", emoji: "✨" },
+};
+const IDEAS = ["Beach day", "Superhero", "Ski trip", "Birthday", "Royal portrait", "Rock star"];
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -37,7 +43,6 @@ async function post<T>(url: string, body: unknown): Promise<T> {
   return j as T;
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 function shrink(src: string, max = 1280): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -54,22 +59,13 @@ function shrink(src: string, max = 1280): Promise<string> {
   });
 }
 
-const borderCache = new Map<string, Promise<string>>();
-const bordered = (src: string) => {
-  if (!borderCache.has(src)) borderCache.set(src, addStickerBorder(src));
-  return borderCache.get(src)!;
-};
-const recipeSrcs = (s: StudioSheet) => SHEET_RECIPE.map((r) => (r === "hero" ? s.hero : s.poses[r] ?? null));
-
-/** a card in the deck: a booth sheet, a ready-made style, a sheet they made, or "your idea" */
 type Card =
-  | { key: string; kind: "party"; title: string; sub: string; hero: string | null; sheetImg: string; orderId: string }
-  | { key: string; kind: "sheet"; title: string; sub: string; lookId: string; sheet: StudioSheet | null }
-  | { key: string; kind: "idea"; title: string; sub: string };
+  | { key: string; kind: "party"; title: string; sub: string; skin: string; img: string; orderId: string }
+  | { key: string; kind: "sheet"; title: string; sub: string; skin: string; sheet: StudioSheet | null; fresh: boolean };
 
 /**
- * A guest's page: swipe through yourself in ready-made styles (sticker on top, the full sheet
- * below), add any sheets to one bag, check out once. The last card makes a style of their own.
+ * A guest's page: one scrolling feed of full-size sheets (their party sheet, then the sheets we
+ * made of them in other styles), one bag, one checkout. "+ New sheet" makes another from any photo.
  */
 export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl, events, sheets: initialSheets, photos: savedPhotos, left: initialLeft, paid }: Props) {
   const [account, setAccount] = useState(initialAccount);
@@ -78,19 +74,23 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
   const [sheets, setSheets] = useState<StudioSheet[]>(initialSheets);
   const upd = useCallback((id: number, f: (s: StudioSheet) => StudioSheet) => setSheets((all) => all.map((s) => (s.id === id ? f(s) : s))), []);
 
-  // ---- the cards
+  // ---- the feed: sheets they made (newest first), their party sheet, then the ones we made for them
   const party = useMemo(() => events.filter((e) => e.sheets[0]), [events]);
   const cards: Card[] = useMemo(() => {
-    const own = sheets.filter((s) => !s.bonus);
+    const titleOf = (s: StudioSheet) => (s.label ? `You: ${s.label}` : `You, ${deckLook(s.look)?.name ?? "new"} edition`);
     return [
-      ...party.map((e) => ({ key: `p${e.orderId}`, kind: "party" as const, title: "Your party sheet", sub: e.event, hero: e.hero, sheetImg: e.sheets[0], orderId: e.orderId })),
-      ...own.map((s) => ({ key: `s${s.id}`, kind: "sheet" as const, title: s.label ? s.label.replace(/^./, (c) => c.toUpperCase()) : "Your style", sub: "Your own idea", lookId: s.look, sheet: s })),
-      ...DECK.map((d) => ({ key: `d${d.id}`, kind: "sheet" as const, title: d.name, sub: d.tagline, lookId: d.id, sheet: sheets.find((s) => s.bonus && s.look === d.id) ?? null })),
-      { key: "idea", kind: "idea" as const, title: "Your idea", sub: "Dream up your own" },
+      ...sheets
+        .filter((s) => !s.bonus)
+        .map((s) => ({ key: `s${s.id}`, kind: "sheet" as const, title: titleOf(s), sub: "Your new sheet", skin: s.label ? "idea" : s.look, sheet: s, fresh: true })),
+      ...party.map((e) => ({ key: `p${e.orderId}`, kind: "party" as const, title: "Your party sheet", sub: `${e.event} · the one you took home`, skin: "party", img: e.sheets[0], orderId: e.orderId })),
+      ...DECK.map((d) => {
+        const s = sheets.find((x) => x.bonus && x.look === d.id) ?? null;
+        return { key: `d${d.id}`, kind: "sheet" as const, title: `You, ${d.name} edition`, sub: `New · ${d.tagline.toLowerCase()}`, skin: d.id, sheet: s, fresh: false };
+      }),
     ];
   }, [party, sheets]);
 
-  // ---- ready-made styles: their main sticker in each look (drawn ahead; asked for here in case it isn't yet)
+  // ---- anything not finished yet gets finished here (normally it was all made before the link went out)
   const asked = useRef(false);
   useEffect(() => {
     if (asked.current) return;
@@ -98,7 +98,7 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
     DECK.filter((d) => !initialSheets.some((s) => s.bonus && s.look === d.id)).forEach(async (d) => {
       for (let i = 0; i < 40; i++) {
         try {
-          const r = await post<{ sheet?: StudioSheet; pending?: boolean }>("/api/me/deck", { k, look: d.id });
+          const r = await post<{ sheet?: StudioSheet }>("/api/me/deck", { k, look: d.id });
           if (r.sheet) return setSheets((all) => (all.some((s) => s.id === r.sheet!.id) ? all : [...all, r.sheet!]));
         } catch {
           if (i > 2) return;
@@ -108,123 +108,52 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // ---- poses: drawn for the card they're on and the next one, so the sheet's ready when they get there
-  const [idx, setIdx] = useState(0);
   const requested = useRef(new Set<string>());
   useEffect(() => {
-    [cards[idx], cards[idx + 1]].forEach((c) => {
-      if (c?.kind !== "sheet" || !c.sheet?.hero) return;
-      const s = c.sheet;
+    sheets.forEach((s) => {
+      if (!s.hero || s.sheetUrl) return;
+      const allDrawn = s.poses.every(Boolean);
       s.poses.forEach((done, i) => {
         const key = `${s.id}:${i}`;
-        if (done || requested.current.has(key)) return;
+        // a drawn sticker is skipped, unless every one is drawn and the sheet still needs laying out (one call does it)
+        if ((done && !(allDrawn && i === 0)) || requested.current.has(key)) return;
         requested.current.add(key);
-        post<{ url: string }>("/api/me/sheet/pose", { k, sheet: s.id, i })
-          .catch(() => post<{ url: string }>("/api/me/sheet/pose", { k, sheet: s.id, i }))
-          .then((p) => upd(s.id, (x) => ({ ...x, poses: x.poses.map((v, j) => (j === i ? p.url : v)) })))
+        post<{ url: string; sheetUrl?: string | null }>("/api/me/sheet/pose", { k, sheet: s.id, i })
+          .catch(() => post<{ url: string; sheetUrl?: string | null }>("/api/me/sheet/pose", { k, sheet: s.id, i }))
+          .then((p) => upd(s.id, (x) => ({ ...x, poses: x.poses.map((v, j) => (j === i ? p.url : v)), sheetUrl: p.sheetUrl ?? x.sheetUrl })))
           .catch(() => requested.current.delete(key));
       });
     });
-  }, [idx, cards, k, upd]);
+  }, [sheets, k, upd]);
 
-  // ---- sheet pictures, composed on the phone as stickers arrive (saved once complete)
-  const [pics, setPics] = useState<Record<number, string>>(() => Object.fromEntries(initialSheets.filter((s) => s.sheetUrl).map((s) => [s.id, s.sheetUrl!])));
-  const savedPic = useRef(new Set(initialSheets.filter((s) => s.sheetUrl).map((s) => s.id)));
-  const composed = useRef(new Map<number, string>());
-  useEffect(() => {
-    sheets.forEach(async (s) => {
-      if (!s.hero || savedPic.current.has(s.id)) return;
-      const sig = recipeSrcs(s).map((u) => (u ? 1 : 0)).join("");
-      if (composed.current.get(s.id) === sig) return;
-      composed.current.set(s.id, sig);
-      const srcs = await Promise.all(recipeSrcs(s).map((u) => (u ? bordered(u).catch(() => null) : null)));
-      const pic = await composePrintSheet([...srcs, PILL], "pack13").catch(() => null);
-      if (!pic) return;
-      setPics((p) => ({ ...p, [s.id]: pic }));
-      if (srcs.every(Boolean)) {
-        savedPic.current.add(s.id);
-        post<{ url: string }>("/api/upload", { image: pic })
-          .then((r) => post("/api/me/sheet/image", { k, sheet: s.id, url: r.url }))
-          .catch(() => savedPic.current.delete(s.id));
-      }
-    });
-  }, [sheets, k]);
-
-  // ---- swiping (native scroll-snap), with arrows, tabs and a first-visit nudge so nobody misses it
-  const deckRef = useRef<HTMLDivElement>(null);
-  const tabsRef = useRef<HTMLDivElement>(null);
-  const goTo = (i: number) => {
-    const el = deckRef.current?.children[i] as HTMLElement | undefined;
-    if (el && deckRef.current) deckRef.current.scrollTo({ left: el.offsetLeft - 20, behavior: "smooth" });
-  };
-  const onScroll = () => {
-    const d = deckRef.current;
-    if (!d) return;
-    const w = (d.children[0] as HTMLElement | undefined)?.offsetWidth ?? 1;
-    const i = Math.round(d.scrollLeft / (w + 12));
-    if (i !== idx) setIdx(Math.max(0, Math.min(cards.length - 1, i)));
-  };
-  useEffect(() => {
-    (tabsRef.current?.children[idx] as HTMLElement | undefined)?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-  }, [idx]);
-  const [swiped, setSwiped] = useState(false);
-  useEffect(() => {
-    if (idx > 0) setSwiped(true);
-  }, [idx]);
-  useEffect(() => {
-    const d = deckRef.current;
-    if (!d) return;
-    const t1 = setTimeout(() => d.scrollTo({ left: 90, behavior: "smooth" }), 1100);
-    const t2 = setTimeout(() => d.scrollTo({ left: 0, behavior: "smooth" }), 1700);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, []);
-
-  // ---- the bag: any sheets, one checkout, priced on the total
+  // ---- the bag
   const [bag, setBag] = useState<Record<string, number>>({});
   const [bagOpen, setBagOpen] = useState(false);
   const [zoom, setZoom] = useState<string | null>(null);
   const count = Object.values(bag).reduce((a, b) => a + b, 0);
   const setQty = (key: string, n: number) =>
     setBag((b) => {
-      const total = Object.entries(b).reduce((a, [k2, v]) => a + (k2 === key ? 0 : v), 0);
-      const q = Math.max(0, Math.min(n, MAX_SHEETS - total));
+      const others = Object.entries(b).reduce((a, [k2, v]) => a + (k2 === key ? 0 : v), 0);
+      const q = Math.max(0, Math.min(n, MAX_SHEETS - others));
       const next = { ...b };
       if (q) next[key] = q;
       else delete next[key];
       return next;
     });
-  const nextTier = LADDER.find((n) => n > count && perSheet(n) < perSheet(Math.max(1, count)));
-  const cardFor = (key: string) => cards.find((c) => c.key === key);
-  const imgOf = (c: Card | undefined) => (!c ? null : c.kind === "party" ? c.sheetImg : c.kind === "sheet" && c.sheet ? pics[c.sheet.id] ?? c.sheet.hero : null);
-
+  const nextTier = LADDER.concat([10]).find((n) => n > count && perSheet(n) < perSheet(Math.max(1, count)));
+  const cardOf = (key: string) => cards.find((c) => c.key === key);
+  const imgOf = (c?: Card) => (!c ? null : c.kind === "party" ? c.img : c.sheet?.sheetUrl ?? c.sheet?.hero ?? null);
   const [ordering, setOrdering] = useState(false);
   const checkout = async () => {
     setOrdering(true);
     setError(null);
     try {
-      const cart: unknown[] = [];
-      for (const [key, qty] of Object.entries(bag)) {
-        const c = cardFor(key);
-        if (c?.kind === "party") cart.push({ party: c.orderId, qty });
-        else if (c?.kind === "sheet" && c.sheet) {
-          const s = sheets.find((x) => x.id === c.sheet!.id)!;
-          const raw = recipeSrcs(s);
-          if (raw.some((u) => !u)) throw new Error(`Your ${c.title} sheet is still being drawn. Give it a few seconds!`);
-          // each sticker goes up with its white edge, so the printer cuts around it
-          const up = new Map<string, { url: string; src: string }>();
-          for (const u of Array.from(new Set(raw as string[]))) {
-            const b = await bordered(u);
-            up.set(u, { url: (await post<{ url: string }>("/api/upload", { image: b })).url, src: b });
-          }
-          const slots = [...(raw as string[]).map((u) => up.get(u)!), { url: PILL, src: PILL }];
-          const items = await Promise.all(slots.map(async (f, i) => ({ n: i + 1, url: f.url, ...slotPlacement("pack13", i, await trimmedAspect(f.src)), ...(i === slots.length - 1 ? { brand: true } : {}) })));
-          cart.push({ sheet: s.id, qty, items });
-        }
-      }
+      const cart = Object.entries(bag).map(([key, qty]) => {
+        const c = cardOf(key)!;
+        if (c.kind === "party") return { party: c.orderId, qty };
+        if (!c.sheet?.sheetUrl) throw new Error(`${c.title} is still being made, give it a moment!`);
+        return { sheet: c.sheet.id, qty };
+      });
       const r = await post<{ url: string }>("/api/me/order", { k, cart });
       window.location.href = r.url;
     } catch (e) {
@@ -233,33 +162,40 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
     }
   };
 
-  // ---- your idea
+  // ---- + New sheet
+  const [maker, setMaker] = useState(false);
+  const [look, setLook] = useState<string>(DECK[0].id);
   const [idea, setIdea] = useState("");
   const [photo, setPhoto] = useState<{ kind: "booth" } | { kind: "saved"; url: string } | { kind: "new"; data: string }>({ kind: "booth" });
+  const [added, setAdded] = useState<string[]>([]);
   const [camera, setCamera] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [reveal, setReveal] = useState<number | null>(null);
   const [needEmail, setNeedEmail] = useState(false);
   const [form, setForm] = useState({ name: name ?? "", email: "", marketing: true });
   const [savingAcct, setSavingAcct] = useState(false);
   const photoSrc = photo.kind === "booth" ? photoUrl : photo.kind === "saved" ? photo.url : photo.data;
-
-  const create = async (ok = false) => {
+  const addPhoto = (data: string) => {
+    setAdded((a) => [data, ...a].slice(0, 3));
+    setPhoto({ kind: "new", data });
+  };
+  const make = async (ok = false) => {
     if (!account && !ok) return setNeedEmail(true);
     setBusy(true);
     setError(null);
     try {
       const r = await post<{ sheet: StudioSheet; left: number }>("/api/me/sheet", {
         k,
-        idea: idea.trim(),
+        look: look === "idea" ? undefined : look,
+        idea: look === "idea" ? idea.trim() : undefined,
         photo: photo.kind === "new" ? photo.data : undefined,
         photoUrl: photo.kind === "saved" ? photo.url : undefined,
       });
       setLeft(r.left);
-      setIdea("");
       setSheets((all) => [r.sheet, ...all]);
-      // their new card sits right after the party sheets; take them to it
-      setTimeout(() => goTo(party.length), 150);
+      setMaker(false);
+      setReveal(r.sheet.id);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -273,219 +209,305 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
       await post("/api/me/account", { k, ...form });
       setAccount(true);
       setNeedEmail(false);
-      setTimeout(() => create(true), 0);
+      setTimeout(() => make(true), 0);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setSavingAcct(false);
     }
   };
+  const revealed = reveal ? sheets.find((s) => s.id === reveal) : null;
+  const ready = look !== "idea" || idea.trim().length > 1;
 
   return (
-    <main className="fixed inset-0 overflow-hidden bg-[#FBF9FE] text-[#1a1325]">
-      <div className="mx-auto flex h-full max-w-md flex-col">
-        <header className="flex shrink-0 items-center justify-between px-5 pb-1 pt-3.5">
+    <main className="min-h-dvh bg-[#FBF9FE] text-[#1a1325]">
+      <div className="mx-auto max-w-md pb-36">
+        <header className="sticky top-0 z-20 flex items-center justify-between bg-[#FBF9FE]/90 px-5 pb-2 pt-3.5 backdrop-blur">
           <Link href="/" className="bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D] bg-clip-text font-display text-[21px] font-bold text-transparent">MeSticker</Link>
-          <span className="text-[13px] font-bold text-[#7d7591]">{name ? `Hey ${name} 👋` : "Hey there 👋"}</span>
+          <button onClick={() => { setError(null); setMaker(true); }} className="flex items-center gap-1.5 rounded-full bg-[#1a1325] px-3.5 py-2 text-[13.5px] font-extrabold text-white">
+            <Plus size={16} strokeWidth={3} /> New sheet
+          </button>
         </header>
-        {paid && (
-          <div className="mx-5 mb-1 flex shrink-0 items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2 text-[13px] text-emerald-900 ring-1 ring-emerald-200">
-            <Truck size={16} className="shrink-0" /> <b>Order received!</b> We&apos;ll print and mail it.
-          </div>
-        )}
 
-        {/* every style, at a glance: tap to jump */}
-        <div ref={tabsRef} className="flex shrink-0 gap-1.5 overflow-x-auto px-5 py-1.5 [scrollbar-width:none]">
-          {cards.map((c, i) => {
-            const thumb = c.kind === "party" ? c.hero : c.kind === "sheet" ? c.sheet?.hero : null;
+        <div className="px-5 pb-4 pt-1">
+          <h1 className="font-display text-[27px] font-bold leading-[1.08]">{name ? `${name}, your stickers 🎉` : "Your stickers 🎉"}</h1>
+          <p className="mt-1.5 text-[14px] leading-snug text-[#7d7591]">
+            {party[0] ? `From ${party[0].event.replace(/^The /, "")}` : "Your sheets"}, plus {DECK.length} new sheets we made of you. Scroll down ↓
+          </p>
+          {paid && (
+            <div className="mt-3 flex items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2.5 text-[13.5px] text-emerald-900 ring-1 ring-emerald-200">
+              <Truck size={16} className="shrink-0" /> <b>Order received!</b> We&apos;ll print and mail it in 3–5 days.
+            </div>
+          )}
+        </div>
+
+        <div className="grid gap-4 px-4">
+          {cards.map((c) => {
+            const qty = bag[c.key] ?? 0;
+            const img = c.kind === "party" ? c.img : c.sheet?.sheetUrl ?? null;
+            const s = c.kind === "sheet" ? c.sheet : null;
+            const done = s ? s.poses.filter(Boolean).length : 0;
             return (
-              <button
-                key={c.key}
-                onClick={() => goTo(i)}
-                className={cn(
-                  "flex flex-none items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-[13px] font-bold transition",
-                  i === idx ? "bg-[#1a1325] text-white" : c.kind === "idea" ? "border-[1.5px] border-dashed border-[#c9b9ff] bg-white text-[#7C5CFC]" : "border-[1.5px] border-[#ece6f6] bg-white text-[#5f5774]"
-                )}
-              >
-                <span className={cn("flex h-7 w-7 items-center justify-center overflow-hidden rounded-full", i === idx ? "bg-white/15" : "bg-[#f4f0fb]")}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover object-top" /> : c.kind === "idea" ? <Plus size={14} /> : <Loader2 size={12} className="animate-spin text-[#7C5CFC]" />}
-                </span>
-                {c.kind === "party" ? "Party" : c.kind === "idea" ? "Your idea" : c.title.length > 14 ? c.title.slice(0, 13) + "…" : c.title}
-                {bag[c.key] ? <span className="ml-0.5 rounded-full bg-[#7C5CFC] px-1.5 text-[10px] text-white">{bag[c.key]}</span> : null}
-              </button>
+              <section key={c.key} className={cn("rounded-[28px] bg-gradient-to-br px-[18px] pb-4 pt-[18px]", SKIN[c.skin]?.bg ?? SKIN.idea.bg)}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-[24px] font-bold leading-none">{c.title}</h2>
+                    <div className="mt-1 text-[13px] text-[#5f5774]">{c.sub}</div>
+                  </div>
+                  {c.kind === "party" ? (
+                    <span className="flex-none rounded-full bg-white px-2.5 py-1 text-[11.5px] font-extrabold text-[#7C5CFC]">🎉 Original</span>
+                  ) : c.kind === "sheet" && c.fresh ? (
+                    <span className="flex-none rounded-full bg-white px-2.5 py-1 text-[11.5px] font-extrabold text-[#7C5CFC]">✨ New</span>
+                  ) : (
+                    <span className="flex-none text-[22px]">{SKIN[c.skin]?.emoji}</span>
+                  )}
+                </div>
+                <button onClick={() => img && setZoom(img)} className="my-4 flex w-full justify-center" aria-label="See the full sheet">
+                  {img ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={img} alt={`${c.title} sticker sheet`} className="w-[78%] -rotate-2 rounded-xl bg-white shadow-[0_2px_3px_rgba(0,0,0,.06),0_22px_40px_rgba(40,10,80,.22)]" />
+                  ) : (
+                    <div className="relative flex aspect-[1170/2010] w-[78%] -rotate-2 flex-col items-center justify-center gap-2 overflow-hidden rounded-xl bg-white/80 shadow-[0_22px_40px_rgba(40,10,80,.14)]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {s?.hero && <img src={s.hero} alt="" className="absolute inset-x-6 top-8 h-1/2 w-auto self-center object-contain opacity-90" />}
+                      <div className="absolute bottom-6 flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12.5px] font-extrabold text-[#7C5CFC] shadow">
+                        <Loader2 size={14} className="animate-spin" /> {s?.hero ? `Making your sheet · ${done}/7` : "Drawing you…"}
+                      </div>
+                    </div>
+                  )}
+                </button>
+                <div className="flex items-center gap-2.5">
+                  {qty ? (
+                    <>
+                      <div className="flex h-[54px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-white text-[16px] font-extrabold text-emerald-700">
+                        <Check size={18} strokeWidth={3} /> In your bag
+                      </div>
+                      <Stepper value={qty} onChange={(n) => setQty(c.key, n)} max={MAX_SHEETS - count + qty} />
+                    </>
+                  ) : (
+                    <button onClick={() => setQty(c.key, 1)} disabled={!img || count >= MAX_SHEETS} className="flex h-[54px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#1a1325] text-[16.5px] font-extrabold text-white disabled:opacity-40">
+                      {img ? <><Plus size={18} strokeWidth={3} /> Add to bag · {count ? dollars(perSheet(count + 1)) : "$10"}</> : "Almost ready…"}
+                    </button>
+                  )}
+                  <button onClick={() => img && setZoom(img)} disabled={!img} aria-label="See it big" className="flex h-[54px] w-[54px] flex-none items-center justify-center rounded-2xl bg-white/80 text-[#1a1325] disabled:opacity-40">
+                    <Maximize2 size={19} />
+                  </button>
+                </div>
+              </section>
             );
           })}
-        </div>
 
-        {/* the deck */}
-        <div className="relative min-h-0 flex-1">
-          <div ref={deckRef} onScroll={onScroll} className="flex h-full snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-5 px-5 py-2 [scrollbar-width:none]">
-            {cards.map((c, i) => (
-              <div key={c.key} className={cn("relative flex h-full w-[calc(100%-56px)] flex-none snap-start flex-col overflow-hidden rounded-[26px] bg-white shadow-[0_2px_4px_rgba(30,10,60,.04),0_14px_34px_rgba(30,10,60,.10)] transition-opacity", i !== idx && "opacity-70")}>
-                {c.kind === "idea" ? (
-                  <IdeaCard
-                    idea={idea}
-                    setIdea={setIdea}
-                    left={left}
-                    photoUrl={photoUrl}
-                    savedPhotos={savedPhotos}
-                    photo={photo}
-                    setPhoto={setPhoto}
-                    onUpload={() => fileRef.current?.click()}
-                    onCamera={() => setCamera(true)}
-                    onCreate={() => create()}
-                    busy={busy}
-                    error={idx === i ? error : null}
-                  />
-                ) : (
-                  <StyleCard
-                    card={c}
-                    pic={c.kind === "party" ? c.sheetImg : c.sheet ? pics[c.sheet.id] ?? null : null}
-                    qty={bag[c.key] ?? 0}
-                    onAdd={(n) => setQty(c.key, n)}
-                    onZoom={setZoom}
-                    canAdd={count < MAX_SHEETS}
-                  />
-                )}
-              </div>
-            ))}
-            <div className="w-1 flex-none" />
-          </div>
-          {idx > 0 && (
-            <button aria-label="Previous style" onClick={() => goTo(idx - 1)} className="absolute left-1.5 top-[38%] flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#1a1325] shadow-[0_4px_14px_rgba(30,10,60,.18)]">
-              <ChevronLeft size={22} />
-            </button>
-          )}
-          {idx < cards.length - 1 && (
-            <button aria-label="Next style" onClick={() => goTo(idx + 1)} className={cn("absolute right-1.5 top-[38%] flex h-12 w-12 items-center justify-center rounded-full text-white shadow-[0_6px_18px_rgba(124,92,252,.45)]", GRAD, !swiped && "animate-[nudge_1.4s_ease-in-out_infinite]")}>
-              <ChevronRight size={26} strokeWidth={3} />
-            </button>
-          )}
+          {/* the end of the feed: make another */}
+          <button onClick={() => { setError(null); setMaker(true); }} className="rounded-[28px] border-2 border-dashed border-[#c9b9ff] bg-white px-5 py-6 text-center">
+            <div className="text-[28px]">✨</div>
+            <div className="mt-1 font-display text-[22px] font-bold">Make a new sheet</div>
+            <div className="mt-1 text-[13.5px] text-[#7d7591]">Upload any photo, pick a style or type your own idea.</div>
+            <div className={cn("mx-auto mt-4 flex h-12 w-fit items-center gap-2 rounded-2xl px-5 text-[15px] font-extrabold text-white", GRAD)}>
+              <Plus size={17} strokeWidth={3} /> New sheet
+            </div>
+          </button>
         </div>
+      </div>
 
-        {/* where am I + what's next */}
-        <div className="flex shrink-0 items-center justify-center gap-2 pb-1 pt-0.5 text-[12.5px] font-bold text-[#7d7591]">
-          {idx < cards.length - 1 ? (
-            <button onClick={() => goTo(idx + 1)} className="flex items-center gap-1 text-[#7C5CFC]">
-              Swipe for {cards[idx + 1].kind === "idea" ? "your own idea" : `${cards[idx + 1].title}`} <ChevronRight size={15} />
-            </button>
-          ) : (
-            <span>That&apos;s every style · {idx + 1} of {cards.length}</span>
-          )}
-          <span className="text-[#c8c1d8]">·</span>
-          <span>
-            {idx + 1}/{cards.length}
-          </span>
-        </div>
-
-        {/* bag / pricing */}
-        <div className="shrink-0 px-5 pb-4 pt-1">
+      {/* the dock: price ladder, then the bag */}
+      <div className="fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#FBF9FE] via-[#FBF9FE]/95 to-transparent px-4 pb-5 pt-6">
+        <div className="mx-auto max-w-md">
           {count === 0 ? (
-            <div className="rounded-2xl bg-white px-3 py-2.5 ring-1 ring-[#ece6f6]">
-              <div className="text-center text-[11px] font-extrabold uppercase tracking-wide text-[#7d7591]">The more sheets, the less each · free shipping</div>
-              <div className="mt-1.5 grid grid-cols-4 gap-1.5 text-center">
-                {[1, 2, 3, 5].map((n) => (
-                  <div key={n} className={cn("rounded-xl py-1", n === 3 ? "bg-[#f1ecfb]" : "")}>
-                    <div className="text-[13px] font-extrabold">{n} for {dollars(sheetTotal(n))}</div>
-                    <div className="text-[10.5px] font-bold text-[#7d7591]">{dollars(perSheet(n))} each</div>
+            <div className="flex gap-1 rounded-[18px] bg-white p-1.5 shadow-[0_8px_24px_rgba(30,10,60,.12)]">
+              {LADDER.map((n) => (
+                <div key={n} className={cn("flex-1 rounded-[13px] py-1.5 text-center", n === 3 && "bg-[#f1ecfb]")}>
+                  <div className="text-[14px] font-extrabold">
+                    {n} · {dollars(sheetTotal(n))}
                   </div>
-                ))}
-              </div>
+                  <div className="text-[11px] font-bold text-[#7d7591]">{n === 1 ? "sheet" : `${dollars(perSheet(n))} each`}</div>
+                </div>
+              ))}
             </div>
           ) : (
             <>
               {nextTier && (
-                <div className="mb-1.5 text-center text-[12.5px] font-bold text-[#7C5CFC]">
-                  🔥 Add {nextTier - count} more → {nextTier} for {dollars(sheetTotal(nextTier))} ({dollars(perSheet(nextTier))} each)
+                <div className="mb-1.5 text-center text-[13px] font-extrabold text-[#7C5CFC]">
+                  🔥 Add {nextTier - count} more → {dollars(perSheet(nextTier))} each (save {dollars(sheetTotal(count) + perSheet(nextTier) * (nextTier - count) - sheetTotal(nextTier))})
                 </div>
               )}
-              <button onClick={() => setBagOpen(true)} className="flex h-[60px] w-full items-center justify-between rounded-2xl bg-[#1a1325] pl-4 pr-2 text-white shadow-[0_12px_30px_rgba(20,10,40,.28)]">
-                <span className="flex items-center gap-2 text-left">
-                  <ShoppingBag size={20} />
-                  <span>
-                    <span className="block text-[15px] font-extrabold">
-                      {count} sheet{count > 1 ? "s" : ""} · {dollars(sheetTotal(count))}
-                    </span>
-                    <span className="block text-[11.5px] opacity-70">{dollars(perSheet(count))} each · free shipping</span>
+              <button onClick={() => setBagOpen(true)} className="flex h-[62px] w-full items-center justify-between rounded-[18px] pl-4 pr-2 text-white shadow-[0_12px_30px_rgba(20,10,40,.28)]" style={{ background: INK }}>
+                <span className="text-left">
+                  <span className="flex items-center gap-2 text-[15px] font-extrabold">
+                    <ShoppingBag size={18} /> {count} sheet{count > 1 ? "s" : ""} · {dollars(sheetTotal(count))}
                   </span>
+                  <span className="block text-[12px] opacity-70">{count > 1 ? `${dollars(perSheet(count))} each · ` : ""}free shipping</span>
                 </span>
-                <span className={cn("flex h-11 items-center rounded-xl px-4 text-[15px] font-extrabold", GRAD)}>Checkout →</span>
+                <span className={cn("flex h-[46px] items-center rounded-[13px] px-4 text-[15.5px] font-extrabold", GRAD)}>Checkout →</span>
               </button>
             </>
           )}
         </div>
       </div>
 
-      {/* the bag */}
+      {/* bag */}
       {bagOpen && (
-        <div className="fixed inset-0 z-40 flex items-end bg-black/45" onClick={() => setBagOpen(false)}>
-          <div className="mx-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-white px-5 pb-7 pt-2.5" onClick={(e) => e.stopPropagation()}>
-            <div className="mx-auto mb-3 h-[5px] w-10 rounded-full bg-[#e3ddef]" />
-            <div className="flex items-center justify-between">
-              <div className="font-display text-[24px] font-bold">Your bag</div>
-              <button onClick={() => setBagOpen(false)} aria-label="Close" className="p-1 text-[#7d7591]">
-                <X size={20} />
-              </button>
-            </div>
-            <div className="mt-3 grid gap-3">
-              {Object.entries(bag).map(([key, q]) => {
-                const c = cardFor(key);
-                const img = imgOf(c);
-                return (
-                  <div key={key} className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {img ? <img src={img} alt="" className="h-16 w-11 rounded-md border border-[#ece6f6] bg-white object-contain" /> : <div className="h-16 w-11 rounded-md bg-[#f4f0fb]" />}
-                    <div className="min-w-0 flex-1 truncate text-[15px] font-extrabold">{c?.kind === "party" ? "Party sheet" : c?.title}</div>
-                    <Stepper value={q} onChange={(n) => setQty(key, n)} max={MAX_SHEETS - count + q} small />
-                  </div>
-                );
-              })}
-            </div>
-            {nextTier && (
-              <button onClick={() => { setBagOpen(false); const i = cards.findIndex((c) => c.kind !== "idea" && !bag[c.key]); if (i >= 0) goTo(i); }} className="mt-4 flex w-full items-center gap-2 rounded-2xl bg-gradient-to-br from-[#efe9ff] to-[#ffe9f1] px-3.5 py-3 text-left text-[13.5px]">
-                <span className="text-[18px]">💸</span>
-                <span className="flex-1">
-                  Add <b>{nextTier - count} more</b> and every sheet is <b>{dollars(perSheet(nextTier))}</b>
-                </span>
-                <b className="text-[#7C5CFC]">Pick one →</b>
-              </button>
-            )}
-            <div className="mt-4 flex items-center justify-between text-[15px]">
-              <span className="text-[#7d7591]">
-                {count} × {dollars(perSheet(count))} · free US shipping
+        <Sheet onClose={() => setBagOpen(false)}>
+          <div className="font-display text-[25px] font-bold">Your bag</div>
+          <div className="mt-3 grid gap-3">
+            {Object.entries(bag).map(([key, q]) => {
+              const c = cardOf(key);
+              const img = imgOf(c);
+              return (
+                <div key={key} className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {img ? <img src={img} alt="" className="h-[70px] w-[41px] rounded-md border border-[#ece6f6] bg-white object-cover" /> : <div className="h-[70px] w-[41px] rounded-md bg-[#f4f0fb]" />}
+                  <div className="min-w-0 flex-1 text-[15px] font-extrabold leading-tight">{c?.title}</div>
+                  <Stepper value={q} onChange={(n) => setQty(key, n)} max={MAX_SHEETS - count + q} small />
+                </div>
+              );
+            })}
+          </div>
+          {nextTier && (
+            <button onClick={() => setBagOpen(false)} className="mt-4 flex w-full items-center gap-2 rounded-2xl bg-gradient-to-br from-[#efe9ff] to-[#ffe9f1] px-3.5 py-3 text-left text-[13.5px]">
+              <span className="text-[18px]">💸</span>
+              <span className="flex-1">
+                Add <b>{nextTier - count} more</b> and every sheet is <b>{dollars(perSheet(nextTier))}</b>
               </span>
-              <b className="text-[18px]">{dollars(sheetTotal(count))}</b>
-            </div>
-            {error && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
-            <button onClick={checkout} disabled={ordering || !count} className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#1a1325] text-[18px] font-extrabold text-white disabled:opacity-50">
-              {ordering && <Loader2 className="animate-spin" size={18} />} Pay · {dollars(sheetTotal(count))}
+              <b className="text-[#7C5CFC]">Browse →</b>
             </button>
-            <p className="mt-2 text-center text-[12px] text-[#7d7591]">Apple Pay, Google Pay or card. Printed by us and mailed in 3–5 days.</p>
+          )}
+          <div className="mt-4 flex items-center justify-between text-[15px]">
+            <span className="text-[#7d7591]">
+              {count} × {dollars(perSheet(count))} · free US shipping
+            </span>
+            <b className="text-[19px]">{dollars(sheetTotal(count))}</b>
+          </div>
+          {error && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
+          <button onClick={checkout} disabled={ordering || !count} className="mt-4 flex h-[58px] w-full items-center justify-center gap-2 rounded-2xl text-[18px] font-extrabold text-white disabled:opacity-50" style={{ background: INK }}>
+            {ordering && <Loader2 className="animate-spin" size={18} />} Pay · {dollars(sheetTotal(count))}
+          </button>
+          <p className="mt-2 text-center text-[12px] text-[#7d7591]">Apple Pay, Google Pay or card. Printed by us, mailed in 3–5 days.</p>
+        </Sheet>
+      )}
+
+      {/* + New sheet */}
+      {maker && (
+        <Sheet onClose={() => setMaker(false)}>
+          <div className="font-display text-[26px] font-bold leading-tight">Make a new sheet</div>
+          <div className="text-[13.5px] text-[#7d7591]">Any photo, any style. Ready in about a minute.</div>
+
+          <div className="mb-2 mt-4 text-[12px] font-extrabold uppercase tracking-wide text-[#7d7591]">1 · Who&apos;s on it?</div>
+          <div className="flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+            <button onClick={() => fileRef.current?.click()} className="w-[76px] flex-none text-center">
+              <div className="flex h-[76px] items-center justify-center rounded-2xl text-white" style={{ background: INK }}>
+                <ImagePlus size={26} />
+              </div>
+              <div className="mt-1 text-[11.5px] font-extrabold">Upload</div>
+            </button>
+            <button onClick={() => setCamera(true)} className="w-[76px] flex-none text-center">
+              <div className="flex h-[76px] items-center justify-center rounded-2xl text-white" style={{ background: INK }}>
+                <Camera size={26} />
+              </div>
+              <div className="mt-1 text-[11.5px] font-extrabold">Selfie</div>
+            </button>
+            {[
+              ...added.map((d) => ({ src: d, label: "New photo", on: photo.kind === "new" && photo.data === d, pick: { kind: "new", data: d } as const })),
+              ...(photoUrl ? [{ src: photoUrl, label: "Party photo", on: photo.kind === "booth", pick: { kind: "booth" } as const }] : []),
+              ...savedPhotos.slice(0, 4).map((u) => ({ src: u, label: "Your photo", on: photo.kind === "saved" && photo.url === u, pick: { kind: "saved", url: u } as const })),
+            ].map((t) => (
+              <button key={t.src.slice(-40)} onClick={() => setPhoto(t.pick)} className="w-[76px] flex-none text-center">
+                <div className={cn("relative h-[76px] overflow-hidden rounded-2xl", t.on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/10")}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={t.src} alt="" className="h-full w-full object-cover" />
+                  {t.on && (
+                    <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#7C5CFC] text-white">
+                      <Check size={12} strokeWidth={3} />
+                    </span>
+                  )}
+                </div>
+                <div className={cn("mt-1 text-[11.5px] font-extrabold", t.on && "text-[#7C5CFC]")}>{t.label}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="mb-2 mt-4 text-[12px] font-extrabold uppercase tracking-wide text-[#7d7591]">2 · What style?</div>
+          <div className="flex flex-wrap gap-2">
+            {[...DECK.map((d) => ({ id: d.id, label: `${SKIN[d.id]?.emoji ?? ""} ${d.name}` })), { id: "idea", label: "✍️ Your idea" }].map((o) => (
+              <button key={o.id} onClick={() => setLook(o.id)} className={cn("rounded-full px-3.5 py-2 text-[14px] font-extrabold", look === o.id ? "bg-[#1a1325] text-white" : "bg-[#f1ecfb] text-[#5a3fd6]")}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+          {look === "idea" && (
+            <>
+              <input value={idea} onChange={(e) => setIdea(e.target.value)} maxLength={200} autoFocus placeholder="e.g. ski trip in retro 70s gear" className="mt-3 w-full rounded-2xl border-2 border-[#7C5CFC] px-3.5 py-3 text-base outline-none" />
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {IDEAS.map((t) => (
+                  <button key={t} onClick={() => setIdea(t)} className="rounded-full border border-[#e4dcff] px-2.5 py-1 text-[12px] font-bold text-[#7C5CFC]">
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {error && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
+          <button onClick={() => make()} disabled={!ready || busy || left === 0} className={cn("mt-5 flex h-[58px] w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.32)] disabled:opacity-50", GRAD)}>
+            <Sparkles size={18} /> {left === 0 ? "Order a sheet to unlock more" : "Make my sheet"}
+          </button>
+          <div className="mt-1.5 text-center text-[12px] text-[#7d7591]">Free · {left} left</div>
+        </Sheet>
+      )}
+
+      {/* drawing */}
+      {busy && (
+        <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-white/92 px-8 text-center backdrop-blur">
+          <div className="rounded-full bg-[conic-gradient(#7C5CFC,#FF6B9D,#ffd36b,#7C5CFC)] p-1.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {photoSrc && <img src={photoSrc} alt="" className="h-40 w-40 animate-pulse rounded-full border-4 border-white object-cover" />}
+          </div>
+          <div className="font-display text-[27px] font-bold leading-tight">Drawing you…</div>
+          <div className="text-[14px] text-[#7d7591]">About 30 seconds. Keep this open.</div>
+        </div>
+      )}
+
+      {/* ta-da */}
+      {revealed && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-gradient-to-b from-[#f3ecff] to-[#fff2f6] px-6 pb-8 pt-10 text-center">
+          <span className="rounded-full bg-white px-3 py-1 text-[12px] font-extrabold text-[#7C5CFC]">Ta-da! Your new sheet</span>
+          <div className="mt-2 font-display text-[27px] font-bold leading-tight">{revealed.label ? `You: ${revealed.label}` : `You, ${deckLook(revealed.look)?.name} edition`}</div>
+          <div className="mt-5 flex w-full flex-1 items-center justify-center">
+            {revealed.sheetUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={revealed.sheetUrl} alt="" className="w-[78%] -rotate-2 animate-[pop_.5s_ease-out] rounded-xl bg-white shadow-[0_22px_44px_rgba(40,10,80,.25)]" />
+            ) : (
+              <div className="flex flex-col items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={revealed.hero!} alt="" className="max-h-[46dvh] w-auto animate-[pop_.6s_cubic-bezier(.2,1.4,.4,1)] object-contain drop-shadow-[0_16px_24px_rgba(60,20,90,.25)]" />
+                <div className="flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[13px] font-extrabold text-[#7C5CFC] shadow">
+                  <Loader2 size={14} className="animate-spin" /> Making your full sheet · {revealed.poses.filter(Boolean).length}/7
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="mt-6 w-full max-w-sm">
+            <button
+              onClick={() => { setQty(`s${revealed.id}`, Math.max(1, bag[`s${revealed.id}`] ?? 0)); setReveal(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+              disabled={!revealed.sheetUrl}
+              className="flex h-[58px] w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-extrabold text-white disabled:opacity-50"
+              style={{ background: INK }}
+            >
+              {revealed.sheetUrl ? <><Plus size={18} strokeWidth={3} /> Add to bag</> : "Almost ready…"}
+            </button>
+            <button onClick={() => { setReveal(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-3 text-[15px] font-extrabold text-[#7C5CFC]">
+              See all my sheets
+            </button>
           </div>
         </div>
       )}
 
       {/* full sheet */}
       {zoom && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-5" onClick={() => setZoom(null)}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-4" onClick={() => setZoom(null)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={zoom} alt="Sticker sheet" className="max-h-full max-w-full rounded-xl bg-white" />
           <button aria-label="Close" className="absolute right-4 top-4 rounded-full bg-white/20 p-2 text-white">
             <X size={22} />
           </button>
-        </div>
-      )}
-
-      {/* drawing their idea */}
-      {busy && (
-        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-white/90 px-8 text-center backdrop-blur">
-          <div className="rounded-full bg-[conic-gradient(#7C5CFC,#FF6B9D,#ffd36b,#7C5CFC)] p-1.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {photoSrc && <img src={photoSrc} alt="" className="h-36 w-36 animate-pulse rounded-full border-4 border-white object-cover" />}
-          </div>
-          <div className="font-display text-[26px] font-bold leading-tight">Drawing you…</div>
-          <div className="text-[14px] text-[#7d7591]">About 30 seconds. Your new sheet appears as its own card.</div>
         </div>
       )}
 
@@ -504,191 +526,68 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
             r.onerror = rej;
             r.readAsDataURL(f);
           }).catch(() => null);
-          if (data) setPhoto({ kind: "new", data: await shrink(data) });
+          if (data) addPhoto(await shrink(data));
         }}
       />
       {camera && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-black">
+        <div className="fixed inset-0 z-[80] flex flex-col bg-black">
           <button onClick={() => setCamera(false)} aria-label="Close camera" className="absolute right-4 top-4 z-10 rounded-full bg-white/20 p-2 text-white">
             <X size={22} />
           </button>
           <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center p-4">
-            <CameraCapture onCapture={async (img) => { setCamera(false); setPhoto({ kind: "new", data: await shrink(img) }); }} />
+            <CameraCapture onCapture={async (img) => { setCamera(false); addPhoto(await shrink(img)); }} />
           </div>
         </div>
       )}
-
       {needEmail && (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/40" onClick={() => setNeedEmail(false)}>
-          <div className="mx-auto w-full max-w-md rounded-t-3xl bg-white p-5 pb-7" onClick={(e) => e.stopPropagation()}>
-            <div className="font-display text-[22px] font-bold leading-tight">Save your new sheet 🎨</div>
-            <p className="mt-1 text-[14px] text-[#7d7591]">Your email keeps everything you make on your account.</p>
-            <div className="mt-3 grid gap-2">
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="First name" className="rounded-2xl border-2 border-[#ece6f6] px-3.5 py-3 text-base outline-none focus:border-[#7C5CFC]" />
-              <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" placeholder="Email" autoFocus className="rounded-2xl border-2 border-[#ece6f6] px-3.5 py-3 text-base outline-none focus:border-[#7C5CFC]" />
-              <label className="flex items-center gap-2 text-[13px] text-[#7d7591]">
-                <input type="checkbox" checked={form.marketing} onChange={(e) => setForm({ ...form, marketing: e.target.checked })} /> Send me new styles and offers
-              </label>
-              {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
-              <button onClick={saveAccount} disabled={savingAcct || !form.email.includes("@")} className={BIG}>
-                {savingAcct && <Loader2 className="animate-spin" size={18} />} Continue
-              </button>
-              <p className="text-center text-[11px] text-[#7d7591]">
-                By continuing you agree to our <a href="/terms" className="underline">Terms</a> and <a href="/privacy" className="underline">Privacy Policy</a>.
-              </p>
-            </div>
+        <Sheet onClose={() => setNeedEmail(false)} z="z-[65]">
+          <div className="font-display text-[23px] font-bold leading-tight">Save your new sheet 🎨</div>
+          <p className="mt-1 text-[14px] text-[#7d7591]">Your email keeps everything you make on your account.</p>
+          <div className="mt-3 grid gap-2">
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="First name" className="rounded-2xl border-2 border-[#ece6f6] px-3.5 py-3 text-base outline-none focus:border-[#7C5CFC]" />
+            <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" placeholder="Email" autoFocus className="rounded-2xl border-2 border-[#ece6f6] px-3.5 py-3 text-base outline-none focus:border-[#7C5CFC]" />
+            <label className="flex items-center gap-2 text-[13px] text-[#7d7591]">
+              <input type="checkbox" checked={form.marketing} onChange={(e) => setForm({ ...form, marketing: e.target.checked })} /> Send me new styles and offers
+            </label>
+            {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
+            <button onClick={saveAccount} disabled={savingAcct || !form.email.includes("@")} className={cn("flex h-14 items-center justify-center gap-2 rounded-2xl text-[17px] font-extrabold text-white disabled:opacity-50", GRAD)}>
+              {savingAcct && <Loader2 className="animate-spin" size={18} />} Continue
+            </button>
+            <p className="text-center text-[11px] text-[#7d7591]">
+              By continuing you agree to our <a href="/terms" className="underline">Terms</a> and <a href="/privacy" className="underline">Privacy Policy</a>.
+            </p>
           </div>
-        </div>
+        </Sheet>
       )}
-      <style>{`@keyframes nudge{0%,100%{transform:translateX(0)}50%{transform:translateX(5px)}}@keyframes pop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}`}</style>
+      <style>{`@keyframes pop{0%{transform:scale(.6) rotate(-2deg);opacity:0}100%{transform:scale(1) rotate(-2deg);opacity:1}}`}</style>
     </main>
+  );
+}
+
+function Sheet({ children, onClose, z = "z-40" }: { children: React.ReactNode; onClose: () => void; z?: string }) {
+  return (
+    <div className={cn("fixed inset-0 flex items-end bg-black/45", z)} onClick={onClose}>
+      <div className="relative mx-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-white px-5 pb-7 pt-2.5" onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-[5px] w-10 rounded-full bg-[#e3ddef]" />
+        <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 p-1 text-[#7d7591]">
+          <X size={20} />
+        </button>
+        {children}
+      </div>
+    </div>
   );
 }
 
 function Stepper({ value, onChange, max = MAX_SHEETS, small = false }: { value: number; onChange: (n: number) => void; max?: number; small?: boolean }) {
   return (
-    <div className={cn("flex items-center rounded-xl border-[1.5px] border-[#ece6f6] bg-white", small ? "h-10" : "h-[52px]")}>
+    <div className={cn("flex flex-none items-center rounded-2xl bg-white", small ? "h-10 border-[1.5px] border-[#ece6f6]" : "h-[54px]")}>
       <button aria-label="Fewer" onClick={() => onChange(value - 1)} className="flex h-full w-10 items-center justify-center text-[#7C5CFC]">
         <Minus size={18} strokeWidth={3} />
       </button>
-      <span className="min-w-[22px] text-center text-[16px] font-extrabold">{value}</span>
+      <span className="min-w-[20px] text-center text-[16px] font-extrabold">{value}</span>
       <button aria-label="More" onClick={() => onChange(value + 1)} disabled={value >= max} className="flex h-full w-10 items-center justify-center text-[#7C5CFC] disabled:opacity-30">
         <Plus size={18} strokeWidth={3} />
       </button>
-    </div>
-  );
-}
-
-function StyleCard({ card, pic, qty, onAdd, onZoom, canAdd }: { card: Exclude<Card, { kind: "idea" }>; pic: string | null; qty: number; onAdd: (n: number) => void; onZoom: (u: string) => void; canAdd: boolean }) {
-  const hero = card.kind === "party" ? card.hero : card.sheet?.hero ?? null;
-  const s = card.kind === "sheet" ? card.sheet : null;
-  const posesDone = s ? s.poses.filter(Boolean).length : 0;
-  const drawing = card.kind === "sheet" && (!s || posesDone < s.poses.length);
-  const look = card.kind === "sheet" ? deckLook(card.lookId) : null;
-  return (
-    <>
-      <div className="flex items-start justify-between px-4 pt-3.5">
-        <div className="min-w-0">
-          <div className="truncate font-display text-[22px] font-bold leading-none">{card.title}</div>
-          <div className="mt-1 truncate text-[12px] text-[#7d7591]">{card.sub}</div>
-        </div>
-        {card.kind === "party" && <span className="rounded-full bg-[#f1ecfb] px-2.5 py-1 text-[11px] font-extrabold text-[#7C5CFC]">🎉 Original</span>}
-      </div>
-      {/* you, in this style */}
-      <div className={cn("relative mx-3.5 mt-2.5 flex min-h-0 flex-[1.15] items-center justify-center rounded-[18px]", CHECKER)}>
-        {hero ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={hero} alt="" className="h-full max-h-full w-full animate-[pop_.5s_ease-out] object-contain p-2 drop-shadow-[0_8px_14px_rgba(40,10,60,.18)]" />
-        ) : (
-          <div className="flex flex-col items-center gap-2 text-center text-[13px] font-extrabold text-[#7C5CFC]">
-            <Loader2 className="animate-spin" size={26} />
-            Drawing you{look ? ` as ${look.name}` : ""}…
-          </div>
-        )}
-      </div>
-      {/* the sheet */}
-      <div className="flex min-h-0 flex-1 items-center gap-3 px-4 pt-2.5">
-        <button onClick={() => pic && onZoom(pic)} className="flex h-full min-h-0 items-center">
-          {pic ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={pic} alt="Sticker sheet" className="h-full max-h-full w-auto rounded-md border border-[#ece6f6] bg-white object-contain shadow-[0_6px_16px_rgba(40,10,80,.12)]" />
-          ) : (
-            <div className={cn("aspect-[3/5] h-full rounded-md", CHECKER)} />
-          )}
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="text-[14px] font-extrabold">The full sheet</div>
-          <div className="text-[12px] leading-snug text-[#7d7591]">13 kiss-cut stickers · 4 × 6.7 in</div>
-          {drawing ? (
-            <div className="mt-1.5 flex items-center gap-1.5 text-[12px] font-bold text-[#7C5CFC]">
-              <Loader2 size={13} className="animate-spin" /> {hero ? `Adding poses ${posesDone}/7` : "Starting…"}
-            </div>
-          ) : (
-            pic && (
-              <button onClick={() => onZoom(pic)} className="mt-1.5 text-[12px] font-bold text-[#7C5CFC]">
-                Tap to see it big
-              </button>
-            )
-          )}
-        </div>
-      </div>
-      <div className="px-3.5 pb-3.5 pt-3">
-        {qty ? (
-          <div className="flex gap-2">
-            <div className="flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-emerald-50 text-[15px] font-extrabold text-emerald-700">
-              <Check size={18} strokeWidth={3} /> In your bag
-            </div>
-            <Stepper value={qty} onChange={onAdd} />
-          </div>
-        ) : (
-          <button onClick={() => onAdd(1)} disabled={!hero || !canAdd} className={cn(BIG, "h-[52px] text-[16px]")}>
-            <Plus size={18} strokeWidth={3} /> Add this sheet
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-function IdeaCard(p: {
-  idea: string;
-  setIdea: (s: string) => void;
-  left: number;
-  photoUrl: string | null;
-  savedPhotos: string[];
-  photo: { kind: "booth" } | { kind: "saved"; url: string } | { kind: "new"; data: string };
-  setPhoto: (x: { kind: "booth" } | { kind: "saved"; url: string }) => void;
-  onUpload: () => void;
-  onCamera: () => void;
-  onCreate: () => void;
-  busy: boolean;
-  error: string | null;
-}) {
-  const tiles = [
-    ...(p.photo.kind === "new" ? [{ src: p.photo.data, on: true, pick: null }] : []),
-    ...(p.photoUrl ? [{ src: p.photoUrl, on: p.photo.kind === "booth", pick: { kind: "booth" } as const }] : []),
-    ...p.savedPhotos.slice(0, 3).map((u) => ({ src: u, on: p.photo.kind === "saved" && p.photo.url === u, pick: { kind: "saved", url: u } as const })),
-  ];
-  return (
-    <div className="flex h-full flex-col overflow-y-auto px-4 pb-3.5 pt-4 [scrollbar-width:none]">
-      <div className="font-display text-[24px] font-bold leading-tight">Dream up your own ✨</div>
-      <div className="mt-1 text-[13px] text-[#7d7591]">Any theme. We draw a whole sheet of you.</div>
-      <textarea
-        value={p.idea}
-        onChange={(e) => p.setIdea(e.target.value)}
-        maxLength={200}
-        rows={2}
-        placeholder="e.g. ski trip in retro 70s gear"
-        className={cn("mt-3 w-full resize-none rounded-2xl border-2 bg-white px-3.5 py-3 text-base outline-none", p.idea.trim() ? "border-[#7C5CFC]" : "border-[#ece6f6]")}
-      />
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {IDEAS.map((t) => (
-          <button key={t} onClick={() => p.setIdea(t.replace(/^\S+\s/, ""))} className="rounded-full bg-[#f1ecfb] px-2.5 py-1.5 text-[12px] font-bold text-[#7C5CFC]">
-            {t}
-          </button>
-        ))}
-      </div>
-      <div className="mt-3.5 text-[11px] font-extrabold uppercase tracking-wide text-[#7d7591]">Photo</div>
-      <div className="mt-1.5 flex gap-2">
-        {tiles.map((t) => (
-          <button key={t.src.slice(-40)} onClick={() => t.pick && p.setPhoto(t.pick)} className={cn("h-14 w-14 flex-none overflow-hidden rounded-xl", t.on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/10")}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={t.src} alt="" className="h-full w-full object-cover" />
-          </button>
-        ))}
-        <button onClick={p.onCamera} className="flex h-14 w-14 flex-none flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#c9b9ff] text-[10px] font-extrabold text-[#7C5CFC]">
-          <Camera size={16} /> Selfie
-        </button>
-        <button onClick={p.onUpload} className="flex h-14 w-14 flex-none flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#c9b9ff] text-[10px] font-extrabold text-[#7C5CFC]">
-          <ImagePlus size={16} /> Upload
-        </button>
-      </div>
-      <div className="flex-1" />
-      {p.error && <p className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{p.error}</p>}
-      <button onClick={p.onCreate} disabled={!p.idea.trim() || p.busy || p.left === 0} className={cn(BIG, "mt-3")}>
-        <Sparkles size={18} /> {p.left === 0 ? "Order a sheet to unlock more" : "Create my sheet"}
-      </button>
-      <div className="mt-1.5 text-center text-[11.5px] text-[#7d7591]">Free · {p.left} left · about 30 seconds</div>
     </div>
   );
 }

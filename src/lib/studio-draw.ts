@@ -1,9 +1,13 @@
 import sharp from "sharp";
+import { borderSticker, renderSheet } from "@/lib/sheet-render";
+import { slotPlacement } from "@/lib/booth-print";
+import { SHEET_RECIPE } from "@/lib/studio-themes";
+import { setSheetFinal, sheetById, studioPhoto } from "@/lib/studio";
 import { generateSticker, type Tier } from "@/lib/image-providers";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { uploadImage } from "@/lib/storage";
 import { recordGeneration } from "@/lib/spend-tracker";
-import { studioPhoto } from "@/lib/studio";
+
 
 /** The photo a studio sticker starts from: a new selfie, else the owner-picked photo, else the booth photo. */
 export async function studioSource(orderId: string, boothPhoto: string | null, selfie?: unknown): Promise<string | null> {
@@ -23,4 +27,41 @@ export async function drawSticker(source: string, prompt: string, tier: Tier = "
   const out = await generateSticker(source, prompt, tier);
   recordGeneration(tier === "print" ? "print" : "preview");
   return out.image.startsWith("data:") ? await uploadImage(out.image) : out.image;
+}
+
+// ---------------------------------------------------------------- finishing a sheet (server side)
+
+
+const PILL_URL = "https://mesticker.fun/brand/handle-pill.png";
+
+/**
+ * Once every sticker of a sheet is drawn: give each its white die-cut edge, lay out the sheet
+ * (main sticker big, 7 poses, favorites repeated, the handle pill), save its picture and its
+ * print layout. Safe to run twice.
+ */
+export async function finishSheet(id: number): Promise<string | null> {
+  const s = await sheetById(id);
+  if (!s?.hero || s.poses.some((p) => !p)) return null;
+  if (s.sheetUrl && s.items?.length) return s.sheetUrl;
+  const srcs = SHEET_RECIPE.map((r) => (r === "hero" ? s.hero! : s.poses[r]!));
+  const unique = Array.from(new Set(srcs));
+  const borderedBy = new Map<string, Buffer>();
+  await Promise.all(unique.map(async (u) => borderedBy.set(u, await borderSticker(await loadImageBuffer(u)))));
+  const pill = await loadImageBuffer(PILL_URL);
+  const stickers = [...srcs.map((u) => borderedBy.get(u)!), pill];
+  const sheet = await renderSheet(stickers, "pack13");
+  const picture = await sharp(sheet.png).flatten({ background: "#ffffff" }).resize({ width: 900 }).jpeg({ quality: 86 }).toBuffer();
+  const sheetUrl = await uploadImage(`data:image/jpeg;base64,${picture.toString("base64")}`);
+  // the print layout: each bordered sticker uploaded once, placed by slot
+  const urlOf = new Map<string, string>();
+  await Promise.all(unique.map(async (u) => urlOf.set(u, await uploadImage(`data:image/png;base64,${borderedBy.get(u)!.toString("base64")}`))));
+  const items = await Promise.all(
+    stickers.map(async (buf, i) => {
+      const m = await sharp(buf).metadata();
+      const isPill = i === stickers.length - 1;
+      return { n: i + 1, url: isPill ? PILL_URL : urlOf.get(srcs[i])!, ...slotPlacement("pack13", i, (m.width ?? 1) / (m.height ?? 1)), ...(isPill ? { brand: true } : {}) };
+    })
+  );
+  await setSheetFinal(id, sheetUrl, items);
+  return sheetUrl;
 }

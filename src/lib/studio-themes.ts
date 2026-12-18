@@ -68,6 +68,8 @@ const FRESH = " Ignore the photo's background, furniture, food and other objects
 /** premium semi-realistic caricature: the look guests liked best */
 const caricature = (theme: string) =>
   `Transform this photo into a premium semi-realistic caricature sticker of this exact person (or people), painted like a high-end digital caricature illustration by a top caricature artist: a noticeably larger head on a smaller body, gently exaggerated expressive features and a big warm genuine smile, painterly illustrated finish with soft brushwork and rich color. Clearly an illustration, never a photo.${LIKENESS}${CROWD} Full body or three-quarter body. Theme, outfit and props: ${theme}.${FRESH}${DIE_CUT}`;
+/** each look's own wardrobe (not the photo's clothes), the same in every sticker on the sheet */
+const outfit = (o: string) => ` Outfit: dress them in ${o} instead of the clothes in the photo, exactly the same outfit in every sticker.`;
 const pose = (p: string) => `${p}. Full body, just the character and their prop.`;
 
 export const DECK: DeckLook[] = [
@@ -75,7 +77,7 @@ export const DECK: DeckLook[] = [
     id: "holiday",
     name: "Holiday",
     tagline: "Cozy, festive and very you",
-    prompt: caricature("cozy festive Christmas: a chunky knit holiday sweater or elegant velvet, a Santa hat, warm twinkling string lights draped over the shoulders, holding a steaming mug of cocoa, a big genuine smile"),
+    prompt: caricature("cozy festive Christmas, warm twinkling lights, a big genuine smile") + outfit("a chunky red-and-green Fair Isle Christmas sweater, dark jeans and a fluffy Santa hat"),
     poses: [
       "chugging a giant mug of eggnog with a big whipped-cream mustache, eyes wide and delighted",
       "hopelessly tangled in a string of glowing Christmas lights, a funny 'oops' face",
@@ -90,7 +92,7 @@ export const DECK: DeckLook[] = [
     id: "chibi",
     name: "Chibi",
     tagline: "Big head, big heart",
-    prompt: resolvePresetPrompt("chibi").prompt + FRESH,
+    prompt: resolvePresetPrompt("chibi").prompt + FRESH + outfit("a cozy pastel-lilac hoodie, light-blue jeans and chunky white sneakers"),
     hero: " Big happy smile, waving hello.",
     poses: [
       "heart eyes, hands clasped, totally in love",
@@ -106,7 +108,7 @@ export const DECK: DeckLook[] = [
     id: "simpsons",
     name: "Simpsons",
     tagline: "Welcome to Springfield",
-    prompt: resolvePresetPrompt("simpsons").prompt + FRESH + " Keep their real hairstyle, hair color, clothes and any facial hair so they're recognizable as a Springfield resident.",
+    prompt: resolvePresetPrompt("simpsons").prompt + FRESH + " Keep their real hairstyle, hair color and any facial hair so they're recognizable as a Springfield resident." + outfit("a classic Springfield look: a short-sleeved white collared shirt, blue pants and brown shoes"),
     hero: " Big grin, waving hello.",
     poses: [
       "biting into a giant pink frosted donut with sprinkles, blissful face",
@@ -122,7 +124,7 @@ export const DECK: DeckLook[] = [
     id: "glam",
     name: "Glam",
     tagline: "Your night-out era",
-    prompt: caricature("a glamorous night out: a sleek, stylish party outfit with a touch of sparkle, holding a cocktail, a confident, camera-ready pose and a big smile"),
+    prompt: caricature("a glamorous night out, confident and camera-ready with a big smile") + outfit("a sharp midnight-blue velvet party look with gold sparkle (a tailored suit, or an elegant dress if that suits them better)"),
     poses: [
       "clinking two champagne glasses, laughing",
       "blowing a kiss while wearing sunglasses",
