@@ -76,7 +76,8 @@ export async function POST(req: NextRequest) {
     } else {
       const sheet = await getStudioSheet(Number(line.sheet), o.ownerId, o.orderId);
       if (!sheet) return NextResponse.json({ error: "Couldn't find that sheet" }, { status: 404 });
-      sheetItems = cleanItems(line.items);
+      // the layout the server made when the sheet was finished (the phone's copy only as a fallback)
+      sheetItems = sheet.items?.length ? cleanItems(sheet.items) : cleanItems(line.items);
       label = sheet.label ?? deckLook(sheet.look)?.name ?? "Sheet";
       preview = sheet.sheetUrl ?? (okUrl(line.preview) ? line.preview : null);
     }

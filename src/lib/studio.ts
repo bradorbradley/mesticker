@@ -32,6 +32,7 @@ function ensure() {
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS bonus BOOLEAN NOT NULL DEFAULT FALSE`)
       .then(() => sql`CREATE UNIQUE INDEX IF NOT EXISTS studio_deck_once ON studio_sheets (order_id, look) WHERE bonus`)
       .then(() => sql`ALTER TABLE studio_orders ADD COLUMN IF NOT EXISTS lines JSONB`)
+      .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS items JSONB`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_guest_photos (
         id BIGSERIAL PRIMARY KEY, guest_id TEXT NOT NULL, url TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (guest_id, url))`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
@@ -171,11 +172,14 @@ export const SHEETS_PER_ORDER = 5;
 export interface StudioSheet {
   id: number; look: string; label: string | null; photoUrl: string; people: number; hero: string | null;
   poses: (string | null)[]; ideas: string[]; sheetUrl: string | null; createdAt: string; bonus: boolean;
+  /** the print layout (bordered stickers, placed), once the sheet is finished */
+  items?: unknown[] | null;
 }
 const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
   id: Number(r.id), look: String(r.look), label: (r.label as string) ?? null, photoUrl: String(r.photo_url), people: Number(r.people) || 1,
   hero: (r.hero as string) || null, poses: (r.poses as (string | null)[]) ?? [], ideas: (r.ideas as string[]) ?? [],
   sheetUrl: (r.sheet_url as string) || null, createdAt: new Date(r.created_at as string).toISOString(), bonus: !!r.bonus,
+  items: (r.items as unknown[]) ?? null,
 });
 
 /** Finished sheets (hero drawn), newest first: theirs, plus the ready-made style sheets for this link. */
@@ -216,6 +220,15 @@ export async function dropSheet(id: number) {
 }
 export async function setSheetPose(id: number, i: number, url: string) {
   await getDb()`UPDATE studio_sheets SET poses = jsonb_set(poses, ${`{${i}}`}::text[], to_jsonb(${url}::text)) WHERE id = ${id}`;
+}
+/** The finished sheet: its picture and its print layout. */
+export async function setSheetFinal(id: number, sheetUrl: string, items: unknown[]) {
+  await getDb()`UPDATE studio_sheets SET sheet_url = ${sheetUrl}, items = ${JSON.stringify(items)}::jsonb WHERE id = ${id}`;
+}
+export async function sheetById(id: number): Promise<StudioSheet | null> {
+  await ensure();
+  const [r] = await getDb()`SELECT * FROM studio_sheets WHERE id = ${id}`;
+  return r ? sheetFrom(r as Record<string, unknown>) : null;
 }
 export async function setSheetImage(id: number, ownerId: string, orderId: string, url: string) {
   await getDb()`UPDATE studio_sheets SET sheet_url = ${url} WHERE id = ${id} AND (guest_id = ${ownerId} OR (bonus AND order_id = ${orderId}))`;
