@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, Check, ImagePlus, Loader2, Maximize2, Mic, Minus, Plus, ShoppingBag, Square, Truck, X } from "lucide-react";
+import { Camera, Check, ChevronDown, ImagePlus, Loader2, Maximize2, Mic, Minus, Plus, ShoppingBag, Square, Truck, Volume2, VolumeX, X } from "lucide-react";
 import CameraCapture from "@/components/camera-capture";
 import { DECK, deckLook } from "@/lib/studio-themes";
 import { MAX_SHEETS, dollars, perSheet, sheetTotal } from "@/lib/studio-price";
@@ -20,9 +20,17 @@ interface Props {
   photos: string[];
   left: number;
   paid: boolean;
-  /** a gift page: who it's from, and whether the first sheet is still free */
-  gift?: { from: string | null; free: boolean; name: string | null } | null;
+  /** a gift page: who it's from, and whether the first sheet is still free; an invite also has its designed sheet and a video */
+  gift?: { from: string | null; free: boolean; name: string | null; sheetId?: number | null; videoUrl?: string | null } | null;
+  /**
+   * Hook for the photo interview (not built yet): after a guest uploads a photo, a talking avatar asks
+   * them about it and returns the idea to draw. Return null to carry on as usual (pick or say an idea).
+   */
+  interview?: PhotoInterview;
 }
+
+/** Runs after an upload (not a selfie). Resolves with what to draw, or null to let the guest choose. */
+export type PhotoInterview = (photo: { data: string }) => Promise<{ idea: string } | null>;
 
 const GRAD = "bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D]";
 const INK = "#1a1325";
@@ -68,7 +76,7 @@ type Card =
  * A guest's page: one scrolling feed of full-size sheets (their party sheet, then the sheets we
  * made of them in other styles), one bag, one checkout. "+ New sheet" makes another from any photo.
  */
-export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl, events, sheets: initialSheets, photos: savedPhotos, left: initialLeft, paid, gift }: Props) {
+export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl, events, sheets: initialSheets, photos: savedPhotos, left: initialLeft, paid, gift, interview }: Props) {
   const [account, setAccount] = useState(initialAccount);
   const [left, setLeft] = useState(initialLeft);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +86,7 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
   // ---- the feed: sheets they made (newest first), their party sheet, then the ones we made for them
   const party = useMemo(() => events.filter((e) => e.sheets[0]), [events]);
   const cards: Card[] = useMemo(() => {
-    const titleOf = (s: StudioSheet) => (s.label ? `You: ${s.label}` : `You, ${deckLook(s.look)?.name ?? "new"} edition`);
+    const titleOf = (s: StudioSheet) => (s.id === gift?.sheetId ? "Your sheet" : s.label ? `You: ${s.label}` : `You, ${deckLook(s.look)?.name ?? "new"} edition`);
     return [
       ...sheets
         .filter((s) => !s.bonus)
@@ -89,7 +97,12 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
         return { key: `d${d.id}`, kind: "sheet" as const, title: `You, ${d.name} edition`, sub: `New · ${d.tagline.toLowerCase()}`, skin: d.id, sheet: s, fresh: false };
       }),
     ];
-  }, [party, sheets]);
+  }, [party, sheets, gift?.sheetId]);
+  // an invite: the sheet the owner designed for them leads the page, the rest waits under "More styles"
+  const inviteCard = gift?.sheetId ? cards.find((c) => c.kind === "sheet" && c.sheet?.id === gift.sheetId) : undefined;
+  const [more, setMore] = useState(false);
+  const feed = inviteCard ? cards.filter((c) => c.key !== inviteCard.key && (more || (c.kind === "sheet" && c.fresh))) : cards;
+  const hidden = inviteCard ? cards.filter((c) => c.key !== inviteCard.key && !(c.kind === "sheet" && c.fresh)).length : 0;
 
   // ---- anything not finished yet gets finished here (normally it was all made before the link went out)
   const asked = useRef(false);
@@ -141,6 +154,8 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
       else delete next[key];
       return next;
     });
+  // what they'll pay: a gift's first sheet comes off at checkout
+  const due = Math.max(0, sheetTotal(count) - (gift?.free && count ? perSheet(1) : 0));
   const nextTier = LADDER.concat([10]).find((n) => n > count && perSheet(n) < perSheet(Math.max(1, count)));
   const cardOf = (key: string) => cards.find((c) => c.key === key);
   const imgOf = (c?: Card) => (!c ? null : c.kind === "party" ? c.img : c.sheet?.sheetUrl ?? c.sheet?.hero ?? null);
@@ -178,6 +193,12 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
   const addPhoto = (data: string) => {
     setAdded((a) => [data, ...a].slice(0, 3));
     setPhoto({ kind: "new", data });
+  };
+  // after an upload: the photo interview plugs in here (see PhotoInterview); without one, they pick or say an idea
+  const afterUpload = async (data: string) => {
+    if (!interview) return;
+    const r = await interview({ data }).catch(() => null);
+    if (r?.idea?.trim()) make(false, { idea: r.idea });
   };
   // what to draw: a ready-made look or an idea (spoken, tapped or typed); kept so the email step can resume it
   const want = useRef<{ look?: string; idea?: string }>({});
@@ -299,11 +320,20 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
         </header>
 
         <div className="px-5 pb-4 pt-1">
-          <h1 className="font-display text-[27px] font-bold leading-[1.08]">{name ? `${name}, your stickers 🎉` : "Your stickers 🎉"}</h1>
-          <p className="mt-1.5 text-[14px] leading-snug text-[#7d7591]">
-            {party[0] ? `From ${party[0].event.replace(/^The /, "")}` : "Your sheet"}, plus {DECK.length} new sheets we made of you. Scroll down ↓
-          </p>
-          {gift?.free && (
+          {inviteCard ? (
+            <>
+              <h1 className="font-display text-[27px] font-bold leading-[1.08]">{name ? `${name}, you're stickers! 🎉` : "You're stickers! 🎉"}</h1>
+              <p className="mt-1.5 text-[14px] leading-snug text-[#7d7591]">Made just for you{gift?.from ? ` by ${gift.from}` : ""}. We print it and mail it to your door.</p>
+            </>
+          ) : (
+            <>
+              <h1 className="font-display text-[27px] font-bold leading-[1.08]">{name ? `${name}, your stickers 🎉` : "Your stickers 🎉"}</h1>
+              <p className="mt-1.5 text-[14px] leading-snug text-[#7d7591]">
+                {party[0] ? `From ${party[0].event.replace(/^The /, "")}` : "Your sheet"}, plus {DECK.length} new sheets we made of you. Scroll down ↓
+              </p>
+            </>
+          )}
+          {gift?.free && !inviteCard && (
             <div className="mt-3 flex items-center gap-2.5 rounded-2xl bg-gradient-to-br from-[#efe9ff] to-[#ffe9f1] px-3.5 py-3 text-[14px] ring-1 ring-[#e4dcff]">
               <span className="text-[22px]">🎁</span>
               <span>
@@ -318,8 +348,50 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
           )}
         </div>
 
+        {inviteCard && inviteCard.kind === "sheet" && (
+          <div className="grid gap-4 px-4 pb-4">
+            {gift?.videoUrl && <InviteVideo src={gift.videoUrl} />}
+            <section className="rounded-[28px] bg-gradient-to-br from-[#f3ecff] to-[#ffe9f1] px-[18px] pb-4 pt-[18px]">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="font-display text-[24px] font-bold leading-none">Your sheet</h2>
+                  <div className="mt-1 text-[13px] text-[#5f5774]">Kiss-cut · peel &amp; stick anywhere</div>
+                </div>
+                <span className="flex-none rounded-full bg-white px-2.5 py-1 text-[11.5px] font-extrabold text-[#7C5CFC]">✨ Made for you</span>
+              </div>
+              <button onClick={() => inviteCard.sheet?.sheetUrl && setZoom(inviteCard.sheet.sheetUrl)} className="my-4 flex w-full justify-center" aria-label="See the full sheet">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {inviteCard.sheet?.sheetUrl && <img src={inviteCard.sheet.sheetUrl} alt="Your sticker sheet" className="w-[82%] -rotate-2 rounded-xl bg-white shadow-[0_2px_3px_rgba(0,0,0,.06),0_22px_40px_rgba(40,10,80,.22)]" />}
+              </button>
+              <button
+                onClick={() => { setQty(inviteCard.key, Math.max(1, bag[inviteCard.key] ?? 0)); setError(null); setBagOpen(true); }}
+                className="flex h-[58px] w-full items-center justify-center gap-2 rounded-2xl text-[17.5px] font-extrabold text-white shadow-[0_12px_28px_rgba(20,10,40,.25)]"
+                style={{ background: INK }}
+              >
+                {bag[inviteCard.key] ? <><Check size={19} strokeWidth={3} /> In your bag · Checkout →</> : gift?.free ? <>🎁 Get it free · mailed to you</> : <><ShoppingBag size={19} /> Buy it · {dollars(perSheet(count + 1))} · mailed to you</>}
+              </button>
+              <div className="mt-2 text-center text-[12px] text-[#7d7591]">{gift?.free ? `On ${gift.from || "us"}, shipping included` : "Free US shipping · Apple Pay or card"}</div>
+            </section>
+            <button onClick={() => { setError(null); setMaker(true); }} className="flex items-center gap-3.5 rounded-[24px] border-2 border-dashed border-[#c9b9ff] bg-white px-4 py-3.5 text-left">
+              <span className={cn("flex h-12 w-12 flex-none items-center justify-center rounded-2xl text-white", GRAD)}>
+                <Camera size={22} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-display text-[19px] font-bold leading-tight">Make another of me</span>
+                <span className="block text-[13px] text-[#7d7591]">Snap a selfie or upload a photo</span>
+              </span>
+              <Plus size={20} strokeWidth={3} className="text-[#7C5CFC]" />
+            </button>
+            {hidden > 0 && !more && (
+              <button onClick={() => setMore(true)} className="flex items-center justify-center gap-1 text-[14px] font-extrabold text-[#7C5CFC]">
+                More styles of you <ChevronDown size={17} />
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="grid gap-4 px-4">
-          {cards.map((c) => {
+          {feed.map((c) => {
             const qty = bag[c.key] ?? 0;
             const img = c.kind === "party" ? c.img : c.sheet?.sheetUrl ?? null;
             const s = c.kind === "sheet" ? c.sheet : null;
@@ -374,20 +446,20 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
             );
           })}
 
-          {/* the end of the feed: make another */}
-          <button onClick={() => { setError(null); setMaker(true); }} className="rounded-[28px] border-2 border-dashed border-[#c9b9ff] bg-white px-5 py-6 text-center">
+          {/* the end of the feed: make another (an invite has it up top) */}
+          {!inviteCard && <button onClick={() => { setError(null); setMaker(true); }} className="rounded-[28px] border-2 border-dashed border-[#c9b9ff] bg-white px-5 py-6 text-center">
             <div className="text-[28px]">✨</div>
             <div className="mt-1 font-display text-[22px] font-bold">Make a new sheet</div>
             <div className="mt-1 text-[13.5px] text-[#7d7591]">Upload any photo, pick a style or type your own idea.</div>
             <div className={cn("mx-auto mt-4 flex h-12 w-fit items-center gap-2 rounded-2xl px-5 text-[15px] font-extrabold text-white", GRAD)}>
               <Plus size={17} strokeWidth={3} /> New sheet
             </div>
-          </button>
+          </button>}
         </div>
       </div>
 
       {/* the dock: price ladder, then the bag */}
-      <div className="fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#FBF9FE] via-[#FBF9FE]/95 to-transparent px-4 pb-5 pt-6">
+      <div className={cn("fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#FBF9FE] via-[#FBF9FE]/95 to-transparent px-4 pb-5 pt-6", inviteCard && !count && "hidden")}>
         <div className="mx-auto max-w-md">
           {count === 0 ? (
             <div className="flex gap-1 rounded-[18px] bg-white p-1.5 shadow-[0_8px_24px_rgba(30,10,60,.12)]">
@@ -439,7 +511,7 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
               );
             })}
           </div>
-          {nextTier && (
+          {nextTier && !gift?.free && (
             <button onClick={() => setBagOpen(false)} className="mt-4 flex w-full items-center gap-2 rounded-2xl bg-gradient-to-br from-[#efe9ff] to-[#ffe9f1] px-3.5 py-3 text-left text-[13.5px]">
               <span className="text-[18px]">💸</span>
               <span className="flex-1">
@@ -448,17 +520,22 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
               <b className="text-[#7C5CFC]">Browse →</b>
             </button>
           )}
+          {gift?.free && (
+            <div className="mt-4 flex items-center gap-2 rounded-2xl bg-gradient-to-br from-[#efe9ff] to-[#ffe9f1] px-3.5 py-2.5 text-[13.5px]">
+              <span className="text-[18px]">🎁</span> <span><b>First sheet free</b>, taken off at checkout</span>
+            </div>
+          )}
           <div className="mt-4 flex items-center justify-between text-[15px]">
             <span className="text-[#7d7591]">
               {count} × {dollars(perSheet(count))} · free US shipping
             </span>
-            <b className="text-[19px]">{dollars(sheetTotal(count))}</b>
+            <b className="text-[19px]">{gift?.free ? <><s className="mr-1.5 text-[15px] font-bold text-[#b3abc4]">{dollars(sheetTotal(count))}</s>{dollars(due)}</> : dollars(sheetTotal(count))}</b>
           </div>
           {error && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
           <button onClick={checkout} disabled={ordering || !count} className="mt-4 flex h-[58px] w-full items-center justify-center gap-2 rounded-2xl text-[18px] font-extrabold text-white disabled:opacity-50" style={{ background: INK }}>
-            {ordering && <Loader2 className="animate-spin" size={18} />} Pay · {dollars(sheetTotal(count))}
+            {ordering && <Loader2 className="animate-spin" size={18} />} {due === 0 ? "Get it free" : `Pay · ${dollars(due)}`}
           </button>
-          <p className="mt-2 text-center text-[12px] text-[#7d7591]">Apple Pay, Google Pay or card. Printed by us, mailed in 3–5 days.</p>
+          <p className="mt-2 text-center text-[12px] text-[#7d7591]">Add your address next. Apple Pay, Google Pay or card. Printed by us, mailed in 3–5 days.</p>
         </Sheet>
       )}
 
@@ -469,38 +546,47 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
           <div className="text-[13.5px] text-[#7d7591]">Any photo, any style. Ready in about a minute.</div>
 
           <div className="mb-2 mt-4 text-[12px] font-extrabold uppercase tracking-wide text-[#7d7591]">1 · Who&apos;s on it?</div>
-          <div className="flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-            <button onClick={() => fileRef.current?.click()} className="w-[76px] flex-none text-center">
-              <div className="flex h-[76px] items-center justify-center rounded-2xl text-white" style={{ background: INK }}>
-                <ImagePlus size={26} />
-              </div>
-              <div className="mt-1 text-[11.5px] font-extrabold">Upload</div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button onClick={() => setCamera(true)} className="flex flex-col items-center gap-1 rounded-2xl px-2 py-3.5 text-white" style={{ background: INK }}>
+              <Camera size={26} />
+              <span className="text-[15.5px] font-extrabold">Take a selfie</span>
+              <span className="text-[11.5px] opacity-70">Use your camera</span>
             </button>
-            <button onClick={() => setCamera(true)} className="w-[76px] flex-none text-center">
-              <div className="flex h-[76px] items-center justify-center rounded-2xl text-white" style={{ background: INK }}>
-                <Camera size={26} />
-              </div>
-              <div className="mt-1 text-[11.5px] font-extrabold">Selfie</div>
+            <button onClick={() => fileRef.current?.click()} className="flex flex-col items-center gap-1 rounded-2xl bg-[#f1ecfb] px-2 py-3.5 text-[#3b2a7a]">
+              <ImagePlus size={26} />
+              <span className="text-[15.5px] font-extrabold">Upload a photo</span>
+              <span className="text-[11.5px] opacity-70">From your camera roll</span>
             </button>
-            {[
-              ...added.map((d) => ({ src: d, label: "New photo", on: photo.kind === "new" && photo.data === d, pick: { kind: "new", data: d } as const })),
-              ...(photoUrl ? [{ src: photoUrl, label: "Party photo", on: photo.kind === "booth", pick: { kind: "booth" } as const }] : []),
-              ...savedPhotos.slice(0, 4).map((u) => ({ src: u, label: "Your photo", on: photo.kind === "saved" && photo.url === u, pick: { kind: "saved", url: u } as const })),
-            ].map((t) => (
-              <button key={t.src.slice(-40)} onClick={() => setPhoto(t.pick)} className="w-[76px] flex-none text-center">
-                <div className={cn("relative h-[76px] overflow-hidden rounded-2xl", t.on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/10")}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={t.src} alt="" className="h-full w-full object-cover" />
-                  {t.on && (
-                    <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#7C5CFC] text-white">
-                      <Check size={12} strokeWidth={3} />
-                    </span>
-                  )}
-                </div>
-                <div className={cn("mt-1 text-[11.5px] font-extrabold", t.on && "text-[#7C5CFC]")}>{t.label}</div>
-              </button>
-            ))}
           </div>
+          {(() => {
+            const thumbs = [
+              ...added.map((d) => ({ src: d, label: "New photo", on: photo.kind === "new" && photo.data === d, pick: { kind: "new", data: d } as const })),
+              ...(photoUrl ? [{ src: photoUrl, label: inviteCard ? "Your photo" : "Party photo", on: photo.kind === "booth", pick: { kind: "booth" } as const }] : []),
+              ...savedPhotos.slice(0, 4).map((u) => ({ src: u, label: "Your photo", on: photo.kind === "saved" && photo.url === u, pick: { kind: "saved", url: u } as const })),
+            ];
+            if (!thumbs.length) return null;
+            return (
+              <>
+                <div className="mb-1.5 mt-3 text-[12px] font-bold text-[#7d7591]">{added.length ? "Using:" : "Or use one of these:"}</div>
+                <div className="flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+                  {thumbs.map((t) => (
+                    <button key={t.src.slice(-40)} onClick={() => setPhoto(t.pick)} className="w-[64px] flex-none text-center">
+                      <div className={cn("relative h-[64px] overflow-hidden rounded-2xl", t.on ? "ring-[3px] ring-[#7C5CFC]" : "ring-1 ring-black/10")}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={t.src} alt="" className="h-full w-full object-cover" />
+                        {t.on && (
+                          <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#7C5CFC] text-white">
+                            <Check size={12} strokeWidth={3} />
+                          </span>
+                        )}
+                      </div>
+                      <div className={cn("mt-1 text-[11px] font-extrabold", t.on && "text-[#7C5CFC]")}>{t.label}</div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            );
+          })()}
 
           <div className="mb-2 mt-4 text-[12px] font-extrabold uppercase tracking-wide text-[#7d7591]">2 · Tell us what you want</div>
           <button
@@ -624,7 +710,10 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
             r.onerror = rej;
             r.readAsDataURL(f);
           }).catch(() => null);
-          if (data) addPhoto(await shrink(data));
+          if (!data) return;
+          const small = await shrink(data);
+          addPhoto(small);
+          afterUpload(small);
         }}
       />
       {camera && (
@@ -687,5 +776,35 @@ function Stepper({ value, onChange, max = MAX_SHEETS, small = false }: { value: 
         <Plus size={18} strokeWidth={3} />
       </button>
     </div>
+  );
+}
+
+/** The invite's video: plays muted on a loop like a story, tap for sound. Hidden if it won't play. */
+function InviteVideo({ src }: { src: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useState(true);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    // set muted on the element itself (the attribute alone doesn't let iOS autoplay)
+    const v = ref.current;
+    if (!v) return;
+    v.muted = true;
+    v.play().catch(() => {});
+  }, [src]);
+  if (broken) return null;
+  const toggle = () => {
+    const v = ref.current;
+    if (!v) return;
+    v.muted = !muted;
+    setMuted(!muted);
+    v.play().catch(() => {});
+  };
+  return (
+    <button onClick={toggle} aria-label={muted ? "Turn sound on" : "Turn sound off"} className="relative block w-full overflow-hidden rounded-[28px] bg-[#1a1325] shadow-[0_18px_40px_rgba(40,10,80,.22)]">
+      <video ref={ref} src={src} autoPlay muted loop playsInline preload="auto" onError={() => setBroken(true)} className="aspect-[4/5] max-h-[44dvh] w-full object-cover" />
+      <span className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-[13px] font-extrabold text-white backdrop-blur">
+        {muted ? <><VolumeX size={15} /> Tap for sound</> : <><Volume2 size={15} /> Sound on</>}
+      </span>
+    </button>
   );
 }

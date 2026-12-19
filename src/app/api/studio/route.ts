@@ -8,6 +8,9 @@ import { borderSticker, loadImageBuffer, renderSheet } from "@/lib/sheet-render"
 import { slotPlacement } from "@/lib/booth-print";
 import { enqueue, type QueueItem } from "@/lib/booth-queue";
 import type { LayoutId } from "@/lib/sheet-layouts";
+import { inviteCaption, makeInvite } from "@/lib/invites";
+import { giftForProject, giftStillFree } from "@/lib/gifts";
+import { meKey } from "@/lib/me-link";
 import { artOn, decorArtKey, titleArtKey, composePartySheet, drawPartyArt } from "@/lib/party-sheet";
 import { decorIdeas, defaultTitle, partyTheme, PARTY_THEMES } from "@/lib/party-themes";
 
@@ -115,6 +118,7 @@ async function compose(projectId: number, withItems: boolean) {
  * The owner's design studio. POST { k, action, ... }:
  *  state {projectId?} · photo {image, label?} · deletePhoto {id} · newProject {name} · saveProject {projectId, ...fields}
  *  suggest {brief} · star {id, starred} · hide {id} · preview {projectId} · finalize {projectId} · print {projectId, copies}
+ *  invite {projectId, name, from?, free, videoUrl?} → {url, caption, code} · inviteInfo {projectId} → the invite already made, if any
  *  redrawArt {projectId}: forget the party sheet's title + decor art so the next preview draws it fresh
  */
 export async function POST(req: NextRequest) {
@@ -181,6 +185,16 @@ export async function POST(req: NextRequest) {
         await enqueue({ id: `studio-${pid}-${Date.now().toString(36)}`, boothId: "studio", productId: Array(copies).fill("pose").join("+"), checkoutId: null, verified: true, kitUrl: "", guideUrl: null, guides: [], items, frame: p.frame });
         await markPrinted(pid, copies);
         return NextResponse.json({ ok: true, copies });
+      }
+      case "invite":
+        // the friend's link for this finished sheet (same link every time; refreshes the sheet, video and free code)
+        return NextResponse.json(await makeInvite({ projectId: pid, name: String(b.name ?? ""), from: typeof b.from === "string" ? b.from : null, free: !!b.free, videoUrl: typeof b.videoUrl === "string" ? b.videoUrl : null }));
+      case "inviteInfo": {
+        const g = await giftForProject(pid);
+        if (!g) return NextResponse.json({ invite: null });
+        const url = `https://mesticker.fun/me/${meKey(g.orderId)}`;
+        const free = await giftStillFree(g);
+        return NextResponse.json({ invite: { url, name: g.name, from: g.from, videoUrl: g.videoUrl, free, caption: inviteCaption({ name: g.name ?? "", url, free, video: !!g.videoUrl }) } });
       }
       default:
         return NextResponse.json({ error: "Unknown action" }, { status: 400 });

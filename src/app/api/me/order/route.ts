@@ -29,13 +29,14 @@ type Line =
   | { party: string; qty: number } // a sheet from the booth, reprinted exactly
   | { sheet: number; qty: number; items: unknown; preview?: unknown }; // a sheet made on the page
 
-/** One sheet's stickers, checked: inside the printable area, our images only. */
-function cleanItems(raw: unknown): QueueItem[] | null {
+/** One sheet's stickers, checked: inside the printable area (unless the owner laid it out), our images only. */
+function cleanItems(raw: unknown, ownerLaidOut = false): QueueItem[] | null {
   const list = Array.isArray(raw) ? raw.slice(0, 16) : [];
   const out: QueueItem[] = [];
   for (const it of list as Record<string, unknown>[]) {
     const n = Number(it.n), x = Number(it.x), y = Number(it.y), w = Number(it.w), h = Number(it.h);
-    if (!okUrl(it.url) || ![n, x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 3.95 || y + h > 6.75) return null;
+    if (!okUrl(it.url) || ![n, x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return null;
+    if (!ownerLaidOut && (x < 0 || y < 0 || x + w > 3.95 || y + h > 6.75)) return null;
     out.push({ n, url: it.url, x, y, w, h, ...(it.brand ? { brand: true } : {}) });
   }
   return out.filter((i) => !i.brand).length ? out : null;
@@ -53,6 +54,9 @@ export async function POST(req: NextRequest) {
   const o = await linkOwner(k);
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
   if (!Array.isArray(cart) || !cart.length) return NextResponse.json({ error: "Your bag is empty" }, { status: 400 });
+
+  // a gift or invite page: its first sheet may be free, and an invite's designed sheet prints with its trim
+  const gift = await getGift(o.orderId).catch(() => null);
 
   // every copy of every sheet, in order; sheet index s is the printed page
   const items: QueueItem[] = [];
@@ -78,7 +82,8 @@ export async function POST(req: NextRequest) {
       const sheet = await getStudioSheet(Number(line.sheet), o.ownerId, o.orderId);
       if (!sheet) return NextResponse.json({ error: "Couldn't find that sheet" }, { status: 404 });
       // the layout the server made when the sheet was finished (the phone's copy only as a fallback)
-      sheetItems = sheet.items?.length ? cleanItems(sheet.items) : cleanItems(line.items);
+      const invited = !!gift?.sheetId && sheet.id === gift.sheetId;
+      sheetItems = sheet.items?.length ? cleanItems(sheet.items, invited) : cleanItems(line.items);
       label = sheet.label ?? deckLook(sheet.look)?.name ?? "Sheet";
       preview = sheet.sheetUrl ?? (okUrl(line.preview) ? line.preview : null);
     }
@@ -86,14 +91,14 @@ export async function POST(req: NextRequest) {
     for (let c = 0; c < qty && count < MAX_SHEETS; c++, count++) items.push(...sheetItems.map((it) => ({ ...it, sheet: count })));
     lines.push({ label, preview, qty });
   }
-  // the event's trim only fits booth sheets; a mixed bag prints without it
-  if (!cart.every((l) => "party" in l)) frame = null;
+  // the event's trim only fits booth sheets, an invite's trim only its designed sheet; a mixed bag prints without one
+  if (gift?.sheetId && gift.frame && cart.every((l) => "sheet" in l && Number(l.sheet) === gift.sheetId)) frame = gift.frame;
+  else if (!cart.every((l) => "party" in l)) frame = null;
   const sheets = count;
   const amount = sheetTotal(sheets);
   const queueId = randomUUID();
   const key = meKey(o.orderId);
   // a gift page's first sheet is free: its single-use code applies itself while it's unused
-  const gift = await getGift(o.orderId).catch(() => null);
   const free = gift && (await giftStillFree(gift)) ? gift.promoId : null;
   const session = await getStripe().checkout.sessions.create({
     mode: "payment",

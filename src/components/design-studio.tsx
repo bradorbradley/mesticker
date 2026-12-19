@@ -6,6 +6,7 @@ import { DEFAULT_STUDIO_STYLE, photosAreSamePerson, STUDIO_STYLES } from "@/lib/
 import { DEFAULT_PARTY_THEME, defaultTitle, PARTY_THEMES, partyTheme } from "@/lib/party-themes";
 import type { DsGen, DsOpts, DsPhoto, DsProject } from "@/lib/design-studio";
 import { cn } from "@/lib/utils";
+import InviteMaker from "@/components/invite-maker";
 
 const GRAD = "bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D]";
 const CHECKER = "bg-[repeating-conic-gradient(#f4f0fb_0_25%,#fff_0_50%)] bg-[length:14px_14px]";
@@ -584,6 +585,7 @@ export default function DesignStudio({ k }: { k: string }) {
         )}
         <p className="mt-1.5 text-center text-[11.5px] text-[#7d7591]">{party ? "The first preview draws the title and corner art (about half a minute). " : ""}Print sends it to the station queue (watch it on /booth/admin).</p>
       </section>
+      <InviteMaker api={api} projectId={cur.id} projectName={cur.name} final={cur.final} />
     </div>
   );
 
