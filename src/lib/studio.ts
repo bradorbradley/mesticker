@@ -35,6 +35,7 @@ function ensure() {
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS items JSONB`)
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS prompt_idea TEXT`)
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS project_id INT`)
+      .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_guest_photos (
         id BIGSERIAL PRIMARY KEY, guest_id TEXT NOT NULL, url TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (guest_id, url))`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
@@ -193,13 +194,18 @@ const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
  */
 export async function studioSheets(ownerId: string, orderId: string): Promise<StudioSheet[]> {
   await ensure();
-  const rows = await getDb()`SELECT * FROM studio_sheets WHERE (guest_id = ${ownerId} OR guest_id = ${`order:${orderId}`} OR (bonus AND order_id = ${orderId})) AND hero IS NOT NULL ORDER BY created_at DESC`;
+  const rows = await getDb()`SELECT * FROM studio_sheets WHERE (guest_id = ${ownerId} OR guest_id = ${`order:${orderId}`} OR (bonus AND order_id = ${orderId})) AND hero IS NOT NULL AND NOT hidden ORDER BY created_at DESC`;
   return rows.map((r) => sheetFrom(r as Record<string, unknown>));
 }
 export async function getStudioSheet(id: number, ownerId: string, orderId = ""): Promise<StudioSheet | null> {
   await ensure();
   const [r] = await getDb()`SELECT * FROM studio_sheets WHERE id = ${id} AND (guest_id = ${ownerId} OR (${orderId} <> '' AND guest_id = ${`order:${orderId}`}) OR (bonus AND order_id = ${orderId}))`;
   return r ? sheetFrom(r as Record<string, unknown>) : null;
+}
+/** Owner: hide a sheet from a guest's page (or show it again); nothing is deleted. */
+export async function setSheetHidden(id: number, hidden: boolean) {
+  await ensure();
+  await getDb()`UPDATE studio_sheets SET hidden = ${hidden} WHERE id = ${id}`;
 }
 /** How many new sheets this guest may still make: the free ones plus more for each paid order. */
 export async function sheetsLeft(guestId: string): Promise<{ used: number; allowed: number }> {
