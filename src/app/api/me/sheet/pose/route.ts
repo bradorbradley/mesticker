@@ -49,7 +49,8 @@ export async function POST(req: NextRequest) {
     const [p0, s0] = await prompts(sheet, i);
     // the same clothes as the main sticker in every pose (unless the pose itself is a costume)
     const lock = extras?.outfit ? ` OUTFIT LOCK: wear exactly the same outfit as the main sticker: ${extras.outfit}. Same colors, same pants, same shoes, same accessories, unless this pose explicitly calls for a costume.` : "";
-    const [prompt, safe] = [p0 + lock, s0 + lock];
+    const change = sheet.feedback ? ` Change requested for this version: "${sheet.feedback}". Apply it while keeping the same cute, flattering, recognizable sticker style; no brand or character names.` : "";
+    const [prompt, safe] = [p0 + lock + change, s0 + lock];
     // a pose the image model refuses is swapped for a safe one, so the sheet still fills up
     // a designed sheet can have other people or pets (from their other photos) in some stickers
     const refs = party ? await sheetRefs(sheet.id).catch(() => null) : null;

@@ -23,18 +23,24 @@ export const PARTY_STICKERS = 12;
 type Box = [number, number, number, number];
 
 // ---------------------------------------------------------------- geometry
-const TITLE_BOX: Box = [245, 44, 680, 240];
-const DECOR_BOXES: Box[] = [[62, 92, 170, 150], [938, 92, 170, 150]];
+const TITLE_BOX: Box = [245, 40, 680, 218];
+const DECOR_BOXES: Box[] = [[62, 78, 170, 150], [938, 78, 170, 150]];
 /** no title: the two decor stickers share the top band */
 const DECOR_BOXES_NO_TITLE: Box[] = [[300, 60, 260, 220], [610, 60, 260, 220]];
-const CELL_W = 353, CELL_H = 372, CELL_XS = [55, 408, 761], CELL_Y0 = 300, CELL_GAP = 6;
-const TAG_BOX: Box = [395, 1832, 380, 104];
+const TAG_BOX: Box = [405, 1858, 360, 100];
+/**
+ * The 12 stickers: 4 rows of 3 between the top band and the tag. Each row is as tall as the space
+ * allows; within a row the stickers get width in proportion to their shape (a wide motorcycle gets
+ * more than a tall pose), spread evenly. Boxes are the stickers' cut lines (trimmed tight), and
+ * neighbouring cut lines stay at least GAP apart (2.9 mm; the printer check wants 2.5 mm).
+ */
+const GRID = { x0: 58, x1: 1112, y0: 276, y1: 1834 };
+const GAP = 36;
 /** each piece fills 96% of its box */
 const FILL = 0.96;
 const STICKER_BORDER = 0.04;
 const ART_BORDER = 0.045;
 
-const cellBox = (i: number): Box => [CELL_XS[i % 3], CELL_Y0 + Math.floor(i / 3) * (CELL_H + CELL_GAP), CELL_W, CELL_H];
 const rgb = ([r, g, b]: RGB) => `rgb(${r},${g},${b})`;
 const svgPng = (svg: string) => sharp(Buffer.from(svg)).png().toBuffer();
 
@@ -163,9 +169,120 @@ export interface PartySheet {
   items: { n: number; x: number; y: number; w: number; h: number; brand?: true }[];
 }
 
-async function fit(png: Buffer, [x, y, w, h]: Box) {
+/** Trim a bordered piece to its cut line (no transparent margin), so boxes measure what's cut. */
+const tight = async (png: Buffer) => {
+  try {
+    return await sharp(png).ensureAlpha().trim({ threshold: 1 }).png().toBuffer();
+  } catch {
+    return png;
+  }
+};
+
+/** The 12 sticker boxes, row by row (see GRID). */
+async function stickerBoxes(pngs: Buffer[]): Promise<Box[]> {
+  const sizes = await Promise.all(pngs.map((b) => sharp(b).metadata().then((m) => ({ w: m.width!, h: m.height! }))));
+  const W = GRID.x1 - GRID.x0;
+  const rowH = Math.floor((GRID.y1 - GRID.y0 - 3 * GAP) / 4);
+  const boxes: Box[] = [];
+  for (let r = 0; r < 4; r++) {
+    const row = sizes.slice(r * 3, r * 3 + 3);
+    const aspects = row.map((z) => z.w / z.h);
+    // as tall as the row, unless the three side by side are too wide for it
+    const k = Math.min(1, (W - (row.length - 1) * GAP) / (aspects.reduce((a, b) => a + b, 0) * rowH));
+    const h = Math.floor(rowH * k);
+    const ws = aspects.map((a) => Math.floor(a * h));
+    const spare = W - ws.reduce((a, b) => a + b, 0);
+    const space = Math.max(GAP, Math.floor(spare / (row.length + 1)));
+    // evenly spread; if the edges would be tighter than the gaps, pin the outer ones to the edges
+    let x = GRID.x0 + (space * (row.length + 1) > spare ? Math.floor((spare - space * (row.length - 1)) / 2) : space);
+    const y = GRID.y0 + r * (rowH + GAP) + Math.floor((rowH - h) / 2);
+    for (const w of ws) {
+      boxes.push([x, y, w, h]);
+      x += w + space;
+    }
+  }
+  return boxes;
+}
+
+/**
+ * Grow the stickers into the empty space around them: stickers are mostly tall people in boxes, so
+ * their corners are empty. Each sticker grows about its centre (a few % at a time, in turns) while
+ * its real cut-line shape stays at least GAP from every other sticker's shape and inside the grid.
+ * Checked on a 1/4-scale bitmap of the shapes; the gap is grown generously to cover the rounding.
+ */
+const F = 4;
+async function growBoxes(pngs: Buffer[], boxes: Box[]): Promise<Box[]> {
+  const W = Math.ceil(1170 / F), H = Math.ceil(2010 / F);
+  const r = Math.ceil(GAP / F);
+  const mask = async (png: Buffer, [x, y, w, h]: Box) => {
+    const mw = Math.max(1, Math.round(w / F)), mh = Math.max(1, Math.round(h / F));
+    const a = await sharp(png).ensureAlpha().resize(mw, mh, { fit: "fill" }).extractChannel(3).raw().toBuffer();
+    return { x0: Math.round(x / F), y0: Math.round(y / F), w: mw, h: mh, a };
+  };
+  type M = Awaited<ReturnType<typeof mask>>;
+  /** occupancy of everyone but `skip`, dilated by the gap */
+  const occupied = (ms: M[], skip: number) => {
+    const g = new Uint8Array(W * H);
+    ms.forEach((m, i) => {
+      if (i === skip) return;
+      for (let yy = 0; yy < m.h; yy++)
+        for (let xx = 0; xx < m.w; xx++)
+          if (m.a[yy * m.w + xx] > 16) {
+            const cx = m.x0 + xx, cy = m.y0 + yy;
+            for (let dy = -r; dy <= r; dy++) {
+              const py = cy + dy;
+              if (py < 0 || py >= H) continue;
+              const span = Math.floor(Math.sqrt(r * r - dy * dy));
+              const row = py * W;
+              for (let px = Math.max(0, cx - span); px <= Math.min(W - 1, cx + span); px++) g[row + px] = 1;
+            }
+          }
+    });
+    return g;
+  };
+  const fits = (m: M, g: Uint8Array) => {
+    if (m.x0 < Math.floor(GRID.x0 / F) || m.y0 < Math.floor(GRID.y0 / F) || m.x0 + m.w > Math.ceil(GRID.x1 / F) || m.y0 + m.h > Math.ceil(GRID.y1 / F)) return false;
+    for (let yy = 0; yy < m.h; yy++) for (let xx = 0; xx < m.w; xx++) if (m.a[yy * m.w + xx] > 16 && g[(m.y0 + yy) * W + m.x0 + xx]) return false;
+    return true;
+  };
+  const out = boxes.map((b) => [...b] as Box);
+  const ms = await Promise.all(pngs.map((p, i) => mask(p, out[i])));
+  const done = out.map(() => false);
+  for (let round = 0; round < 16 && done.some((d) => !d); round++) {
+    for (let i = 0; i < out.length; i++) {
+      if (done[i]) continue;
+      const [x, y, w, h] = out[i];
+      const k = 1.05;
+      const nw = Math.round(w * k), nh = Math.round(h * k);
+      const dx = nw - w, dy = nh - h;
+      // grow about the centre, or nudge toward whichever side has room
+      const tries: Box[] = [
+        [Math.round(x - dx / 2), Math.round(y - dy / 2), nw, nh],
+        [Math.round(x - dx / 2), y, nw, nh],
+        [Math.round(x - dx / 2), y - dy, nw, nh],
+        [x, Math.round(y - dy / 2), nw, nh],
+        [x - dx, Math.round(y - dy / 2), nw, nh],
+      ];
+      const g = occupied(ms, i);
+      let ok = false;
+      for (const cand of tries) {
+        const m = await mask(pngs[i], cand);
+        if (fits(m, g)) {
+          out[i] = cand;
+          ms[i] = m;
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) done[i] = true;
+    }
+  }
+  return out;
+}
+
+async function fit(png: Buffer, [x, y, w, h]: Box, fill = FILL) {
   const m = await sharp(png).metadata();
-  const sc = Math.min(w / m.width!, h / m.height!) * FILL;
+  const sc = Math.min(w / m.width!, h / m.height!) * fill;
   const pw = Math.max(1, Math.round(m.width! * sc)), ph = Math.max(1, Math.round(m.height! * sc));
   const placed = await sharp(png).resize(pw, ph, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
   return { placed, x: x + Math.floor((w - pw) / 2), y: y + Math.floor((h - ph) / 2), w: pw, h: ph };
@@ -179,7 +296,7 @@ export async function composePartySheet(opts: { stickers: Buffer[]; theme: Party
   if (!opts.stickers.length) throw new Error("No stickers to place");
   const theme = typeof opts.theme === "string" ? partyTheme(opts.theme) : opts.theme;
   const [bordered, title, decor, tag, framePng] = await Promise.all([
-    Promise.all(opts.stickers.map((s) => borderSticker(s, STICKER_BORDER))),
+    Promise.all(opts.stickers.map((s) => borderSticker(s, STICKER_BORDER).then(tight))),
     opts.art.title ? borderSticker(opts.art.title, ART_BORDER) : null,
     Promise.all(opts.art.decor.map((d) => (d ? borderSticker(d, ART_BORDER) : null))),
     partyTag(theme),
@@ -190,13 +307,13 @@ export async function composePartySheet(opts: { stickers: Buffer[]; theme: Party
   if (title) plan.push({ kind: "title", png: title, box: TITLE_BOX });
   const decorBoxes = title || opts.decorInCorners ? DECOR_BOXES : DECOR_BOXES_NO_TITLE;
   decor.forEach((d, i) => d && i < 2 && plan.push({ kind: "decor", png: d, box: decorBoxes[i] }));
-  for (let i = 0; i < PARTY_STICKERS; i++) {
-    const src = i % bordered.length;
-    plan.push({ kind: "sticker", png: bordered[src], box: cellBox(i), src });
-  }
+  const srcs = Array.from({ length: PARTY_STICKERS }, (_, i) => i % bordered.length);
+  const boxes = await growBoxes(srcs.map((i) => bordered[i]), await stickerBoxes(srcs.map((i) => bordered[i])));
+  srcs.forEach((src, i) => plan.push({ kind: "sticker", png: bordered[src], box: boxes[i], src }));
   plan.push({ kind: "tag", png: tag, box: TAG_BOX });
 
-  const placed = await Promise.all(plan.map((p) => fit(p.png, p.box)));
+  // stickers fill their box exactly (the box is already the cut line); art and tag keep a little air
+  const placed = await Promise.all(plan.map((p) => fit(p.png, p.box, p.kind === "sticker" ? 1 : FILL)));
   const sheetPng = await sharp({ create: { width: SHEET_W, height: SHEET_H, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } })
     .composite([...placed.map((p) => ({ input: p.placed, left: p.x, top: p.y })), { input: framePng, left: 0, top: 0 }])
     .flatten({ background: "#ffffff" })

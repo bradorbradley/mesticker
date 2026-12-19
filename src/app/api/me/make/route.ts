@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { pageOwner } from "@/lib/studio-guest";
-import { addGuestPhoto, dropSheet, guestPhotos, reserveSheet, setSheetHero, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
+import { addGuestPhoto, dropSheet, getStudioSheet, guestPhotos, joinVersions, reserveSheet, setSheetHero, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { DEFAULT_STYLE_ID, customLook, styleById, type CustomStyle } from "@/lib/sticker-styles";
 import { PARTY_THEMES } from "@/lib/party-themes";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
-import { getStyle, saveStyle, setSheetExtras, setStylePreview } from "@/lib/me-account";
+import { getStyle, saveStyle, setSheetExtras, setStylePreview, sheetExtras } from "@/lib/me-account";
 import { warmDecor, warmTitle } from "@/lib/party-studio";
 import { moderatePrompt } from "@/lib/moderation";
 import { uploadImage } from "@/lib/storage";
@@ -30,9 +30,30 @@ const GENERIC_POSES = [
 export async function POST(req: NextRequest) {
   if (!studioOn()) return NextResponse.json({ error: "Not available right now" }, { status: 503 });
   if (!checkRateLimit(`me-make:${getClientIP(req)}`, 20, 3600_000).allowed) return NextResponse.json({ error: "Too many tries, take a break and come back" }, { status: 429 });
-  const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string };
+  const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string; versionOf?: number; feedback?: string };
   const o = await pageOwner(b.k);
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
+
+  // a new version of one of their sheets: same photo, same look, same name, plus what they want changed
+  let base: Awaited<ReturnType<typeof getStudioSheet>> = null;
+  let feedback: string | null = null;
+  if (b.versionOf) {
+    base = await getStudioSheet(Number(b.versionOf), o.ownerId, o.orderId);
+    if (!base?.hero) return NextResponse.json({ error: "Couldn't find that sheet" }, { status: 404 });
+    feedback = typeof b.feedback === "string" ? b.feedback.trim().slice(0, 300) : "";
+    if (!feedback) return NextResponse.json({ error: "Tell us what to change" }, { status: 400 });
+    if (!(await moderatePrompt(feedback)).allowed) return NextResponse.json({ error: "Let's keep it sticker-friendly. Try different words." }, { status: 400 });
+    const bx = await sheetExtras(base.id).catch(() => null);
+    b.style = styleById(base.look) ? base.look : undefined;
+    b.styleId = base.look.startsWith("style:") ? Number(base.look.slice(6)) : bx?.styleId ?? undefined;
+    if (!b.style && !b.styleId) b.style = DEFAULT_STYLE_ID;
+    b.idea = undefined;
+    b.photo = undefined;
+    b.photoUrl = base.photoUrl;
+    b.title = bx?.title ?? b.title;
+  }
+  // what they asked to change, folded into our recipe (it never overrides flattering, cute and recognizable)
+  const change = feedback ? ` Change requested for this version: "${feedback}". Apply it while keeping the same cute, flattering, recognizable sticker style; no brand or character names, nothing unkind.` : "";
 
   const left0 = await sheetsLeft(o.ownerId);
   if (left0.used >= 1 && !o.hasContact) return NextResponse.json({ error: "Add your email to save your stickers and make more", needAccount: true }, { status: 403 });
@@ -66,6 +87,8 @@ export async function POST(req: NextRequest) {
     if (typeof b.photo === "string" && b.photo.startsWith("data:image/")) {
       photoUrl = await uploadImage((await studioSource(o.orderId, null, b.photo))!);
       await addGuestPhoto(o.ownerId, photoUrl);
+    } else if (base) {
+      photoUrl = base.photoUrl;
     } else if (typeof b.photoUrl === "string" && b.photoUrl !== booth) {
       const mine = new Set([...(await Promise.all(o.ownerIds.map((id) => guestPhotos(id)))).flat(), ...(await studioSheets(o.ownerId, o.orderId)).map((s) => s.photoUrl)]);
       if (mine.has(b.photoUrl)) photoUrl = b.photoUrl;
@@ -87,12 +110,13 @@ export async function POST(req: NextRequest) {
   const id = await reserveSheet({ guestId: o.ownerId, orderId: o.orderId, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, ideas: poses });
   if (id === null) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
   await setSheetExtras(id, { theme, decor, title, styleId: custom?.id ?? null });
+  if (base) await joinVersions(id, base.id, feedback);
   // the corner decor and the title logo get drawn while the stickers are
   after(() => Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {}));
 
   try {
     const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable. Never leave anyone out.` : "";
-    const hero = await drawSticker(source, look + (preset ? preset.hero : " The main sticker: waving hello with a big happy smile, showing off the outfit.") + crowd);
+    const hero = await drawSticker(source, look + (preset ? preset.hero : " The main sticker: waving hello with a big happy smile, showing off the outfit.") + crowd + change);
     await setSheetHero(id, hero);
     // what the main sticker wears, head to toe: every pose wears exactly that (no jeans in one, black pants in the next)
     const outfit = await Promise.race([describeOutfit(hero), new Promise<null>((r) => setTimeout(() => r(null), 8000))]);

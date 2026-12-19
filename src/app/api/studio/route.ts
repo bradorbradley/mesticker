@@ -12,6 +12,7 @@ import { giveToGuest, inviteCaption, makeInvite } from "@/lib/invites";
 import { giftForProject, giftStillFree } from "@/lib/gifts";
 import { meKey } from "@/lib/me-link";
 import { setSheetHidden } from "@/lib/studio";
+import { finishPartySheet } from "@/lib/party-studio";
 import { artOn, decorArtKey, titleArtKey, composePartySheet, drawPartyArt } from "@/lib/party-sheet";
 import { decorIdeas, defaultTitle, partyTheme, PARTY_THEMES } from "@/lib/party-themes";
 
@@ -120,6 +121,7 @@ async function compose(projectId: number, withItems: boolean) {
  *  state {projectId?} · photo {image, label?} · deletePhoto {id} · newProject {name} · saveProject {projectId, ...fields}
  *  suggest {brief} · star {id, starred} · hide {id} · preview {projectId} · finalize {projectId} · print {projectId, copies}
  *  invite {projectId, name, from?, free, videoUrl?} → {url, caption, code} · inviteInfo {projectId} → the invite already made, if any
+ *  relayoutSheet {sheetId}: re-lay a guest's party-template sheet with the current layout (art kept)
  *  hideSheet {sheetId, hidden?=true}: hide/show a guest's sheet on their page
  *  giveToGuest {projectId, to (their /me link or order id), label?} → {sheetId, created, url}: the sheet on their page, to order
  *  redrawArt {projectId}: forget the party sheet's title + decor art so the next preview draws it fresh
@@ -192,6 +194,11 @@ export async function POST(req: NextRequest) {
       case "invite":
         // the friend's link for this finished sheet (same link every time; refreshes the sheet, video and free code)
         return NextResponse.json(await makeInvite({ projectId: pid, name: String(b.name ?? ""), from: typeof b.from === "string" ? b.from : null, free: !!b.free, videoUrl: typeof b.videoUrl === "string" ? b.videoUrl : null }));
+      case "relayoutSheet": {
+        // lay a guest's party-template sheet out again with the current layout (no art is redrawn)
+        const url = await finishPartySheet(Number(b.sheetId), undefined, true);
+        return NextResponse.json({ ok: !!url, sheetUrl: url });
+      }
       case "hideSheet":
         // hide a guest's sheet from their page (hidden: false shows it again)
         await setSheetHidden(Number(b.sheetId), b.hidden !== false);

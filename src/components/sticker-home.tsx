@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, Check, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
+import { Camera, Check, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import SheetCheckout from "@/components/sheet-checkout";
 import DesignChat, { type DesignOpen } from "@/components/design-chat";
@@ -14,6 +14,8 @@ import { cn } from "@/lib/utils";
 export interface HomeSheet {
   id: number; look: string; label: string | null; photoUrl: string; hero: string | null; poses: (string | null)[];
   sheetUrl: string | null; title: string | null; theme: string | null; styleId: number | null; createdAt: string;
+  /** versions: the group they belong to, and whether this one is in use */
+  groupId?: number; active?: boolean; feedback?: string | null;
 }
 export interface PartySheetCard { orderId: string; url: string; event: string; photo?: string | null; hero?: string | null }
 interface Props {
@@ -38,7 +40,7 @@ interface Props {
 }
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
-type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null };
+type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null; versionOf?: number; feedback?: string };
 interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
 type View = "checkout" | "create" | "library" | "thanks";
 const TABS: View[] = ["checkout", "create", "library"];
@@ -111,16 +113,18 @@ const preload = (url: string) =>
  */
 export default function StickerHome(p: Props) {
   const [sheets, setSheets] = useState<HomeSheet[]>(p.sheets);
+  const [partyList, setPartyList] = useState<PartySheetCard[]>(p.party);
   const [styles, setStyles] = useState<CustomStyle[]>(p.styles);
   const [, setPhotos] = useState<string[]>(p.photos);
   const [left, setLeft] = useState(p.left);
   const [account, setAccount] = useState(p.hasAccount);
   const [name, setName] = useState(p.name ?? "");
-  const finished = sheets.filter((s) => s.sheetUrl);
+  // the versions in use (Library, bag); older versions live in each sheet's carousel
+  const finished = sheets.filter((s) => s.sheetUrl && s.active !== false);
   const [current, setCurrent] = useState<Current>(() => {
     if (p.gift?.sheetId && p.sheets.some((s) => s.id === p.gift!.sheetId && s.sheetUrl)) return { kind: "sheet", id: p.gift.sheetId };
     if (p.landParty && p.party.some((x) => x.orderId === p.landParty)) return { kind: "party", orderId: p.landParty };
-    const s = p.sheets.find((x) => x.sheetUrl);
+    const s = p.sheets.find((x) => x.sheetUrl && x.active !== false);
     if (s) return { kind: "sheet", id: s.id };
     if (p.party[0]) return { kind: "party", orderId: p.party[0].orderId };
     return null;
@@ -163,6 +167,10 @@ export default function StickerHome(p: Props) {
   const [design, setDesign] = useState<DesignOpen | null>(null);
   const [buying, setBuying] = useState(false);
   const [added, setAdded] = useState(false);
+  // Library: rename / delete
+  const [editing, setEditing] = useState<{ kind: "sheet" | "party"; id: string; label: string; mode: "menu" | "rename" | "delete" } | null>(null);
+  const [editLabel, setEditLabel] = useState("");
+  const [feedback, setFeedback] = useState("");
   const pendingBuy = useRef<BagLine[] | null>(null);
   const paidBag = useRef(false);
   const pending = useRef<MakeOpts | null>(null);
@@ -194,8 +202,9 @@ export default function StickerHome(p: Props) {
 
   const building = making && making.phase !== "hero" && making.sheet ? making.sheet : null;
   const cur = current?.kind === "sheet" ? sheets.find((s) => s.id === current.id) ?? null : null;
-  const curParty = current?.kind === "party" ? p.party.find((x) => x.orderId === current.orderId) ?? null : null;
-  const shown = building ?? cur; // the sheet on screen: the one being drawn, else the chosen one
+  const curParty = current?.kind === "party" ? partyList.find((x) => x.orderId === current.orderId) ?? null : null;
+  const shown = building ?? cur;
+  const versions = cur ? sheets.filter((x) => (x.groupId ?? x.id) === (cur.groupId ?? cur.id) && x.sheetUrl).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : []; // the sheet on screen: the one being drawn, else the chosen one
   const image = building ? null : cur?.sheetUrl ?? curParty?.url ?? null;
   const activePhoto = shown?.photoUrl ?? p.linkPhoto;
   const freeGift = !!p.gift?.free && cur?.id === p.gift.sheetId;
@@ -266,6 +275,13 @@ export default function StickerHome(p: Props) {
         if (o.photo) setPhotos((all) => [r.sheet.photoUrl, ...all.filter((x) => x !== r.sheet.photoUrl)]);
         // keep the countdown going until the cartoon (and photo) are actually loaded, so the reveal is instant
         await Promise.all([r.sheet.hero, r.sheet.photoUrl].map((u) => (u ? preload(u) : null)));
+        if (o.versionOf) {
+          // the new version is the one in use now; the others stay in the carousel
+          const base = sheets.find((x) => x.id === o.versionOf);
+          const gid = base?.groupId ?? o.versionOf;
+          setSheets((all) => all.map((x) => ((x.groupId ?? x.id) === gid ? { ...x, active: false } : x)));
+          r.sheet = { ...r.sheet, groupId: gid, active: true, feedback: o.feedback ?? null, label: base?.label ?? r.sheet.label };
+        }
         upsert(r.sheet);
         setFresh(r.sheet.id);
         await fill(r.sheet);
@@ -283,7 +299,7 @@ export default function StickerHome(p: Props) {
         setMaking((m) => ({ label: m?.label ?? o.label ?? "Your sheet", preview: m?.preview ?? o.preview ?? null, phase: "error", sheet: null, error: err.message || "Something hiccuped. Try again?" }));
       }
     },
-    [left, madeAny, account, p.k, upsert, fill, setViewState]
+    [left, madeAny, account, p.k, upsert, fill, setViewState, sheets]
   );
 
   // first visit from the website (or a link with nothing made yet): draw their first sheet right away
@@ -302,6 +318,48 @@ export default function StickerHome(p: Props) {
   }, []);
 
   /** A style tile: show the sheet if they already have it for this photo, else draw it. */
+  const editSheet = async (action: "rename" | "delete") => {
+    if (!editing) return;
+    const body = editing.kind === "sheet" ? { sheet: Number(editing.id) } : { party: editing.id };
+    try {
+      await post("/api/me/sheet-edit", { k: p.k, ...body, action, label: editLabel });
+      if (editing.kind === "sheet") {
+        const gid = sheets.find((x) => x.id === Number(editing.id))?.groupId ?? Number(editing.id);
+        setSheets((all) => (action === "delete" ? all.filter((x) => (x.groupId ?? x.id) !== gid) : all.map((x) => ((x.groupId ?? x.id) === gid ? { ...x, label: editLabel.trim() } : x))));
+        setBag((b) => (action === "delete" ? b.filter((l) => !sheets.some((x) => x.id === l.sheet && (x.groupId ?? x.id) === gid)) : b));
+        if (action === "delete" && cur && (cur.groupId ?? cur.id) === gid) setCurrent(null);
+      } else {
+        setPartyList((all) => (action === "delete" ? all.filter((x) => x.orderId !== editing.id) : all.map((x) => (x.orderId === editing.id ? { ...x, event: editLabel.trim() } : x))));
+        if (action === "delete") setBag((b) => b.filter((l) => l.party !== editing.id));
+        if (action === "delete" && curParty?.orderId === editing.id) setCurrent(null);
+      }
+      setEditing(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  /** versions: use this one / delete this one */
+  const versionAction = async (id: number, action: "activate" | "deleteVersion") => {
+    try {
+      await post("/api/me/sheet-edit", { k: p.k, sheet: id, action });
+      const gid = sheets.find((x) => x.id === id)?.groupId ?? id;
+      if (action === "activate") {
+        setSheets((all) => all.map((x) => ((x.groupId ?? x.id) === gid ? { ...x, active: x.id === id } : x)));
+        setCurrent({ kind: "sheet", id });
+      } else {
+        const rest = sheets.filter((x) => (x.groupId ?? x.id) === gid && x.id !== id && x.sheetUrl);
+        const wasActive = sheets.find((x) => x.id === id)?.active !== false;
+        const next = wasActive ? rest[rest.length - 1] : null;
+        setSheets((all) => all.filter((x) => x.id !== id).map((x) => (next && x.id === next.id ? { ...x, active: true } : x)));
+        if (next) setCurrent({ kind: "sheet", id: next.id });
+      }
+      setFresh(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   const changeQty = (n: number) => {
     setQty(Math.max(1, Math.min(MAX_SHEETS, n)));
     setPay(null); // the amount changed: Buy again makes a fresh checkout
@@ -496,9 +554,10 @@ export default function StickerHome(p: Props) {
           {view === "library" && (
             <Library
               sheets={finished}
-              party={p.party}
+              party={partyList}
               left={left}
               account={account}
+              onEdit={(t) => { setEditing(t); setEditLabel(t.label); }}
               onOpen={(c) => {
                 setCurrent(c);
                 setQty(1);
@@ -556,6 +615,8 @@ export default function StickerHome(p: Props) {
           <section ref={sheetRef} className="scroll-mt-[64px] pt-4" aria-label="Your sticker sheet">
             {building ? (
               <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
+            ) : image && versions.length > 1 ? (
+              <VersionCarousel versions={versions} current={cur!.id} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={() => setOverlay("zoom")} />
             ) : image ? (
               <div className="relative mx-auto w-full max-w-[360px]">
                 <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
@@ -579,6 +640,29 @@ export default function StickerHome(p: Props) {
               </div>
             )}
           </section>
+
+          {/* not quite right? a new version from the same photo, with their note */}
+          {cur?.sheetUrl && !building && cur.look !== "gift" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!feedback.trim()) return;
+                const f = feedback.trim();
+                setFeedback("");
+                make({ versionOf: cur.id, feedback: f, label: cur.label ?? "Your sheet", preview: cur.hero });
+              }}
+              className="mx-auto mt-4 max-w-[360px] rounded-[22px] bg-white p-3 shadow-sm ring-1 ring-black/5"
+            >
+              <label className="block text-[14px] font-bold">
+                Not quite right? Tell us what to change
+                <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} maxLength={300} rows={2} placeholder="e.g. make my hair longer, add a cowboy hat" className="mt-1.5 w-full resize-none rounded-xl border-2 border-[#E2DCEB] bg-white px-3 py-2 text-[16px] font-normal outline-none focus:border-[#C2185B]" />
+              </label>
+              <button disabled={!feedback.trim() || !!making} className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl bg-[#1E1B2E] text-[15px] font-bold text-white disabled:opacity-40">
+                <Sparkles size={16} /> Make a new version
+              </button>
+              <p className="mt-1.5 text-center text-[12px] text-[#6B6580]">Uses 1 of your {left} free sheets · your other versions stay saved</p>
+            </form>
+          )}
         </main>
           )}
         </motion.div>
@@ -619,6 +703,30 @@ export default function StickerHome(p: Props) {
         </section>
       )}
       <AnimatePresence>
+        {editing && (
+          <Panel onClose={() => setEditing(null)} title={editing.mode === "rename" ? "Rename" : editing.mode === "delete" ? "Delete this sheet?" : editing.label}>
+            {editing.mode === "menu" && (
+              <div className="space-y-2">
+                <button onClick={() => setEditing({ ...editing, mode: "rename" })} className="flex h-12 w-full items-center gap-2.5 rounded-2xl bg-[#F4F2F7] px-4 text-[16px] font-bold"><Pencil size={18} /> Rename</button>
+                <button onClick={() => setEditing({ ...editing, mode: "delete" })} className="flex h-12 w-full items-center gap-2.5 rounded-2xl bg-[#FDE8EF] px-4 text-[16px] font-bold text-[#A3124B]"><Trash2 size={18} /> Delete</button>
+              </div>
+            )}
+            {editing.mode === "rename" && (
+              <form onSubmit={(e) => { e.preventDefault(); if (editLabel.trim()) editSheet("rename"); }} className="space-y-2.5">
+                <input autoFocus value={editLabel} onChange={(e) => setEditLabel(e.target.value)} maxLength={60} className="h-12 w-full rounded-xl border-2 border-[#E2DCEB] bg-white px-3 text-[16px] outline-none focus:border-[#C2185B]" aria-label="Sheet name" />
+                <button disabled={!editLabel.trim()} className="h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-50">Save</button>
+              </form>
+            )}
+            {editing.mode === "delete" && (
+              <>
+                <p className="text-[15px] text-[#4A4560]">&ldquo;{editing.label}&rdquo; will be removed from your stickers{editing.kind === "sheet" ? ", with all its versions" : ""}. Changed your mind later? Message us and we can bring it back.</p>
+                <button onClick={() => editSheet("delete")} className="mt-3 h-12 w-full rounded-2xl bg-[#A3124B] font-bold text-white">Delete</button>
+                <button onClick={() => setEditing(null)} className="mt-2 h-12 w-full rounded-2xl border-2 border-[#E2DCEB] bg-white font-bold">Keep it</button>
+              </>
+            )}
+            {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
+          </Panel>
+        )}
         {bagOpen && !needInfo && !pay && (
           <Panel onClose={() => setBagOpen(false)} title="Your bag">
             {bag.length === 0 ? (
@@ -886,6 +994,55 @@ function Confetti() {
           transition={{ duration: 5 + (i % 5), repeat: Infinity, delay: (i % 8) * 0.6, ease: "linear" }}
         />
       ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- versions
+
+/** A sheet's versions, one per page like phone home screens: swipe, see which is in use, pick or delete. */
+function VersionCarousel({ versions, current, onUse, onDelete, onZoom }: {
+  versions: HomeSheet[]; current: number; onUse: (id: number) => void; onDelete: (id: number) => void; onZoom: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState(() => Math.max(0, versions.findIndex((v) => v.id === current)));
+  // open on the version being looked at
+  useEffect(() => {
+    const el = box.current;
+    const i = versions.findIndex((v) => v.id === current);
+    if (el && i >= 0) el.scrollTo({ left: i * el.clientWidth });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [versions.length]);
+  const onScroll = () => {
+    const el = box.current;
+    if (!el) return;
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    if (i !== page && versions[i]) setPage(i);
+  };
+  return (
+    <div className="mx-auto w-full max-w-[360px]">
+      <div ref={box} onScroll={onScroll} className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {versions.map((v, i) => (
+          <div key={v.id} className="relative w-full shrink-0 snap-center px-1">
+            <button onClick={onZoom} className="block w-full" aria-label="See the sheet bigger">
+              <img src={v.sheetUrl!} alt={`Version ${i + 1}`} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+            </button>
+            <button onClick={() => onDelete(v.id)} aria-label={`Delete version ${i + 1}`} className="absolute right-3 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#1E1B2E]/80 text-white shadow"><X size={17} /></button>
+            <div className="absolute left-3 top-2 rounded-full bg-white/95 px-3 py-1 text-[12px] font-bold shadow">Version {i + 1}</div>
+            <div className="mt-2 flex justify-center">
+              {v.active !== false ? (
+                <span className="flex h-10 items-center gap-1.5 rounded-full bg-[#E7F6EC] px-4 text-[14px] font-bold text-[#2E7D4F]"><Check size={16} /> In use</span>
+              ) : (
+                <button onClick={() => onUse(v.id)} className="h-10 rounded-full bg-[#1E1B2E] px-5 text-[14px] font-bold text-white">Use this one</button>
+              )}
+            </div>
+            {v.feedback && <p className="mt-1 truncate px-3 text-center text-[12px] text-[#6B6580]">&ldquo;{v.feedback}&rdquo;</p>}
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 flex justify-center gap-1.5" aria-hidden="true">
+        {versions.map((v, i) => <span key={v.id} className={cn("h-2 rounded-full transition-all", i === page ? "w-5 bg-[#1E1B2E]" : "w-2 bg-[#CFC8DA]")} />)}
+      </div>
     </div>
   );
 }
@@ -1186,13 +1343,14 @@ function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data
 // ---------------------------------------------------------------- my stickers
 
 /** Library: their original photos, one per sheet; tap one to see the reveal and the sheet, ready to buy. */
-function Library({ sheets, party, left, account, onOpen, onNew, onAccount }: {
+type EditTarget = { kind: "sheet" | "party"; id: string; label: string; mode: "menu" | "rename" | "delete" };
+function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdit }: {
   sheets: HomeSheet[]; party: PartySheetCard[]; left: number; account: boolean;
-  onOpen: (c: Current) => void; onNew: () => void; onAccount: () => void;
+  onOpen: (c: Current) => void; onNew: () => void; onAccount: () => void; onEdit: (t: EditTarget) => void;
 }) {
   const cards = [
-    ...sheets.map((s) => ({ key: `s${s.id}`, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl })),
-    ...party.map((x) => ({ key: `p${x.orderId}`, c: { kind: "party" as const, orderId: x.orderId }, photo: x.hero || x.url, label: x.event, sheet: x.url })),
+    ...sheets.map((s) => ({ key: `s${s.id}`, edit: { kind: "sheet" as const, id: String(s.id) }, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl })),
+    ...party.map((x) => ({ key: `p${x.orderId}`, edit: { kind: "party" as const, id: x.orderId }, c: { kind: "party" as const, orderId: x.orderId }, photo: x.hero || x.url, label: x.event, sheet: x.url })),
   ];
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
@@ -1206,18 +1364,19 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount }: {
       )}
       <div className="mt-4 grid grid-cols-2 gap-3">
         {cards.map((x, i) => (
-          <motion.button
-            key={x.key}
+          <motion.div key={x.key} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.03 }} className="relative">
+          <button
             onClick={() => onOpen(x.c)}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: Math.min(i, 10) * 0.03 }}
-            className="group relative overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-1 ring-black/5 active:scale-[0.98]"
+            className="group relative w-full overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-1 ring-black/5 active:scale-[0.98]"
           >
             <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-white object-contain p-2" />
             {x.sheet && <img src={x.sheet} alt="" className="absolute bottom-9 right-2 w-[30%] rotate-3 rounded-md bg-white shadow-md ring-2 ring-white" />}
-            <span className="block truncate px-2.5 py-2 text-[13px] font-bold">{x.label}</span>
-          </motion.button>
+            <span className="block truncate px-2.5 py-2 pr-9 text-[13px] font-bold">{x.label}</span>
+          </button>
+          <button onClick={() => onEdit({ ...x.edit, label: x.label, mode: "menu" })} aria-label={`Rename or delete ${x.label}`} className="absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full text-[#6B6580] active:bg-[#F4F2F7]">
+            <MoreHorizontal size={18} />
+          </button>
+          </motion.div>
         ))}
         <button onClick={onNew} className="flex aspect-[4/5] flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-[#C9BFD8] text-[14px] font-bold text-[#6B6580]">
           <Camera size={26} /> New photo

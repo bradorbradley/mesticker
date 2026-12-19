@@ -30,6 +30,8 @@ export function ensureAccountTables() {
         ADD COLUMN IF NOT EXISTS decor JSONB, ADD COLUMN IF NOT EXISTS style_id BIGINT, ADD COLUMN IF NOT EXISTS outfit TEXT`)
       // their Instagram handle on the order, so the sticker video they DM us for can be matched to it
       .then(() => sql`ALTER TABLE studio_orders ADD COLUMN IF NOT EXISTS instagram TEXT`)
+      // a party sheet renamed or removed from their page by the guest
+      .then(() => sql`ALTER TABLE guest_creations ADD COLUMN IF NOT EXISTS page_label TEXT, ADD COLUMN IF NOT EXISTS page_hidden BOOLEAN NOT NULL DEFAULT FALSE`)
       .catch((e) => {
         ready = null;
         throw e;
@@ -147,6 +149,20 @@ export async function latestOrderForPhone(phone: string): Promise<string | null>
   await ensureAccountTables();
   const [r] = await getDb()`SELECT c.order_id FROM guest_creations c JOIN event_guests g ON g.id = c.guest_id WHERE g.phone = ${phone} ORDER BY c.created_at DESC LIMIT 1`;
   return r ? String(r.order_id) : null;
+}
+
+/** How a party sheet shows on its owner's page (their own name for it, or removed). */
+export async function partyPageInfo(orderIds: string[]): Promise<Map<string, { label: string | null; hidden: boolean }>> {
+  await ensureAccountTables();
+  if (!orderIds.length) return new Map();
+  const rows = await getDb()`SELECT order_id, page_label, page_hidden FROM guest_creations WHERE order_id = ANY(${orderIds})`;
+  return new Map(rows.map((r) => [String(r.order_id), { label: (r.page_label as string) ?? null, hidden: !!r.page_hidden }]));
+}
+export async function setPartyPageInfo(orderId: string, x: { label?: string | null; hidden?: boolean }) {
+  await ensureAccountTables();
+  const sql = getDb();
+  if (x.label !== undefined) await sql`UPDATE guest_creations SET page_label = ${x.label} WHERE order_id = ${orderId}`;
+  if (x.hidden !== undefined) await sql`UPDATE guest_creations SET page_hidden = ${x.hidden} WHERE order_id = ${orderId}`;
 }
 
 /** Their newest page for an email they gave us (at any event or on the site), or null. */
