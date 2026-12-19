@@ -1010,9 +1010,13 @@ function VersionCarousel({ versions, current, onUse, onDelete, onZoom }: {
   useEffect(() => {
     const el = box.current;
     const i = versions.findIndex((v) => v.id === current);
-    if (el && i >= 0) el.scrollTo({ left: i * el.clientWidth });
+    if (el && i >= 0) {
+      // after layout (a new version just arrived), land exactly on its page
+      requestAnimationFrame(() => el.scrollTo({ left: i * el.clientWidth }));
+      setPage(i);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [versions.length]);
+  }, [versions.length, current]);
   const onScroll = () => {
     const el = box.current;
     if (!el) return;

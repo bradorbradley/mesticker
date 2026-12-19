@@ -28,6 +28,8 @@ export function ensureAccountTables() {
       // a sheet on the party template: its title, trim theme, corner decor and (custom) style
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS title TEXT, ADD COLUMN IF NOT EXISTS theme TEXT, ADD COLUMN IF NOT EXISTS frame TEXT,
         ADD COLUMN IF NOT EXISTS decor JSONB, ADD COLUMN IF NOT EXISTS style_id BIGINT, ADD COLUMN IF NOT EXISTS outfit TEXT`)
+      // the poses being drawn by /api/me/make itself (in parallel with the main sticker): when it started, and any that failed
+      .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS prefetch_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS prefetch_failed JSONB`)
       // their Instagram handle on the order, so the sticker video they DM us for can be matched to it
       .then(() => sql`ALTER TABLE studio_orders ADD COLUMN IF NOT EXISTS instagram TEXT`)
       // a party sheet renamed or removed from their page by the guest
@@ -244,6 +246,23 @@ export async function setSheetExtras(id: number, x: Partial<SheetExtras>) {
   if (x.decor !== undefined) await sql`UPDATE studio_sheets SET decor = ${JSON.stringify(x.decor)}::jsonb WHERE id = ${id}`;
   if (x.styleId !== undefined) await sql`UPDATE studio_sheets SET style_id = ${x.styleId} WHERE id = ${id}`;
   if (x.outfit !== undefined) await sql`UPDATE studio_sheets SET outfit = ${x.outfit} WHERE id = ${id}`;
+}
+/** /api/me/make is drawing this sheet's poses itself: the pose route waits for those instead of drawing them twice. */
+export async function markPrefetch(id: number) {
+  await ensureAccountTables();
+  await getDb()`UPDATE studio_sheets SET prefetch_at = NOW(), prefetch_failed = '[]'::jsonb WHERE id = ${id}`;
+}
+export async function prefetchFailed(id: number, i: number) {
+  await getDb()`UPDATE studio_sheets SET prefetch_failed = COALESCE(prefetch_failed, '[]'::jsonb) || ${JSON.stringify([i])}::jsonb WHERE id = ${id}`;
+}
+/** Is pose i still being drawn by the prefetch? (started under 100 s ago and not failed) */
+export async function prefetchPending(id: number, i: number): Promise<boolean> {
+  await ensureAccountTables();
+  const [r] = await getDb()`SELECT prefetch_at, prefetch_failed, poses FROM studio_sheets WHERE id = ${id}`;
+  if (!r?.prefetch_at) return false;
+  if (Date.now() - new Date(r.prefetch_at as string).getTime() > 100_000) return false;
+  if (((r.prefetch_failed as number[]) ?? []).includes(i)) return false;
+  return !((r.poses as (string | null)[]) ?? [])[i];
 }
 export async function sheetExtras(id: number): Promise<SheetExtras> {
   await ensureAccountTables();
