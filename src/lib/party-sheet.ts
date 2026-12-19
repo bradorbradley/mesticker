@@ -175,7 +175,7 @@ async function fit(png: Buffer, [x, y, w, h]: Box) {
  * Lay out a party sheet. `stickers` are the sheet's stickers (transparent PNGs; fewer than 12
  * repeat in order). `art` is the title logo and decor (transparent, unbordered; any may be null).
  */
-export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] } }): Promise<PartySheet> {
+export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] }; decorInCorners?: boolean }): Promise<PartySheet> {
   if (!opts.stickers.length) throw new Error("No stickers to place");
   const theme = typeof opts.theme === "string" ? partyTheme(opts.theme) : opts.theme;
   const [bordered, title, decor, tag, framePng] = await Promise.all([
@@ -188,7 +188,7 @@ export async function composePartySheet(opts: { stickers: Buffer[]; theme: Party
 
   const plan: { kind: PartyPiece["kind"]; png: Buffer; box: Box; src?: number }[] = [];
   if (title) plan.push({ kind: "title", png: title, box: TITLE_BOX });
-  const decorBoxes = title ? DECOR_BOXES : DECOR_BOXES_NO_TITLE;
+  const decorBoxes = title || opts.decorInCorners ? DECOR_BOXES : DECOR_BOXES_NO_TITLE;
   decor.forEach((d, i) => d && i < 2 && plan.push({ kind: "decor", png: d, box: decorBoxes[i] }));
   for (let i = 0; i < PARTY_STICKERS; i++) {
     const src = i % bordered.length;
