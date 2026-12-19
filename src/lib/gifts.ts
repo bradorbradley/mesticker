@@ -42,6 +42,12 @@ export async function getGift(orderId: string): Promise<Gift | null> {
   const [r] = await getDb()`SELECT * FROM studio_gifts WHERE order_id = ${orderId}`;
   return r ? giftFrom(r as Record<string, unknown>) : null;
 }
+/** The trim an invite's sheet was designed with (invites keep it on the gift, not the sheet). */
+export async function giftFrameForSheet(sheetId: number): Promise<string | null> {
+  await ensure();
+  const [r] = await getDb()`SELECT frame FROM studio_gifts WHERE sheet_id = ${sheetId} AND frame IS NOT NULL LIMIT 1`;
+  return r ? String(r.frame) : null;
+}
 /** The invite already made for a design-studio project, if any (so making it again keeps the same link). */
 export async function giftForProject(projectId: number): Promise<Gift | null> {
   await ensure();

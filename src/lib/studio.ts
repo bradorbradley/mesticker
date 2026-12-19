@@ -207,6 +207,11 @@ export async function setSheetHidden(id: number, hidden: boolean) {
   await ensure();
   await getDb()`UPDATE studio_sheets SET hidden = ${hidden} WHERE id = ${id}`;
 }
+/** A guest renames one of their sheets (what it's called in their Library). */
+export async function setSheetLabel(id: number, label: string) {
+  await ensure();
+  await getDb()`UPDATE studio_sheets SET label = ${label} WHERE id = ${id}`;
+}
 /** How many new sheets this guest may still make: the free ones plus more for each paid order. */
 export async function sheetsLeft(guestId: string): Promise<{ used: number; allowed: number }> {
   await ensure();

@@ -2,7 +2,9 @@ import sharp from "sharp";
 import { composePartySheet, decorPrompt, drawArt, partyFrame, titlePrompt } from "@/lib/party-sheet";
 import { partyTheme, type PartyTheme } from "@/lib/party-themes";
 import { setSheetFinal, sheetById } from "@/lib/studio";
-import { cachedArt, saveArt, setSheetExtras, sheetExtras } from "@/lib/me-account";
+import { cachedArt, saveArt, setSheetExtras, sheetExtras, styleByIdAny } from "@/lib/me-account";
+import { styleById } from "@/lib/sticker-styles";
+import { giftFrameForSheet } from "@/lib/gifts";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { saveImage } from "@/lib/image-store";
 import { uploadImage } from "@/lib/storage";
@@ -71,7 +73,8 @@ export async function finishPartySheet(id: number, title?: string | null): Promi
     art(decorKey(decor[1], theme), decorPrompt(decor[1], theme), "1:1"),
   ]);
   // guest sheets keep the decor in the corners even before they add a name (the title drops in later)
-  const sheet = await composePartySheet({ stickers, theme, art: { title: titleArt, decor: [d0, d1] }, decorInCorners: true });
+  // a hand-made sheet's stickers (a gift) already have their die-cut edge
+  const sheet = await composePartySheet({ stickers: stickers.slice(0, 12), theme, art: { title: titleArt, decor: [d0, d1] }, decorInCorners: true, prebordered: s.look === "gift" });
 
   let frame = await cachedArt(frameKey(theme)).catch(() => null);
   if (!frame) {
@@ -86,4 +89,29 @@ export async function finishPartySheet(id: number, title?: string | null): Promi
   await setSheetFinal(id, sheetUrl, items);
   await setSheetExtras(id, { frame, title: want });
   return sheetUrl;
+}
+
+/**
+ * Is this sheet on the standard template (trim, title, 12 stickers, @mesticker.fun tag)? A sheet
+ * with a theme is; so is a hand-designed gift that came with its own trim.
+ */
+export const isStandard = (look: string, x: { theme: string | null; frame: string | null }) => !!x.theme || (look === "gift" && !!x.frame);
+
+/**
+ * Put an older sheet (the 13-up layout, or a hand-made gift without a trim) on the standard
+ * template, in its style's theme, keeping its stickers. `title` is used when it has none yet.
+ */
+export async function standardizeSheet(id: number, title: string | null): Promise<string | null> {
+  const s = await sheetById(id);
+  if (!s?.hero || s.poses.some((p) => !p)) return null;
+  const x = await sheetExtras(id);
+  if (isStandard(s.look, x)) return s.look === "gift" && !x.theme ? s.sheetUrl : finishPartySheet(id);
+  // an invite's designed sheet keeps its trim on the gift: it's already on the template
+  if (s.look === "gift" && (await giftFrameForSheet(id).catch(() => null))) return s.sheetUrl;
+  const m = /^style:(\d+)$/.exec(s.look);
+  const custom = m ? await styleByIdAny(Number(m[1])).catch(() => null) : null;
+  const preset = styleById(s.look);
+  const theme = partyTheme(preset?.theme ?? custom?.partyTheme ?? "classic");
+  await setSheetExtras(id, { theme: theme.id, decor: preset?.decor ?? custom?.decor ?? theme.decor });
+  return finishPartySheet(id, x.title ?? title);
 }

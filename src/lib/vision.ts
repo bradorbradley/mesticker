@@ -246,61 +246,6 @@ export async function suggestStickerIdeas(brief: string, n = 8): Promise<string[
 }
 
 /**
- * One turn of the talk-to-make chat: what the guest said (and the idea on screen now, if any) →
- * a short friendly spoken reply, the concrete sticker idea to draw next, and 3 quick follow-ups.
- */
-export async function talkTurn(said: string, current: string | null, people: number): Promise<{ reply: string; idea: string; options: string[] }> {
-  const r = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
-    max_tokens: 300,
-    temperature: 0.7,
-    response_format: { type: "json_object" },
-    messages: [
-      {
-        role: "system",
-        content: `You are the upbeat sticker artist at MeSticker, chatting with a guest who is making a cartoon sticker sheet of ${people > 1 ? `the ${people} people in their photo` : "the person in their photo"}. They speak casually (transcribed voice, may be messy). ${current ? `The sheet idea right now is: "${current}". If they ask for a change, keep what they didn't mention and apply the change.` : ""}
-Reply with JSON {"reply": "...", "idea": "...", "options": ["...","...","..."]}:
-- reply: one short, warm, spoken-style sentence confirming what you'll draw (under 18 words).
-- idea: the sheet theme to draw, specific and visual (under 30 words): outfits, props, setting, mood. Keep any character, team or brand they named.
-- options: 3 short (2-5 words) tweaks or alternatives they might want next.
-Family-friendly.`,
-      },
-      { role: "user", content: said.slice(0, 600) },
-    ],
-  });
-  const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as { reply?: string; idea?: string; options?: unknown };
-  return {
-    reply: (j.reply || "On it!").slice(0, 200),
-    idea: (j.idea || said).slice(0, 240),
-    options: Array.isArray(j.options) ? j.options.filter((x): x is string => typeof x === "string").slice(0, 3) : [],
-  };
-}
-
-/** Opening suggestions for a photo: 4 short sheet ideas that fit who's in it (2-5 words each). */
-export async function photoOptions(photoUrl: string): Promise<string[]> {
-  try {
-    const r = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      max_tokens: 120,
-      temperature: 0.9,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: `Look at the photo and suggest 4 fun, different cartoon sticker sheet themes for the people in it, tailored to what you see (age, clothes, team gear, pets, setting, season). Each 2-5 words, e.g. "Little Mets superfans", "Space explorers". Reply JSON {"options": [...]}. Family-friendly.`,
-        },
-        { role: "user", content: [{ type: "image_url", image_url: { url: photoUrl, detail: "low" } }] },
-      ],
-    });
-    const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as { options?: unknown };
-    return Array.isArray(j.options) ? j.options.filter((x): x is string => typeof x === "string").slice(0, 4) : [];
-  } catch (e) {
-    console.error("[vision] photoOptions failed:", e);
-    return [];
-  }
-}
-
-/**
  * The main sticker's outfit, head to toe, so every pose on the sheet wears exactly the same thing
  * (a selfie shows only the top half: whatever the main sticker drew below becomes the rule).
  */
@@ -324,14 +269,6 @@ export async function describeOutfit(stickerUrl: string): Promise<string | null>
     console.error("[vision] describeOutfit failed:", e);
     return null;
   }
-}
-
-/** Speech → text for the talk button (webm from Chrome/Android, mp4 from iPhone). */
-export async function transcribe(audio: Buffer, type: string): Promise<string> {
-  const { toFile } = await import("openai");
-  const ext = /mp4|m4a|aac/.test(type) ? "mp4" : /ogg/.test(type) ? "ogg" : /wav/.test(type) ? "wav" : "webm";
-  const r = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file: await toFile(audio, `talk.${ext}`, { type }) });
-  return r.text.trim();
 }
 
 /**
@@ -372,33 +309,4 @@ Reply JSON {"name": "...", "theme": "...", "outfit": "...", "partyTheme": "...",
     decor: [decor[0] ?? "a glossy pink star with little sparkles", decor[1] ?? "a shiny purple heart with a sparkle"],
     poses,
   };
-}
-
-/**
- * A short, name-free description of a photo for the design chat: who or what is in it (so the art
- * director knows "a baby girl about 1, curly brown hair" or "a black cat"), and how many people.
- */
-export async function captionPhoto(photoUrl: string): Promise<{ caption: string; kind: "person" | "pet" | "thing"; people: number }> {
-  try {
-    const r = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      max_tokens: 90,
-      temperature: 0.2,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: `Describe who or what is in this photo for a cartoon sticker artist, in under 18 words: for people their rough age (baby, kid, teen, adult, older adult), hair and look; for a pet its species, color and markings. Never guess names. Reply JSON {"caption": "...", "kind": "person" | "pet" | "thing", "people": <number of people whose faces are clearly visible>}.`,
-        },
-        { role: "user", content: [{ type: "image_url", image_url: { url: photoUrl, detail: "low" } }] },
-      ],
-    });
-    const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as { caption?: unknown; kind?: unknown; people?: unknown };
-    const kind = j.kind === "pet" || j.kind === "thing" ? j.kind : "person";
-    const people = Math.max(kind === "person" ? 1 : 0, Math.min(6, Number(j.people) || 0));
-    return { caption: typeof j.caption === "string" && j.caption.trim() ? j.caption.trim().slice(0, 160) : "a photo", kind, people };
-  } catch (e) {
-    console.error("[vision] captionPhoto failed:", e);
-    return { caption: "a photo", kind: "person", people: 1 };
-  }
 }

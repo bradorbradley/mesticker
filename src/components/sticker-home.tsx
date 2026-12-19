@@ -3,17 +3,22 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, Check, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
+import { Camera, Check, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Minus, MoreHorizontal, PartyPopper, PenLine, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Trash2, Upload, User, X, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import SheetCheckout from "@/components/sheet-checkout";
-import DesignChat, { type DesignOpen } from "@/components/design-chat";
 import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
+import { SHEET_H, SHEET_W, DPI } from "@/lib/sheet-layouts";
+import type { SheetLayers } from "@/lib/sheet-layers";
 import { MAX_SHEETS, dollars, sheetTotal } from "@/lib/studio-price";
 import { cn } from "@/lib/utils";
 
 export interface HomeSheet {
   id: number; look: string; label: string | null; photoUrl: string; hero: string | null; poses: (string | null)[];
   sheetUrl: string | null; title: string | null; theme: string | null; styleId: number | null; createdAt: string;
+  /** on the standard template (trim, title, 12 stickers, tag); older sheets are moved onto it when the page opens */
+  standard: boolean;
+  /** the finished sheet piece by piece (trim + placed stickers), so the preview can move a little */
+  layers: SheetLayers | null;
 }
 export interface PartySheetCard { orderId: string; url: string; event: string; photo?: string | null; hero?: string | null }
 interface Props {
@@ -26,6 +31,7 @@ interface Props {
   sheets: HomeSheet[];
   party: PartySheetCard[];
   photos: string[];
+  /** their typed styles (kept for the server; the page only offers the presets and a text box) */
   styles: CustomStyle[];
   left: number;
   paid: boolean;
@@ -36,24 +42,27 @@ interface Props {
 }
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
-type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null };
+type MakeOpts = { style?: string; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null };
 interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
 type View = "checkout" | "create" | "library" | "thanks";
 const TABS: View[] = ["checkout", "create", "library"];
 interface Pay { clientSecret: string; paymentIntentId: string; amount: number; sheets: number }
+/** /api/me/finish's answer */
+interface Finished { sheetUrl: string | null; title?: string | null; theme?: string | null; layers?: SheetLayers | null }
 
 /** phone accounts (texted links, log in by code) are built but off until Twilio is set up: email is the account for now */
 const PHONE = process.env.NEXT_PUBLIC_PHONE_ACCOUNTS === "1";
 const BRAND = ["#C2185B", "#7C5CFC", "#FF9F43", "#45C4FF", "#FECA57", "#2ED573"];
 const FREDOKA = "font-['Fredoka',system-ui]";
-/** style tiles without anyone's face: until they've made a sheet in a style, its tile is a colour + icon */
+/** style tiles without a picture: a colour + icon */
 const TILE_ART: Record<string, { bg: string; fg: string; Icon: LucideIcon }> = {
   default: { bg: "linear-gradient(135deg,#FDE8EF,#F7C6D9)", fg: "#C2185B", Icon: Sparkles },
   chibi: { bg: "linear-gradient(135deg,#F1E9FF,#D9C8FF)", fg: "#7C5CFC", Icon: HeartIcon },
   yellow: { bg: "linear-gradient(135deg,#FFF6C7,#FFE066)", fg: "#B7791F", Icon: SmileIcon },
   retro: { bg: "linear-gradient(135deg,#FFE3C7,#FFB067)", fg: "#C05621", Icon: Guitar },
-  comic: { bg: "linear-gradient(135deg,#DCEBFF,#8DB8FF)", fg: "#2B5FD9", Icon: Zap },
 };
+/** the style text box's examples */
+const OWN_IDEAS = ["80s workout video", "Renaissance painting", "pirate captain", "anime hero", "cowboy at a rodeo"];
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -106,7 +115,6 @@ const preload = (url: string) =>
  */
 export default function StickerHome(p: Props) {
   const [sheets, setSheets] = useState<HomeSheet[]>(p.sheets);
-  const [styles, setStyles] = useState<CustomStyle[]>(p.styles);
   const [, setPhotos] = useState<string[]>(p.photos);
   const [left, setLeft] = useState(p.left);
   const [account, setAccount] = useState(p.hasAccount);
@@ -138,7 +146,6 @@ export default function StickerHome(p: Props) {
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<null | "contact" | "photo" | "zoom" | "video" | "limit" | "profile">(null);
   const [pay, setPay] = useState<Pay | null>(null);
-  const [design, setDesign] = useState<DesignOpen | null>(null);
   const [buying, setBuying] = useState(false);
   const pending = useRef<MakeOpts | null>(null);
   const lastMake = useRef<MakeOpts | null>(null);
@@ -207,9 +214,9 @@ export default function StickerHome(p: Props) {
       setMaking((m) => (m ? { ...m, phase: "finishing", sheet: s } : m));
       try {
         const title = first(titleRef.current) || null;
-        const r = await post<{ sheetUrl: string | null; title?: string | null }>("/api/me/finish", { k: p.k, sheet: s.id, title });
+        const r = await post<Finished>("/api/me/finish", { k: p.k, sheet: s.id, title });
         if (!r.sheetUrl) throw new Error("A few stickers are still drawing. Give it a minute and open the page again.");
-        const done = { ...s, sheetUrl: r.sheetUrl, title: r.title ?? title };
+        const done = { ...s, sheetUrl: r.sheetUrl, title: r.title ?? title, standard: true, layers: r.layers ?? null };
         upsert(done);
         setCurrent({ kind: "sheet", id: done.id });
         setQty(1);
@@ -235,9 +242,9 @@ export default function StickerHome(p: Props) {
       window.scrollTo({ top: 0 });
       setMaking({ label: o.label ?? "Your sheet", preview: o.preview ?? null, phase: "hero", sheet: null });
       try {
-        const r = await post<{ sheet: HomeSheet; left: number; style?: CustomStyle }>("/api/me/make", { k: p.k, ...o, label: undefined, preview: undefined, title: first(titleRef.current) || undefined });
+        const r0 = await post<{ sheet: Omit<HomeSheet, "standard" | "layers">; left: number }>("/api/me/make", { k: p.k, ...o, label: undefined, preview: undefined, title: first(titleRef.current) || undefined });
+        const r = { ...r0, sheet: { ...r0.sheet, standard: true, layers: null } as HomeSheet };
         setLeft(r.left);
-        if (r.style) setStyles((all) => [r.style!, ...all.filter((x) => x.id !== r.style!.id)]);
         if (o.photo) setPhotos((all) => [r.sheet.photoUrl, ...all.filter((x) => x !== r.sheet.photoUrl)]);
         // keep the countdown going until the cartoon (and photo) are actually loaded, so the reveal is instant
         await Promise.all([r.sheet.hero, r.sheet.photoUrl].map((u) => (u ? preload(u) : null)));
@@ -292,9 +299,9 @@ export default function StickerHome(p: Props) {
     try {
       // their name goes on the sheet before they pay for it
       const t = first(titleRef.current);
-      if (cur?.theme && t && cur.title !== t) {
-        const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: cur.id, title: t });
-        if (r.sheetUrl) upsert({ ...cur, sheetUrl: r.sheetUrl, title: r.title ?? t });
+      if (cur?.theme && cur.look !== "gift" && t && cur.title !== t) {
+        const r = await post<Finished>("/api/me/finish", { k: p.k, sheet: cur.id, title: t });
+        if (r.sheetUrl) upsert({ ...cur, sheetUrl: r.sheetUrl, title: r.title ?? t, layers: r.layers ?? cur.layers });
       }
       const cart = cur ? [{ sheet: cur.id, qty }] : [{ party: curParty!.orderId, qty }];
       const r = await post<Pay & { checkout?: boolean }>("/api/me/pay", { k: p.k, cart });
@@ -329,11 +336,47 @@ export default function StickerHome(p: Props) {
   // a new title after the sheet is laid out: lay it out again with the name on it
   const retitle = async (nm: string) => {
     const t = first(nm);
-    if (!t || !cur?.sheetUrl || cur.title === t || !cur.theme || building) return;
+    if (!t || !cur?.sheetUrl || cur.title === t || !cur.theme || cur.look === "gift" || building) return;
     try {
-      const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: cur.id, title: t });
-      if (r.sheetUrl) upsert({ ...cur, sheetUrl: r.sheetUrl, title: r.title ?? t });
+      const r = await post<Finished>("/api/me/finish", { k: p.k, sheet: cur.id, title: t });
+      if (r.sheetUrl) upsert({ ...cur, sheetUrl: r.sheetUrl, title: r.title ?? t, layers: r.layers ?? cur.layers });
     } catch {}
+  };
+
+  // older sheets (and hand-made ones without a trim) move onto the standard template, one at a time
+  const upgrading = useRef(false);
+  const tried = useRef(new Set<number>());
+  useEffect(() => {
+    if (upgrading.current) return;
+    const todo = sheets.filter((s) => s.sheetUrl && !s.standard && s.poses.every(Boolean) && !tried.current.has(s.id));
+    todo.forEach((s) => tried.current.add(s.id));
+    if (!todo.length) return;
+    upgrading.current = true;
+    (async () => {
+      for (const s of todo) {
+        try {
+          const r = await post<Finished>("/api/me/finish", { k: p.k, sheet: s.id, title: first(titleRef.current) || null });
+          if (r.sheetUrl) setSheets((all) => all.map((x) => (x.id === s.id ? { ...x, sheetUrl: r.sheetUrl, title: r.title ?? x.title, theme: r.theme ?? x.theme, standard: true, layers: r.layers ?? null } : x)));
+        } catch {}
+      }
+      upgrading.current = false;
+    })();
+  }, [sheets, p.k]);
+
+  // Library: rename or delete a sheet
+  const renameSheet = async (id: number, label: string) => {
+    const r = await post<{ label: string }>("/api/me/sheet/edit", { k: p.k, sheet: id, label });
+    setSheets((all) => all.map((x) => (x.id === id ? { ...x, label: r.label } : x)));
+  };
+  const removeSheet = async (id: number) => {
+    await post("/api/me/sheet/edit", { k: p.k, sheet: id, remove: true });
+    const rest = sheets.filter((x) => x.id !== id);
+    setSheets(rest);
+    if (current?.kind === "sheet" && current.id === id) {
+      const next = rest.find((x) => x.sheetUrl);
+      setCurrent(next ? { kind: "sheet", id: next.id } : p.party[0] ? { kind: "party", orderId: p.party[0].orderId } : null);
+      setPay(null);
+    }
   };
 
   // ---------------------------------------------------------------- screens
@@ -449,6 +492,8 @@ export default function StickerHome(p: Props) {
               }}
               onNew={() => setView("create")}
               onAccount={() => setOverlay("contact")}
+              onRename={renameSheet}
+              onRemove={removeSheet}
             />
           )}
 
@@ -456,10 +501,8 @@ export default function StickerHome(p: Props) {
             <Create
               left={left}
               sheets={sheets}
-              styles={styles}
               busy={!!making}
               onShot={(data, o) => make({ ...o, photo: data, preview: data })}
-              onDesign={() => setDesign({ photoUrl: activePhoto })}
             />
           )}
 
@@ -499,16 +542,11 @@ export default function StickerHome(p: Props) {
             ) : image ? (
               <div className="relative mx-auto w-full max-w-[360px]">
                 <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
-                  <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+                  <LiveSheet key={image} image={image} layers={cur?.layers ?? null} />
                 </button>
                 {p.gift?.videoUrl && cur?.id === p.gift.sheetId && (
                   <button onClick={() => setOverlay("video")} className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-[#1E1B2E]/85 px-3 py-1.5 text-[13px] font-bold text-white">
                     <Play size={13} fill="white" /> Your video
-                  </button>
-                )}
-                {cur && cur.look !== "gift" && (
-                  <button onClick={() => setDesign({ sheetId: cur.id })} className="mx-auto mt-3 flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-[#1E1B2E] shadow-sm ring-1 ring-black/5">
-                    <Sparkles size={15} className="text-[#C2185B]" /> Change something on it
                   </button>
                 )}
               </div>
@@ -562,33 +600,12 @@ export default function StickerHome(p: Props) {
                 )}
               </>
             )}
-            {pay && <SheetCheckout k={p.k} {...pay} email={p.email} onPaid={() => { setPay(null); setView("thanks"); }} />}
+            {pay && <SheetCheckout k={p.k} {...pay} email={p.email} name={name} preview={image} onPaid={() => { setPay(null); setView("thanks"); }} />}
             {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
           </Panel>
         )}
       </AnimatePresence>
       {hasStuff && <TabBar view={view} onTab={setView} />}
-      <AnimatePresence>
-        {design && (
-          <DesignChat
-            k={p.k}
-            open={design}
-            sheets={sheets}
-            onSheet={upsert}
-            onOrder={(id) => {
-              if (window.history.state?.design) window.history.back();
-              setDesign(null);
-              setCurrent({ kind: "sheet", id });
-              setQty(1);
-              setPay(null);
-              setFresh(null);
-              setView("checkout");
-            }}
-            onAccount={() => setOverlay("contact")}
-            onClose={() => setDesign(null)}
-          />
-        )}
-      </AnimatePresence>
       {overlays}
       <NameWatcher name={name} onSettled={retitle} />
     </div>
@@ -784,7 +801,7 @@ function Confetti() {
 function BigCartoon({ src }: { src: string }) {
   return (
     <section className="pt-3" aria-label="Your cartoon">
-      <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 200, damping: 18 }} className="mx-auto aspect-square w-full max-w-[360px] overflow-hidden rounded-[28px] border-[5px] border-white bg-[#FFF1F6] shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
+      <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 200, damping: 18 }} className="mx-auto aspect-square w-full max-w-[360px] overflow-hidden rounded-[28px] border-[5px] border-white bg-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
         <img src={src} alt="Your cartoon" className="h-full w-full object-contain p-3" />
       </motion.div>
     </section>
@@ -829,7 +846,7 @@ function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero:
           animate={{ scale: 1, rotate: 0, opacity: 1 }}
           transition={{ type: "spring", stiffness: 170, damping: 15 }}
         >
-          <ImageRevealSlider beforeSrc={photo} afterSrc={hero} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFF1F6" className="!rounded-[28px] border-[5px] border-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+          <ImageRevealSlider beforeSrc={photo} afterSrc={hero} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFFFFF" className="!rounded-[28px] border-[5px] border-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
         </motion.div>
       )}
       {big && <p className="mt-2 text-center text-[13px] font-semibold text-[#6B6580]">Your sticker sheet is coming together below ↓</p>}
@@ -879,6 +896,47 @@ function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeShee
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * The finished sheet with a little life in it: when we have it piece by piece, each sticker bobs
+ * and sways gently on the white sheet inside its trim (like the party reveal); otherwise the
+ * sheet picture floats softly.
+ */
+function LiveSheet({ image, layers }: { image: string; layers: SheetLayers | null }) {
+  const W = SHEET_W / DPI, H = SHEET_H / DPI;
+  const shell = "relative aspect-[1170/2010] w-full overflow-hidden rounded-[22px] bg-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]";
+  if (!layers)
+    return (
+      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1, y: [0, -4, 0], rotate: [0, 0.4, 0] }} transition={{ opacity: { duration: 0.5 }, scale: { duration: 0.5 }, y: { duration: 3.4, repeat: Infinity, ease: "easeInOut" }, rotate: { duration: 4.2, repeat: Infinity, ease: "easeInOut" } }} className={shell}>
+        <img src={image} alt="Your sticker sheet" className="h-full w-full object-contain" />
+      </motion.div>
+    );
+  return (
+    <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className={shell} role="img" aria-label="Your sticker sheet">
+      {layers.pieces.map((it, k) => {
+        const still = it.brand;
+        return (
+          <motion.img
+            key={k}
+            src={it.url}
+            alt=""
+            className="absolute object-contain"
+            style={{ left: `${(it.x / W) * 100}%`, top: `${(it.y / H) * 100}%`, width: `${(it.w / W) * 100}%`, height: `${(it.h / H) * 100}%` }}
+            initial={{ scale: 0.6, opacity: 0 }}
+            animate={still ? { scale: 1, opacity: 1 } : { scale: 1, opacity: 1, y: [0, -3, 0], rotate: [k % 2 ? -1.8 : 1.8, k % 2 ? 1.8 : -1.8, k % 2 ? -1.8 : 1.8] }}
+            transition={{
+              scale: { type: "spring", stiffness: 220, damping: 14, delay: 0.04 * k },
+              opacity: { duration: 0.3, delay: 0.04 * k },
+              y: { duration: 2.6 + (k % 4) * 0.4, repeat: Infinity, ease: "easeInOut", delay: (k % 5) * 0.3 },
+              rotate: { duration: 2.6 + (k % 4) * 0.4, repeat: Infinity, ease: "easeInOut", delay: (k % 5) * 0.3 },
+            }}
+          />
+        );
+      })}
+      <img src={layers.frame} alt="" className="pointer-events-none absolute inset-0 h-full w-full" />
+    </motion.div>
   );
 }
 
@@ -1072,14 +1130,16 @@ function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data
 
 // ---------------------------------------------------------------- my stickers
 
-/** Library: their original photos, one per sheet; tap one to see the reveal and the sheet, ready to buy. */
-function Library({ sheets, party, left, account, onOpen, onNew, onAccount }: {
+/** Library: one card per sheet (the big cartoon, the sheet beside it); tap to open it, ⋯ to rename or delete. */
+function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onRename, onRemove }: {
   sheets: HomeSheet[]; party: PartySheetCard[]; left: number; account: boolean;
   onOpen: (c: Current) => void; onNew: () => void; onAccount: () => void;
+  onRename: (id: number, label: string) => Promise<void>; onRemove: (id: number) => Promise<void>;
 }) {
+  const [editing, setEditing] = useState<HomeSheet | null>(null);
   const cards = [
-    ...sheets.map((s) => ({ key: `s${s.id}`, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl })),
-    ...party.map((x) => ({ key: `p${x.orderId}`, c: { kind: "party" as const, orderId: x.orderId }, photo: x.hero || x.url, label: x.event, sheet: x.url })),
+    ...sheets.map((s) => ({ key: `s${s.id}`, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl, own: s })),
+    ...party.map((x) => ({ key: `p${x.orderId}`, c: { kind: "party" as const, orderId: x.orderId }, photo: x.hero || x.url, label: x.event, sheet: x.url, own: null })),
   ];
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
@@ -1093,34 +1153,87 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount }: {
       )}
       <div className="mt-4 grid grid-cols-2 gap-3">
         {cards.map((x, i) => (
-          <motion.button
+          <motion.div
             key={x.key}
-            onClick={() => onOpen(x.c)}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: Math.min(i, 10) * 0.03 }}
-            className="group relative overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-1 ring-black/5 active:scale-[0.98]"
+            className="relative overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5"
           >
-            <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-[#FFF1F6] object-contain p-2" />
-            {x.sheet && <img src={x.sheet} alt="" className="absolute bottom-9 right-2 w-[30%] rotate-3 rounded-md bg-white shadow-md ring-2 ring-white" />}
-            <span className="block truncate px-2.5 py-2 text-[13px] font-bold">{x.label}</span>
-          </motion.button>
+            <button onClick={() => onOpen(x.c)} className="block w-full text-left active:scale-[0.98]">
+              <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-white object-contain p-2" />
+              {x.sheet && <img src={x.sheet} alt="" className="absolute bottom-9 right-2 w-[30%] rotate-3 rounded-md bg-white shadow-md ring-2 ring-white" />}
+              <span className={cn("block truncate py-2 pl-2.5 text-[13px] font-bold", x.own ? "pr-9" : "pr-2.5")}>{x.label}</span>
+            </button>
+            {x.own && (
+              <button onClick={() => setEditing(x.own)} aria-label={`Rename or delete ${x.label}`} className="absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full text-[#6B6580] active:bg-[#F4F2F7]">
+                <MoreHorizontal size={18} />
+              </button>
+            )}
+          </motion.div>
         ))}
         <button onClick={onNew} className="flex aspect-[4/5] flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-[#C9BFD8] text-[14px] font-bold text-[#6B6580]">
           <Camera size={26} /> New photo
         </button>
       </div>
       <p className="mt-6 text-center text-[13px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left · every order unlocks 5 more</p>
+      <AnimatePresence>
+        {editing && <EditSheet sheet={editing} onClose={() => setEditing(null)} onRename={onRename} onRemove={onRemove} />}
+      </AnimatePresence>
     </main>
   );
 }
 
-type Pick = { id: string; label: string; img: string | null; opts: { style?: string; styleId?: number; label: string } };
+/** Rename a sheet, or delete it (asks once more, right there in the panel). */
+function EditSheet({ sheet, onClose, onRename, onRemove }: { sheet: HomeSheet; onClose: () => void; onRename: (id: number, label: string) => Promise<void>; onRemove: (id: number) => Promise<void> }) {
+  const [label, setLabel] = useState(sheet.label ?? styleById(sheet.look)?.name ?? "");
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await fn();
+      onClose();
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel onClose={onClose} title="Edit sheet">
+      <form onSubmit={(e) => { e.preventDefault(); if (label.trim()) run(() => onRename(sheet.id, label.trim())); }} className="space-y-2.5">
+        <label className="block text-[13px] font-bold">
+          Name
+          <input className="mt-1 h-12 w-full rounded-xl border-2 border-[#E2DCEB] bg-white px-3 text-[16px] outline-none focus:border-[#C2185B]" value={label} maxLength={40} onChange={(e) => setLabel(e.target.value)} placeholder="Name this sheet" />
+        </label>
+        <button disabled={busy || !label.trim()} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-50">
+          <PenLine size={17} /> Save name
+        </button>
+      </form>
+      <button
+        onClick={() => (sure ? run(() => onRemove(sheet.id)) : setSure(true))}
+        disabled={busy}
+        className={cn("mt-2.5 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 font-bold disabled:opacity-50", sure ? "border-[#A3124B] bg-[#A3124B] text-white" : "border-[#E2DCEB] bg-white text-[#A3124B]")}
+      >
+        <Trash2 size={17} /> {sure ? "Tap again to delete it" : "Delete this sheet"}
+      </button>
+      {err && <p className="mt-2 text-[13px] font-semibold text-[#A3124B]">{err}</p>}
+    </Panel>
+  );
+}
 
-/** Create: the camera looking at them, styles below; nothing is drawn until they tap the shutter (3-2-1, flash). */
-function Create({ left, sheets, styles, busy, onShot, onDesign }: {
-  left: number; sheets: HomeSheet[]; styles: CustomStyle[]; busy: boolean;
-  onShot: (data: string, o: { style?: string; styleId?: number; label: string }) => void; onDesign: () => void;
+type Pick = { id: string; label: string; img: string | null };
+const OWN = "own";
+
+/**
+ * Create: the camera looking at them, the styles below (MeSticker, Chibi, Simpsons, 1970s, or type
+ * your own); nothing is drawn until they tap the shutter (3-2-1, flash).
+ */
+function Create({ left, sheets, busy, onShot }: {
+  left: number; sheets: HomeSheet[]; busy: boolean;
+  onShot: (data: string, o: { style?: string; idea?: string; label: string }) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1128,15 +1241,16 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
   const [ready, setReady] = useState(false);
   const [count, setCount] = useState<number | null>(null);
   const [flash, setFlash] = useState(false);
-  const picks: Pick[] = [
-    ...STICKER_STYLES.map((t) => {
-      const own = sheets.find((s) => s.look === t.id && s.hero)?.hero ?? null;
-      return { id: t.id, label: t.name, img: own ?? `/styles/preview-${t.id}.webp`, opts: { style: t.id, label: t.name } };
-    }),
-    ...styles.map((c) => ({ id: `style:${c.id}`, label: c.name, img: c.preview, opts: { styleId: c.id, label: c.name } })),
-  ];
+  const [idea, setIdea] = useState("");
+  const picks: Pick[] = STICKER_STYLES.map((t) => {
+    const own = sheets.find((s) => s.look === t.id && s.hero)?.hero ?? null;
+    return { id: t.id, label: t.name, img: own ?? `/styles/preview-${t.id}.webp` };
+  });
   const [sel, setSel] = useState(picks[0].id);
-  const chosen = picks.find((x) => x.id === sel) ?? picks[0];
+  const typing = sel === OWN;
+  const chosenLabel = typing ? idea.trim() || "Your own style" : picks.find((x) => x.id === sel)?.label ?? picks[0].label;
+  const opts = (): { style?: string; idea?: string; label: string } => (typing ? { idea: idea.trim(), label: idea.trim().slice(0, 40) } : { style: sel, label: chosenLabel });
+  const needIdea = typing && !idea.trim();
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -1179,10 +1293,10 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
     ctx.translate(c.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, c.width, c.height);
-    onShot(c.toDataURL("image/jpeg", 0.9), chosen.opts);
+    onShot(c.toDataURL("image/jpeg", 0.9), opts());
   };
   const shoot = () => {
-    if (count !== null || busy || !ready) return;
+    if (count !== null || busy || !ready || needIdea) return;
     let n = 3;
     setCount(n);
     const id = setInterval(() => {
@@ -1198,7 +1312,7 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
   const upload = async (f: File | undefined) => {
     if (!f) return;
     try {
-      onShot(await shrink(f), chosen.opts);
+      onShot(await shrink(f), opts());
     } catch (e) {
       setCamErr((e as Error).message);
     }
@@ -1212,7 +1326,7 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white">
             <Camera size={34} className="opacity-70" />
             <p className="text-[15px]">{camErr}</p>
-            <button onClick={() => fileRef.current?.click()} className="h-11 rounded-2xl bg-white px-5 font-bold text-[#1E1B2E]">Upload a photo</button>
+            <button onClick={() => fileRef.current?.click()} disabled={needIdea} className="h-11 rounded-2xl bg-white px-5 font-bold text-[#1E1B2E] disabled:opacity-60">Upload a photo</button>
           </div>
         )}
         {!camErr && !ready && <div className="absolute inset-0 flex items-center justify-center text-white/80"><LoaderCircle className="animate-spin" size={30} /></div>}
@@ -1224,19 +1338,17 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
           )}
         </AnimatePresence>
         {flash && <motion.div initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.45 }} className="absolute inset-0 bg-white" />}
-        <span className="absolute left-3 top-3 rounded-full bg-black/45 px-3 py-1 text-[12px] font-bold text-white backdrop-blur">{chosen.label}</span>
+        <span className="absolute left-3 top-3 max-w-[80%] truncate rounded-full bg-black/45 px-3 py-1 text-[12px] font-bold text-white backdrop-blur">{chosenLabel}</span>
       </div>
 
       <div className="mt-3 flex items-center justify-center gap-6">
-        <button onClick={() => fileRef.current?.click()} disabled={busy} className="flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-black/5 disabled:opacity-50" aria-label="Upload a photo">
+        <button onClick={() => fileRef.current?.click()} disabled={busy || needIdea} className="flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-black/5 disabled:opacity-50" aria-label="Upload a photo">
           <Upload size={20} />
         </button>
-        <button onClick={shoot} disabled={busy || !ready || count !== null || left <= 0} className="flex h-[74px] w-[74px] items-center justify-center rounded-full bg-white p-1.5 shadow-[0_8px_24px_rgba(194,24,91,0.35)] ring-4 ring-[#C2185B] disabled:opacity-50" aria-label="Take the photo">
+        <button onClick={shoot} disabled={busy || !ready || count !== null || left <= 0 || needIdea} className="flex h-[74px] w-[74px] items-center justify-center rounded-full bg-white p-1.5 shadow-[0_8px_24px_rgba(194,24,91,0.35)] ring-4 ring-[#C2185B] disabled:opacity-50" aria-label="Take the photo">
           <span className="h-full w-full rounded-full bg-[#C2185B]" />
         </button>
-        <button onClick={onDesign} disabled={busy} className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#C2185B] shadow-sm ring-1 ring-black/5 disabled:opacity-50" aria-label="Design your own">
-          <Mic size={20} />
-        </button>
+        <span className="h-12 w-12" aria-hidden="true" />
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
 
@@ -1245,16 +1357,41 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
         <span className="text-[12px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left</span>
       </div>
       <div className="-mx-4 mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        <button onClick={onDesign} disabled={busy} className="flex w-[76px] shrink-0 flex-col items-center gap-1 disabled:opacity-50">
-          <span className="flex h-[76px] w-[76px] items-center justify-center rounded-2xl border-2 border-dashed border-[#C2185B] bg-[#FDE8EF] text-[#C2185B]">
-            <Mic size={28} />
-          </span>
-          <span className="text-center text-[11px] font-bold leading-tight">Design your own</span>
-        </button>
         {picks.map((x) => (
           <Tile key={x.id} label={x.label} img={x.img} art={TILE_ART[x.id]} active={sel === x.id} onClick={() => setSel(x.id)} />
         ))}
+        <button onClick={() => setSel(OWN)} className="flex w-[76px] shrink-0 flex-col items-center gap-1" aria-pressed={typing}>
+          <span className={cn("flex h-[76px] w-[76px] items-center justify-center rounded-2xl border-2 border-dashed bg-[#FDE8EF] text-[#C2185B]", typing ? "border-[#C2185B] ring-[3px] ring-[#C2185B]" : "border-[#E7A9C1]")}>
+            <PenLine size={28} />
+          </span>
+          <span className="text-center text-[11px] font-bold leading-tight">Choose your own</span>
+        </button>
       </div>
+      <AnimatePresence initial={false}>
+        {typing && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+            <label className="mt-3 block text-[13px] font-bold">
+              Type the style you want
+              <input
+                autoFocus
+                className="mt-1 h-12 w-full rounded-xl border-2 border-[#E2DCEB] bg-white px-3 text-[16px] outline-none focus:border-[#C2185B]"
+                value={idea}
+                maxLength={120}
+                onChange={(e) => setIdea(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                enterKeyHint="done"
+                placeholder={`e.g. ${OWN_IDEAS[0]}`}
+              />
+            </label>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {OWN_IDEAS.map((t) => (
+                <button key={t} onClick={() => setIdea(t)} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-[#4A4560] ring-1 ring-black/10">{t}</button>
+              ))}
+            </div>
+            <p className="mt-2 text-[12px] text-[#6B6580]">Then snap your photo. We&apos;ll draw a whole sheet of you in that style.</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

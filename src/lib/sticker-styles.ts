@@ -3,8 +3,9 @@
  * the API turns the picked one into prompts).
  *
  * "default" is the MeSticker look from the parties: a flattering semi-chibi, semi-realistic
- * caricature. The others are opinionated presets. A guest's own idea ("describe your own") is
- * always folded back into the default recipe, so it stays cute, flattering and recognizable.
+ * caricature. The presets on the page: MeSticker, Chibi, Simpsons, 1970s, plus "Choose your own"
+ * (a typed style, always folded back into the default recipe so it stays cute, flattering and
+ * recognizable).
  *
  * Every sheet is 12 stickers: the main one (hero) and 11 poses, laid out on the party sheet in
  * the style's party theme (trim, tag and title lettering).
@@ -93,7 +94,7 @@ export const STICKER_STYLES: StickerStyle[] = [
   },
   {
     id: "yellow",
-    name: "Yellow Toon",
+    name: "Simpsons",
     tile: "/styles/yellow.webp",
     theme: "classic",
     decor: ["a pink frosted donut with sprinkles", "a big glazed yellow star"],
@@ -118,10 +119,10 @@ export const STICKER_STYLES: StickerStyle[] = [
   },
   {
     id: "retro",
-    name: "Retro Rock '70s",
+    name: "1970s",
     tile: "/styles/retro.webp",
-    theme: "rock",
-    decor: ["an electric guitar", "a yellow lightning bolt"],
+    theme: "groovy70s",
+    decor: ["a flower-power peace sign made of daisies", "a vinyl record with an orange label"],
     prompt: signatureLook(
       "a 1970s rock-and-roll legend: groovy, confident, total rock star energy, big smile",
       "a 1970s rock star look: a fitted leather or suede fringe jacket over a patterned shirt, flared jeans and boots, tinted aviator sunglasses pushed up on the head"
@@ -141,6 +142,10 @@ export const STICKER_STYLES: StickerStyle[] = [
       "jumping off an amp stack, legs kicked out, guitar overhead",
     ].map(pose),
   },
+];
+
+/** Styles no longer offered on the page, kept so sheets already made in them can still finish. */
+const RETIRED_STYLES: StickerStyle[] = [
   {
     id: "comic",
     name: "Comic Hero",
@@ -168,7 +173,7 @@ export const STICKER_STYLES: StickerStyle[] = [
   },
 ];
 
-export const styleById = (id: unknown) => STICKER_STYLES.find((s) => s.id === id);
+export const styleById = (id: unknown) => STICKER_STYLES.find((s) => s.id === id) ?? RETIRED_STYLES.find((s) => s.id === id);
 
 /** One pose sticker in a look (the same look as its main sticker). */
 export const posePrompt = (look: string, p: string, people: number) =>

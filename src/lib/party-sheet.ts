@@ -55,7 +55,7 @@ export function partyFrame(theme: PartyTheme): Promise<Buffer> {
   </svg>`);
 }
 
-/** The @mesticker.fun pill in the theme's colours, already with its white die-cut edge. */
+/** The @mesticker.fun pill in the theme's colours (just the handle, nothing else), already with its white die-cut edge. */
 export async function partyTag(theme: PartyTheme): Promise<Buffer> {
   const { fill, rim, text } = theme.tag;
   const tw = 760, th = 170, s = 2;
@@ -63,7 +63,6 @@ export async function partyTag(theme: PartyTheme): Promise<Buffer> {
   const pill = await svgPng(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
     <rect width="${W}" height="${H}" rx="${r}" fill="${rgb(rim)}"/>
     <rect x="${7 * s}" y="${7 * s}" width="${W - 14 * s}" height="${H - 14 * s}" rx="${r - 7 * s}" fill="${rgb(fill)}"/>
-    <circle cx="${70 * s}" cy="${r}" r="${18 * s}" fill="${rgb(rim)}"/><circle cx="${W - 70 * s}" cy="${r}" r="${18 * s}" fill="${rgb(rim)}"/>
   </svg>`);
   const mask = Buffer.from(TAG_TEXT_MASK.split(",")[1], "base64");
   const mm = await sharp(mask).metadata();
@@ -174,12 +173,14 @@ async function fit(png: Buffer, [x, y, w, h]: Box) {
 /**
  * Lay out a party sheet. `stickers` are the sheet's stickers (transparent PNGs; fewer than 12
  * repeat in order). `art` is the title logo and decor (transparent, unbordered; any may be null).
+ * `prebordered`: the stickers already have their white die-cut edge.
  */
-export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] }; decorInCorners?: boolean }): Promise<PartySheet> {
+export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] }; decorInCorners?: boolean; prebordered?: boolean }): Promise<PartySheet> {
   if (!opts.stickers.length) throw new Error("No stickers to place");
   const theme = typeof opts.theme === "string" ? partyTheme(opts.theme) : opts.theme;
   const [bordered, title, decor, tag, framePng] = await Promise.all([
-    Promise.all(opts.stickers.map((s) => borderSticker(s, STICKER_BORDER))),
+    // stickers that already have their die-cut edge (a hand-made sheet's pieces) don't get a second one
+    Promise.all(opts.stickers.map((s) => (opts.prebordered ? Promise.resolve(s) : borderSticker(s, STICKER_BORDER)))),
     opts.art.title ? borderSticker(opts.art.title, ART_BORDER) : null,
     Promise.all(opts.art.decor.map((d) => (d ? borderSticker(d, ART_BORDER) : null))),
     partyTag(theme),
