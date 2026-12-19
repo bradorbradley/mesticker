@@ -64,13 +64,14 @@ async function seedFromSheet(o: Owner, sheetId: number): Promise<DesignChat | nu
     },
     planV: 1,
     sheetId: sheet.id,
+    baseSheetId: sheet.id,
     styleId: custom?.id ?? null,
   };
   state.photos[0].who = cap.caption;
   const hello: UiMessage = {
     id: id8(),
     role: "assistant",
-    text: "What should we change on this sheet? I can swap any sticker, change the name on top, or add someone from another photo.",
+    text: "What should we change? I can swap any sticker, change the name on top, or add someone from another photo. Changes make a new version of this sheet (uses 1 of your free sheets, your other versions stay saved).",
     chips: ["Change the name", "Swap a sticker", "Add someone"],
   };
   return newChat(o.ownerId, o.orderId, state, [hello, { id: id8(), role: "assistant", sheetId: sheet.id }]);

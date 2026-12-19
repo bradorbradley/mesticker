@@ -253,6 +253,17 @@ export async function deleteVersion(id: number): Promise<boolean> {
   }
   return true;
 }
+/** A copy of a sheet (its stickers, ideas and settings) as its newest, active version, to edit. */
+export async function cloneAsVersion(baseId: number, note: string | null): Promise<number | null> {
+  await ensure();
+  const sql = getDb();
+  const [r] = await sql`INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, bonus, prompt_idea, title, theme, decor, style_id, outfit, refs)
+    SELECT guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, FALSE, prompt_idea, title, theme, decor, style_id, outfit, refs FROM studio_sheets WHERE id = ${baseId}
+    RETURNING id`;
+  if (!r) return null;
+  await joinVersions(Number(r.id), baseId, note);
+  return Number(r.id);
+}
 /** A new sheet becomes the newest, active version of another one. */
 export async function joinVersions(newId: number, ofId: number, feedback: string | null) {
   await ensure();
