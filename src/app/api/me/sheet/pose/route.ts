@@ -4,7 +4,8 @@ import { getStudioSheet, setSheetPose, studioOn, type StudioSheet } from "@/lib/
 import { SAFE_POSES, customPosePrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
 import { customLook, posePrompt, styleById } from "@/lib/sticker-styles";
 import { sheetExtras, styleByIdAny } from "@/lib/me-account";
-import { drawSticker, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
+import { drawSticker, drawWithRefs, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
+import { sheetRefs } from "@/lib/design-chat";
 
 export const maxDuration = 120;
 
@@ -50,7 +51,12 @@ export async function POST(req: NextRequest) {
     const lock = extras?.outfit ? ` OUTFIT LOCK: wear exactly the same outfit as the main sticker: ${extras.outfit}. Same colors, same pants, same shoes, same accessories, unless this pose explicitly calls for a costume.` : "";
     const [prompt, safe] = [p0 + lock, s0 + lock];
     // a pose the image model refuses is swapped for a safe one, so the sheet still fills up
-    const url = await drawSticker(source, prompt).catch(() => drawSticker(source, safe));
+    // a designed sheet can have other people or pets (from their other photos) in some stickers
+    const refs = party ? await sheetRefs(sheet.id).catch(() => null) : null;
+    const withThem = (refs?.per?.[i + 1] ?? []).map((j) => refs!.photos[j - 1]).filter(Boolean);
+    const url = withThem.length
+      ? await drawWithRefs(source, withThem, prompt).catch(() => drawSticker(source, safe))
+      : await drawSticker(source, prompt).catch(() => drawSticker(source, safe));
     await setSheetPose(sheet.id, i, url);
     return NextResponse.json({ url, sheetUrl: await finish() });
   } catch (e) {
