@@ -51,6 +51,9 @@ export function extrasProvider(): ImageProvider {
 const geminiKey = () =>
   process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GOOGLE_AI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY;
 
+/** a Google key is set (art like sheet titles may use it even when photo stickers stay on OpenAI) */
+export const hasGemini = () => !!geminiKey();
+
 export function hasKey(p: ImageProvider) {
   if (p === "openai") return !!process.env.OPENAI_API_KEY;
   // OpenAI only: Google is off unless BOOTH_USE_GEMINI=1 turns it back on
@@ -193,9 +196,11 @@ export async function generateScene(prompt: string, references: string[], aspect
  * A sticker of the guest together with other characters (e.g. the event hosts as chibi
  * stickers): the guest's photo first, then the reference images, white background removed.
  */
-export async function generateGroupSticker(photo: string, references: string[], prompt: string, aspectRatio = "4:3") {
+export async function generateGroupSticker(photo: string, references: string[], prompt: string, aspectRatio = "4:3", opts: { samePerson?: boolean } = {}) {
   const refs = [photo, ...references].slice(0, 5);
-  const openaiPrompt = `${prompt}\n\nThe first image is the guest; the other images are the characters to include, drawn exactly as they appear. One single sticker, transparent background.`;
+  const openaiPrompt = opts.samePerson
+    ? `${prompt}\n\nAll of these images show the SAME person: use them only to get their likeness right and draw them exactly once. One single sticker, transparent background.`
+    : `${prompt}\n\nThe first image is the guest; the other images are the characters to include, drawn exactly as they appear. One single sticker, transparent background.`;
   if (!hasKey("gemini")) return generateFromImages(refs, openaiPrompt, "medium");
   try {
     const img = await generateScene(whiteBackgroundPrompt(prompt), refs, aspectRatio);

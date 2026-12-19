@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, ImagePlus, Loader2, Plus, Printer, RefreshCw, Sparkles, Star, Trash2, Wand2, X } from "lucide-react";
-import { STUDIO_STYLES } from "@/lib/studio-themes";
-import type { DsGen, DsPhoto, DsProject } from "@/lib/design-studio";
+import { DEFAULT_STUDIO_STYLE, photosAreSamePerson, STUDIO_STYLES } from "@/lib/studio-themes";
+import { DEFAULT_PARTY_THEME, defaultTitle, PARTY_THEMES, partyTheme } from "@/lib/party-themes";
+import type { DsGen, DsOpts, DsPhoto, DsProject } from "@/lib/design-studio";
 import { cn } from "@/lib/utils";
 import InviteMaker from "@/components/invite-maker";
 
 const GRAD = "bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D]";
 const CHECKER = "bg-[repeating-conic-gradient(#f4f0fb_0_25%,#fff_0_50%)] bg-[length:14px_14px]";
 const LAYOUTS = [
+  { id: "party", name: "Party sheet" },
   { id: "auto", name: "Auto" },
   { id: "kit8", name: "8 stickers" },
   { id: "pack13", name: "12 + @handle" },
@@ -103,7 +105,7 @@ export default function DesignStudio({ k }: { k: string }) {
   }, [load]);
   // the working copy of the project's fields (brief, style, photos, ideas, picks, layout)
   useEffect(() => {
-    if (project && !dirty.current) setDraft({ brief: project.brief, style: project.style, photoIds: project.photoIds, ideas: project.ideas, picks: project.picks, layout: project.layout });
+    if (project && !dirty.current) setDraft({ brief: project.brief, style: project.style, photoIds: project.photoIds, ideas: project.ideas, picks: project.picks, layout: project.layout, opts: project.opts });
   }, [project]);
   const cur = { ...project, ...draft } as DsProject;
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -123,6 +125,8 @@ export default function DesignStudio({ k }: { k: string }) {
   };
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const opts: DsOpts = cur.opts ?? {};
+  const editOpts = (o: DsOpts) => edit({ opts: { ...opts, ...o } });
 
   // ---- projects
   const newProject = async () => {
@@ -166,6 +170,9 @@ export default function DesignStudio({ k }: { k: string }) {
     edit({ photoIds: sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id].slice(-4) });
   };
 
+  // several photos: the same person (extra angles) or different people drawn together
+  const samePerson = photosAreSamePerson(opts.samePerson, (cur.photoIds ?? []).map((id) => photos.find((p) => p.id === id)?.label ?? null));
+
   // ---- ideas + generating
   const ideas = cur.ideas ?? [];
   const [suggesting, setSuggesting] = useState(false);
@@ -186,7 +193,7 @@ export default function DesignStudio({ k }: { k: string }) {
   };
   const [inflight, setInflight] = useState(0);
   const generate = async (list: string[], opts?: { style?: string; photoIds?: number[] }) => {
-    const style = opts?.style ?? cur.style ?? "";
+    const style = opts?.style ?? (cur.style || DEFAULT_STUDIO_STYLE);
     const photoIds = opts?.photoIds ?? cur.photoIds ?? [];
     if (!pid) return setError("Make a project first");
     if (!photoIds.length) return setError("Pick at least one photo");
@@ -252,9 +259,10 @@ export default function DesignStudio({ k }: { k: string }) {
         await api({ action: "saveProject", projectId: pid, ...draftRef.current });
         dirty.current = false;
       }
-      await api({ action, projectId: pid });
+      const r = await api<{ warnings?: string[] }>({ action, projectId: pid });
       await load();
-      flash(action === "finalize" ? "Finalized ✓ ready to print" : "Preview updated");
+      if (r.warnings?.length) setError(r.warnings.join(". "));
+      flash(action === "finalize" ? "Sheet made ✓ ready to print" : "Preview updated");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -275,6 +283,13 @@ export default function DesignStudio({ k }: { k: string }) {
       setBusy(null);
     }
   };
+  const redrawArt = async () => {
+    if (!pid) return;
+    await api({ action: "redrawArt", projectId: pid }).catch((e) => setError((e as Error).message));
+    sheetAction("preview");
+  };
+  const party = (cur.layout ?? "party") === "party";
+  const theme = partyTheme(opts.theme ?? DEFAULT_PARTY_THEME);
   const pickedGens = useMemo(() => picks.map((id) => gens.find((g) => g.id === id)).filter((g): g is DsGen => !!g), [picks, gens]);
   const pending = gens.filter((g) => g.status === "pending").length;
 
@@ -314,14 +329,26 @@ export default function DesignStudio({ k }: { k: string }) {
         ) : (
           <p className="mt-2 rounded-xl bg-white p-4 text-center text-[14px] text-[#7d7591] ring-1 ring-[#ece6f6]">Upload photos to start. They stay in your library.</p>
         )}
-        {(cur.photoIds?.length ?? 0) > 1 && <p className="mt-1.5 text-[12px] text-[#7d7591]">Several photos picked: everyone in them is drawn together in each sticker.</p>}
+        {(cur.photoIds?.length ?? 0) > 1 && (
+          <div className="mt-2 rounded-xl bg-white p-2 ring-1 ring-[#ece6f6]">
+            <div className="text-[12px] font-bold text-[#5f5774]">These {cur.photoIds!.length} photos are…</div>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {([[true, "One person", "extra photos just help the likeness"], [false, "Different people", "everyone drawn together"]] as const).map(([v, name, sub]) => (
+                <button key={name} onClick={() => editOpts({ samePerson: v })} className={cn("rounded-lg px-2 py-1.5 text-left", samePerson === v ? "bg-[#1a1325] text-white" : "bg-[#f4f0fb] text-[#1a1325]")}>
+                  <div className="text-[13px] font-extrabold">{name}</div>
+                  <div className="text-[11px] opacity-75">{sub}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       <section>
         <h3 className="text-[13px] font-extrabold uppercase tracking-wide text-[#7d7591]">2 · Style</h3>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {STUDIO_STYLES.map((s) => (
-            <button key={s.id} onClick={() => edit({ style: s.id })} className={cn("rounded-full px-3 py-1.5 text-[13px] font-bold", cur.style === s.id ? "bg-[#1a1325] text-white" : "bg-white text-[#5a3fd6] ring-1 ring-[#e4dcff]")}>
+            <button key={s.id} onClick={() => edit({ style: s.id })} className={cn("rounded-full px-3 py-1.5 text-[13px] font-bold", (cur.style || DEFAULT_STUDIO_STYLE) === s.id ? "bg-[#1a1325] text-white" : "bg-white text-[#5a3fd6] ring-1 ring-[#e4dcff]")}>
               {s.name}
             </button>
           ))}
@@ -482,12 +509,47 @@ export default function DesignStudio({ k }: { k: string }) {
         <h3 className="text-[13px] font-extrabold uppercase tracking-wide text-[#7d7591]">Layout</h3>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {LAYOUTS.map((l) => (
-            <button key={l.id} onClick={() => edit({ layout: l.id })} className={cn("rounded-full px-3 py-1.5 text-[13px] font-bold", (cur.layout ?? "auto") === l.id ? "bg-[#1a1325] text-white" : "bg-white ring-1 ring-[#ece6f6]")}>
+            <button key={l.id} onClick={() => edit({ layout: l.id })} className={cn("rounded-full px-3 py-1.5 text-[13px] font-bold", (cur.layout ?? "party") === l.id ? "bg-[#1a1325] text-white" : "bg-white ring-1 ring-[#ece6f6]")}>
               {l.name}
             </button>
           ))}
         </div>
       </section>
+      {party && (
+        <section className="grid gap-2.5">
+          <div>
+            <h3 className="text-[13px] font-extrabold uppercase tracking-wide text-[#7d7591]">Title <span className="normal-case">(their name, drawn as the logo)</span></h3>
+            <input
+              value={opts.title ?? defaultTitle(project?.name ?? "")}
+              onChange={(e) => editOpts({ title: e.target.value })}
+              placeholder="No title"
+              className="mt-1.5 w-full rounded-xl border-2 border-[#ece6f6] bg-white px-3 py-2.5 text-[15px] font-bold outline-none focus:border-[#7C5CFC]"
+            />
+            <p className="mt-1 text-[11.5px] text-[#7d7591]">Leave it empty for a sheet without a title.</p>
+          </div>
+          <div>
+            <h3 className="text-[13px] font-extrabold uppercase tracking-wide text-[#7d7591]">Theme</h3>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {PARTY_THEMES.map((t) => (
+                <button key={t.id} onClick={() => editOpts({ theme: t.id })} className={cn("flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-bold", theme.id === t.id ? "bg-[#1a1325] text-white" : "bg-white ring-1 ring-[#ece6f6]")}>
+                  <span className="h-3 w-3 rounded-full ring-2" style={{ background: `rgb(${t.frame.outer.join(",")})`, ["--tw-ring-color" as string]: `rgb(${t.frame.inner.join(",")})` }} />
+                  {t.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <h3 className="text-[13px] font-extrabold uppercase tracking-wide text-[#7d7591]">Corner stickers</h3>
+            <input
+              value={opts.decor ?? ""}
+              onChange={(e) => editOpts({ decor: e.target.value })}
+              placeholder={theme.decor.join(", ")}
+              className="mt-1.5 w-full rounded-xl border-2 border-[#ece6f6] bg-white px-3 py-2.5 text-[14px] outline-none focus:border-[#7C5CFC]"
+            />
+            <p className="mt-1 text-[11.5px] text-[#7d7591]">Two small things for the top corners, comma separated (e.g. scissors and a comb, a football).</p>
+          </div>
+        </section>
+      )}
       <section className="rounded-2xl bg-white p-3 ring-1 ring-[#ece6f6]">
         <div className="flex items-center justify-center rounded-xl bg-[#f6f3fb] p-3">
           {cur.sheetUrl ? (
@@ -503,7 +565,7 @@ export default function DesignStudio({ k }: { k: string }) {
             {busy === "preview" ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={15} />} Preview sheet
           </button>
           <button onClick={() => sheetAction("finalize")} disabled={!!busy || !picks.length} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#1a1325] text-[14.5px] font-extrabold text-white disabled:opacity-40">
-            {busy === "finalize" ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Finalize
+            {busy === "finalize" ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {party ? "Make sheet" : "Finalize"}
           </button>
         </div>
         <div className="mt-2 flex items-center gap-2">
@@ -516,7 +578,12 @@ export default function DesignStudio({ k }: { k: string }) {
             {busy === "print" ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />} Print
           </button>
         </div>
-        <p className="mt-1.5 text-center text-[11.5px] text-[#7d7591]">Print sends it to the station queue (watch it on /booth/admin).</p>
+        {party && (
+          <button onClick={redrawArt} disabled={!!busy || !picks.length} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-[12.5px] font-bold text-[#5a3fd6] disabled:opacity-40">
+            <Sparkles size={14} /> Redraw the title + corner stickers
+          </button>
+        )}
+        <p className="mt-1.5 text-center text-[11.5px] text-[#7d7591]">{party ? "The first preview draws the title and corner art (about half a minute). " : ""}Print sends it to the station queue (watch it on /booth/admin).</p>
       </section>
       <InviteMaker api={api} projectId={cur.id} projectName={cur.name} final={cur.final} />
     </div>

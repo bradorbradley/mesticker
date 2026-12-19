@@ -24,6 +24,8 @@ function ensure() {
       .then(() => sql`CREATE INDEX IF NOT EXISTS ds_gens_project ON ds_gens (project_id)`)
       .then(() => sql`ALTER TABLE ds_projects ADD COLUMN IF NOT EXISTS ideas JSONB NOT NULL DEFAULT '[]'::jsonb`)
       .then(() => sql`ALTER TABLE ds_projects ADD COLUMN IF NOT EXISTS frame TEXT`)
+      .then(() => sql`ALTER TABLE ds_projects ADD COLUMN IF NOT EXISTS opts JSONB NOT NULL DEFAULT '{}'::jsonb`)
+      .then(() => sql`ALTER TABLE ds_projects ADD COLUMN IF NOT EXISTS art JSONB`)
       .catch((e) => {
         ready = null;
         throw e;
@@ -41,7 +43,23 @@ export interface DsProject {
   ideas: { text: string; on: boolean }[];
   /** a trim printed around the sheet (a full-sheet PNG), for designed sheets */
   frame: string | null;
+  /** the party sheet's settings and the "same person" switch (edited on the page) */
+  opts: DsOpts;
+  /** the party sheet's drawn title + decor (cut-out PNG urls), kept so a re-make doesn't redraw them */
+  art: DsArt | null;
 }
+export interface DsOpts {
+  /** the title logo's text; unset = the people's names from the project name, "" = no title */
+  title?: string;
+  /** a party theme id (see party-themes) */
+  theme?: string;
+  /** the owner's own two corner decor ideas, "scissors, a football" (unset = the theme's) */
+  decor?: string;
+  /** several photos picked are the same one person (unset = yes when they share a label) */
+  samePerson?: boolean;
+}
+/** the drawn art and what it was drawn for (title text + theme, decor ideas + theme) */
+export interface DsArt { titleKey: string; title: string | null; decorKey: string; decor: (string | null)[] }
 export interface DsGen { id: number; projectId: number; photoIds: number[]; style: string; idea: string | null; url: string | null; status: "pending" | "done" | "failed"; error: string | null; starred: boolean; createdAt: string }
 
 const proj = (r: Record<string, unknown>): DsProject => ({
@@ -49,6 +67,7 @@ const proj = (r: Record<string, unknown>): DsProject => ({
   photoIds: ((r.photo_ids as number[]) ?? []).map(Number), picks: ((r.picks as number[]) ?? []).map(Number), layout: (r.layout as string) ?? null,
   sheetUrl: (r.sheet_url as string) ?? null, items: (r.items as unknown[]) ?? null, final: !!r.final, printed: Number(r.printed) || 0,
   createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!, ideas: (r.ideas as DsProject["ideas"]) ?? [], frame: (r.frame as string) ?? null,
+  opts: (r.opts as DsOpts) ?? {}, art: (r.art as DsArt) ?? null,
 });
 const gen = (r: Record<string, unknown>): DsGen => ({
   id: Number(r.id), projectId: Number(r.project_id), photoIds: ((r.photo_ids as number[]) ?? []).map(Number), style: String(r.style),
@@ -100,25 +119,34 @@ export async function getProject(id: number): Promise<DsProject | null> {
   const [r] = await getDb()`SELECT * FROM ds_projects WHERE id = ${id}`;
   return r ? proj(r as Record<string, unknown>) : null;
 }
-/** Save what's being worked on (any of: name, brief, style, photos, picks, layout); a change unfinalizes it. */
-export async function updateProject(id: number, p: { name?: string; brief?: string | null; style?: string | null; photoIds?: number[]; picks?: number[]; layout?: string | null; archived?: boolean; ideas?: DsProject["ideas"] }) {
+/** Save what's being worked on (any of: name, brief, style, photos, picks, layout, opts); a change to what's on the sheet unfinalizes it. */
+export async function updateProject(id: number, p: { name?: string; brief?: string | null; style?: string | null; photoIds?: number[]; picks?: number[]; layout?: string | null; archived?: boolean; ideas?: DsProject["ideas"]; opts?: DsOpts }) {
   await ensure();
   const sql = getDb();
   const cur = await getProject(id);
   if (!cur) return;
   // only a real change to the picks or layout un-finalizes the sheet (the page saves every field together)
+  const opts: DsOpts = { ...cur.opts, ...(p.opts ?? {}) };
+  const look = (o: DsOpts) => JSON.stringify([o.title ?? null, o.theme ?? null, o.decor ?? null]);
   const sheetChanged =
-    (p.picks !== undefined && JSON.stringify(p.picks) !== JSON.stringify(cur.picks)) || (p.layout !== undefined && (p.layout ?? null) !== (cur.layout ?? null));
+    (p.picks !== undefined && JSON.stringify(p.picks) !== JSON.stringify(cur.picks)) ||
+    (p.layout !== undefined && (p.layout ?? null) !== (cur.layout ?? null)) ||
+    look(opts) !== look(cur.opts);
   await sql`UPDATE ds_projects SET
     name = ${p.name ?? cur.name}, brief = ${p.brief !== undefined ? p.brief : cur.brief}, style = ${p.style !== undefined ? p.style : cur.style},
     photo_ids = ${JSON.stringify(p.photoIds ?? cur.photoIds)}::jsonb, picks = ${JSON.stringify(p.picks ?? cur.picks)}::jsonb,
-    layout = ${p.layout !== undefined ? p.layout : cur.layout}, archived = ${p.archived ?? false}, ideas = ${JSON.stringify(p.ideas ?? cur.ideas)}::jsonb,
+    layout = ${p.layout !== undefined ? p.layout : cur.layout}, archived = ${p.archived ?? false}, ideas = ${JSON.stringify(p.ideas ?? cur.ideas)}::jsonb, opts = ${JSON.stringify(opts)}::jsonb,
     final = ${sheetChanged ? false : cur.final}, sheet_url = ${sheetChanged ? null : cur.sheetUrl}, items = ${sheetChanged ? null : JSON.stringify(cur.items)}::jsonb, frame = ${sheetChanged ? null : cur.frame},
     updated_at = NOW() WHERE id = ${id}`;
 }
 export async function setProjectSheet(id: number, sheetUrl: string, items: unknown[] | null, final: boolean, frame: string | null = null) {
   await ensure();
   await getDb()`UPDATE ds_projects SET sheet_url = ${sheetUrl}, items = ${items ? JSON.stringify(items) : null}::jsonb, final = ${final}, frame = ${frame}, updated_at = NOW() WHERE id = ${id}`;
+}
+/** Keep (or with null, forget) the party sheet's drawn title + decor. */
+export async function setProjectArt(id: number, art: DsArt | null) {
+  await ensure();
+  await getDb()`UPDATE ds_projects SET art = ${art ? JSON.stringify(art) : null}::jsonb WHERE id = ${id}`;
 }
 export async function markPrinted(id: number, copies: number) {
   await ensure();
