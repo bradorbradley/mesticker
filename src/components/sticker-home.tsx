@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, Check, ChevronLeft, Gift, ImagePlus, Images, Instagram, Keyboard, LoaderCircle, Mic, Minus, PartyPopper, Play, Plus, ShoppingBag, Sparkles, X } from "lucide-react";
+import { Camera, Check, ChevronLeft, Gift, ImagePlus, Images, Instagram, LoaderCircle, Mic, Minus, PartyPopper, Play, Plus, ShoppingBag, Sparkles, X } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import SheetCheckout from "@/components/sheet-checkout";
+import DesignChat, { type DesignOpen } from "@/components/design-chat";
 import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, STICKER_STYLES, type CustomStyle } from "@/lib/sticker-styles";
 import { MAX_SHEETS, dollars, sheetTotal } from "@/lib/studio-price";
 import { cn } from "@/lib/utils";
@@ -113,8 +114,9 @@ export default function StickerHome(p: Props) {
   const [making, setMaking] = useState<Making | null>(() => (p.start && !p.sheets.length && !p.party.length ? { label: "MeSticker", preview: p.linkPhoto, phase: "hero", sheet: null } : null));
   const [fresh, setFresh] = useState<number | null>(null); // the sheet just made: the big reveal plays for it
   const [error, setError] = useState<string | null>(null);
-  const [overlay, setOverlay] = useState<null | "describe" | "contact" | "photo" | "zoom" | "video" | "limit">(null);
+  const [overlay, setOverlay] = useState<null | "contact" | "photo" | "zoom" | "video" | "limit">(null);
   const [pay, setPay] = useState<Pay | null>(null);
+  const [design, setDesign] = useState<DesignOpen | null>(null);
   const [buying, setBuying] = useState(false);
   const pending = useRef<MakeOpts | null>(null);
   const titleRef = useRef(name);
@@ -340,9 +342,6 @@ export default function StickerHome(p: Props) {
           }}
         />
       )}
-      {overlay === "describe" && (
-        <Describe k={p.k} onClose={() => setOverlay(null)} onMake={(idea) => make({ idea, photoUrl: activePhoto ?? undefined, label: "Your own style", preview: activePhoto })} />
-      )}
       {overlay === "contact" && (
         <Panel onClose={() => { pending.current = null; setOverlay(null); }} title="Save your stickers">
           <p className="mb-1 text-[15px] text-[#4A4560]">Add your {PHONE ? "number" : "email"} to keep everything you make and try more styles.</p>
@@ -416,6 +415,11 @@ export default function StickerHome(p: Props) {
                 <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
                   <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
                 </button>
+                {cur && cur.look !== "gift" && (
+                  <button onClick={() => setDesign({ sheetId: cur.id })} className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-white/95 px-3.5 py-2 text-[13px] font-bold text-[#1E1B2E] shadow-[0_4px_14px_rgba(30,27,46,0.18)] ring-1 ring-black/5">
+                    <Sparkles size={14} className="text-[#C2185B]" /> Change something
+                  </button>
+                )}
                 {p.gift?.videoUrl && cur?.id === p.gift.sheetId && (
                   <button onClick={() => setOverlay("video")} className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-[#1E1B2E]/85 px-3 py-1.5 text-[13px] font-bold text-white">
                     <Play size={13} fill="white" /> Your video
@@ -474,11 +478,11 @@ export default function StickerHome(p: Props) {
               <span className="text-[12px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left</span>
             </div>
             <div className="-mx-4 mt-2.5 flex gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-              <button onClick={() => setOverlay("describe")} disabled={!!making} className="flex w-[76px] shrink-0 flex-col items-center gap-1 disabled:opacity-50">
+              <button onClick={() => setDesign({ photoUrl: activePhoto })} disabled={!!making} className="flex w-[76px] shrink-0 flex-col items-center gap-1 disabled:opacity-50">
                 <span className="flex h-[76px] w-[76px] items-center justify-center rounded-2xl border-2 border-dashed border-[#C2185B] bg-[#FDE8EF] text-[#C2185B]">
                   <Mic size={28} />
                 </span>
-                <span className="text-center text-[11px] font-bold leading-tight">Describe your own</span>
+                <span className="text-center text-[11px] font-bold leading-tight">Design your own</span>
               </button>
               {STICKER_STYLES.map((t) => (
                 <Tile key={t.id} label={t.name} img={t.tile} active={shown?.look === t.id} disabled={!!making} onClick={() => pick({ look: t.id, style: t.id, label: t.name, preview: t.tile })} />
@@ -493,6 +497,28 @@ export default function StickerHome(p: Props) {
           </section>
         </main>
       )}
+      <AnimatePresence>
+        {design && (
+          <DesignChat
+            k={p.k}
+            open={design}
+            sheets={sheets}
+            onSheet={upsert}
+            onOrder={(id) => {
+              if (window.history.state?.design) window.history.back();
+              setDesign(null);
+              setCurrent({ kind: "sheet", id });
+              setQty(1);
+              setPay(null);
+              setFresh(null);
+              setViewState("home");
+              setTimeout(() => orderRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
+            }}
+            onAccount={() => setOverlay("contact")}
+            onClose={() => setDesign(null)}
+          />
+        )}
+      </AnimatePresence>
       {overlays}
       <NameWatcher name={name} onSettled={retitle} />
     </div>
@@ -895,124 +921,6 @@ function ContactForm({ k, name, setName, onSaved, cta }: { k: string; name: stri
     </form>
   );
 }
-// ---------------------------------------------------------------- describe your own (voice first)
-
-function Describe({ k, onClose, onMake }: { k: string; onClose: () => void; onMake: (idea: string) => void }) {
-  const [mode, setMode] = useState<"voice" | "type">("voice");
-  const [state, setState] = useState<"idle" | "rec" | "think">("idle");
-  const [turns, setTurns] = useState(0);
-  const [chat, setChat] = useState<{ said: string; reply: string; idea: string } | null>(null);
-  const [typed, setTyped] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const rec = useRef<MediaRecorder | null>(null);
-  const downAt = useRef(0);
-  const MAX_TURNS = 2;
-
-  const ask = async (payload: { audio?: string; text?: string }) => {
-    setState("think");
-    setErr(null);
-    try {
-      const r = await post<{ said: string; reply: string; idea: string }>("/api/me/talk", { k, ...payload, current: chat?.idea, people: 1 });
-      setChat({ said: r.said, reply: r.reply, idea: r.idea });
-      setTurns((t) => t + 1);
-      setTyped("");
-      try {
-        const u = new SpeechSynthesisUtterance(r.reply);
-        u.rate = 1.05;
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(u);
-      } catch {}
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setState("idle");
-    }
-  };
-  const start = async () => {
-    if (state !== "idle") return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const type = ["audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "";
-      const r = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
-      const parts: Blob[] = [];
-      r.ondataavailable = (e) => e.data.size && parts.push(e.data);
-      r.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(parts, { type: r.mimeType || type || "audio/webm" });
-        if (blob.size < 1500) return setState("idle");
-        const fr = new FileReader();
-        fr.onload = () => ask({ audio: String(fr.result).replace(/^data:([^;,]+)[^,]*,/, "data:$1;base64,") });
-        fr.readAsDataURL(blob);
-      };
-      rec.current = r;
-      r.start();
-      setState("rec");
-      setTimeout(() => r.state === "recording" && r.stop(), 30_000);
-    } catch {
-      setErr("Couldn't use the mic. Allow it in your browser, or type it instead.");
-      setMode("type");
-    }
-  };
-  const stop = () => rec.current?.state === "recording" && rec.current.stop();
-  // tap to start and tap to stop, or hold and let go
-  const down = () => {
-    downAt.current = Date.now();
-    if (state === "rec") stop();
-    else start();
-  };
-  const up = () => {
-    if (state === "rec" && Date.now() - downAt.current > 700) stop();
-  };
-  const canTalk = turns < MAX_TURNS;
-
-  return (
-    <Panel onClose={onClose} title="Describe your own style" tall>
-      {!chat ? (
-        <p className="text-[15px] text-[#4A4560]">Say what you want to be. Like &ldquo;a 70s rock star with a motorcycle&rdquo; or &ldquo;an astronaut floating in space&rdquo;. We&apos;ll keep it cute and looking like you.</p>
-      ) : (
-        <div className="space-y-2">
-          <p className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-[#EDE7FF] px-3 py-2 text-[15px]">&ldquo;{chat.said}&rdquo;</p>
-          <p className="max-w-[90%] rounded-2xl rounded-bl-md bg-[#F4F2F7] px-3 py-2 text-[15px]">{chat.reply}</p>
-          <button onClick={() => onMake(chat.idea)} className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white">
-            <Sparkles size={19} /> Make my sheet
-          </button>
-          {canTalk && <p className="pt-1 text-center text-[13px] font-semibold text-[#6B6580]">Or change something:</p>}
-        </div>
-      )}
-      {canTalk && (
-        mode === "voice" ? (
-          <div className="mt-4 flex flex-col items-center gap-2">
-            <button
-              onPointerDown={down}
-              onPointerUp={up}
-              disabled={state === "think"}
-              aria-label={state === "rec" ? "Stop recording" : "Talk"}
-              className={cn("flex h-28 w-28 select-none items-center justify-center rounded-full text-white shadow-lg transition-transform", state === "rec" ? "scale-110 animate-pulse bg-[#A3124B]" : "bg-[#C2185B]", state === "think" && "opacity-70")}
-            >
-              {state === "think" ? <LoaderCircle className="animate-spin" size={40} /> : <Mic size={44} />}
-            </button>
-            <p className="text-[13px] font-semibold text-[#6B6580]">{state === "rec" ? "Listening… tap when you're done" : state === "think" ? "Thinking…" : "Tap and talk"}</p>
-            <button onClick={() => setMode("type")} className="flex items-center gap-1.5 text-[14px] font-bold text-[#C2185B]">
-              <Keyboard size={16} /> Type instead
-            </button>
-          </div>
-        ) : (
-          <div className="mt-4 space-y-2">
-            <textarea value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={300} rows={3} placeholder="Me as a 70s rock star with a motorcycle" className="w-full rounded-xl border-2 border-[#E2DCEB] p-3 text-[16px] outline-none focus:border-[#C2185B]" />
-            <button onClick={() => ask({ text: typed })} disabled={!typed.trim() || state === "think"} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1E1B2E] font-bold text-white disabled:opacity-60">
-              {state === "think" && <LoaderCircle className="animate-spin" size={18} />} Send
-            </button>
-            <button onClick={() => setMode("voice")} className="mx-auto flex items-center gap-1.5 text-[14px] font-bold text-[#C2185B]">
-              <Mic size={16} /> Talk instead
-            </button>
-          </div>
-        )
-      )}
-      {err && <p className="mt-2 text-center text-[13px] font-semibold text-[#A3124B]">{err}</p>}
-    </Panel>
-  );
-}
-
 // ---------------------------------------------------------------- new photo
 
 function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data: string) => void }) {

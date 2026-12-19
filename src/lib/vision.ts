@@ -373,3 +373,32 @@ Reply JSON {"name": "...", "theme": "...", "outfit": "...", "partyTheme": "...",
     poses,
   };
 }
+
+/**
+ * A short, name-free description of a photo for the design chat: who or what is in it (so the art
+ * director knows "a baby girl about 1, curly brown hair" or "a black cat"), and how many people.
+ */
+export async function captionPhoto(photoUrl: string): Promise<{ caption: string; kind: "person" | "pet" | "thing"; people: number }> {
+  try {
+    const r = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_tokens: 90,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `Describe who or what is in this photo for a cartoon sticker artist, in under 18 words: for people their rough age (baby, kid, teen, adult, older adult), hair and look; for a pet its species, color and markings. Never guess names. Reply JSON {"caption": "...", "kind": "person" | "pet" | "thing", "people": <number of people whose faces are clearly visible>}.`,
+        },
+        { role: "user", content: [{ type: "image_url", image_url: { url: photoUrl, detail: "low" } }] },
+      ],
+    });
+    const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as { caption?: unknown; kind?: unknown; people?: unknown };
+    const kind = j.kind === "pet" || j.kind === "thing" ? j.kind : "person";
+    const people = Math.max(kind === "person" ? 1 : 0, Math.min(6, Number(j.people) || 0));
+    return { caption: typeof j.caption === "string" && j.caption.trim() ? j.caption.trim().slice(0, 160) : "a photo", kind, people };
+  } catch (e) {
+    console.error("[vision] captionPhoto failed:", e);
+    return { caption: "a photo", kind: "person", people: 1 };
+  }
+}

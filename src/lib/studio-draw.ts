@@ -6,6 +6,7 @@ import { setSheetFinal, setSheetPose, sheetById, studioPhoto } from "@/lib/studi
 import { generateSticker, hasKey, type Tier } from "@/lib/image-providers";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { uploadImage } from "@/lib/storage";
+import { generateFromImages } from "@/lib/generation";
 import { recordGeneration } from "@/lib/spend-tracker";
 
 
@@ -40,6 +41,29 @@ export async function drawSticker(source: string, prompt: string, tier: Tier = "
   }
   recordGeneration(tier === "print" ? "print" : "preview");
   return out.image.startsWith("data:") ? await uploadImage(out.image) : out.image;
+}
+
+/**
+ * A sticker with extra people or pets from other photos (the design chat's "add her mom", "with
+ * their black cat"): the main photo first, then the others, everyone drawn in the same cartoon look.
+ * Falls back to the main photo alone if the model refuses the group.
+ */
+export async function drawWithRefs(source: string, refs: { url: string; who: string }[], prompt: string): Promise<string> {
+  if (!refs.length) return drawSticker(source, prompt);
+  const imgs = await Promise.all(refs.slice(0, 3).map(async (r) => {
+    const buf = await sharp(await loadImageBuffer(r.url)).rotate().resize(768, 768, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+    return `data:image/jpeg;base64,${buf.toString("base64")}`;
+  }));
+  const who = refs.slice(0, 3).map((r, i) => `image ${i + 2}: ${r.who}`).join("; ");
+  const full = `${prompt}\n\nThe first image is the main person. Also in this sticker, drawn in exactly the same cartoon style and recognizable: ${who}. Each appears exactly once. One single sticker, transparent background.`;
+  try {
+    const out = await generateFromImages([source, ...imgs], full, "medium");
+    recordGeneration("preview");
+    return out.startsWith("data:") ? await uploadImage(out) : out;
+  } catch (e) {
+    console.warn("[studio-draw] group sticker failed, drawing the main photo alone:", e instanceof Error ? e.message : e);
+    return drawSticker(source, prompt);
+  }
 }
 
 // ---------------------------------------------------------------- finishing a sheet (server side)
