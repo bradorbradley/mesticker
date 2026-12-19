@@ -99,6 +99,14 @@ export async function POST(req: NextRequest) {
       case "hide":
         await setGen(Number(b.id), { hidden: true });
         return NextResponse.json({ ok: true });
+      case "designedSheet": {
+        // a sheet laid out by hand (trim, title, bonus stickers): its picture, print layout and trim, ready to print
+        const okUrl = (u: unknown) => typeof u === "string" && /^https:\/\/mesticker\.fun\/(api\/images|brand|events)\//.test(u);
+        const items = Array.isArray(b.items) ? (b.items as Record<string, unknown>[]).slice(0, 24) : [];
+        if (!okUrl(b.sheetUrl) || !items.length || !items.every((it) => okUrl(it.url) && [it.x, it.y, it.w, it.h].every((v) => Number.isFinite(Number(v))))) return NextResponse.json({ error: "Bad sheet" }, { status: 400 });
+        await setProjectSheet(pid, String(b.sheetUrl), items.map((it, i) => ({ n: i + 1, url: it.url, x: Number(it.x), y: Number(it.y), w: Number(it.w), h: Number(it.h), ...(it.brand ? { brand: true } : {}) })), true, okUrl(b.frame) ? String(b.frame) : null);
+        return NextResponse.json({ ok: true });
+      }
       case "preview":
         return NextResponse.json(await compose(pid, false));
       case "finalize":
@@ -108,7 +116,7 @@ export async function POST(req: NextRequest) {
         if (!p?.final || !p.items?.length) return NextResponse.json({ error: "Finalize the sheet first" }, { status: 400 });
         const copies = Math.max(1, Math.min(10, Math.floor(Number(b.copies) || 1)));
         const items = Array.from({ length: copies }, (_, s) => (p.items as QueueItem[]).map((it) => ({ ...it, sheet: s }))).flat();
-        await enqueue({ id: `studio-${pid}-${Date.now().toString(36)}`, boothId: "studio", productId: Array(copies).fill("pose").join("+"), checkoutId: null, verified: true, kitUrl: "", guideUrl: null, guides: [], items, frame: null });
+        await enqueue({ id: `studio-${pid}-${Date.now().toString(36)}`, boothId: "studio", productId: Array(copies).fill("pose").join("+"), checkoutId: null, verified: true, kitUrl: "", guideUrl: null, guides: [], items, frame: p.frame });
         await markPrinted(pid, copies);
         return NextResponse.json({ ok: true, copies });
       }
