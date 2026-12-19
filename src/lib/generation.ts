@@ -186,12 +186,12 @@ export async function generatePrint(
  * A plain illustration from a prompt alone (no photo): sheet title logos and decor art. Drawn on
  * white (the caller cuts the background out). "wide" = 1536x1024 for a title logo.
  */
-export async function drawIllustration(prompt: string, wide = false): Promise<string> {
+export async function drawIllustration(prompt: string, wide = false, quality: "low" | "medium" | "high" = "high"): Promise<string> {
   const models = workingModel ? [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)] : MODEL_CANDIDATES;
   let lastErr: unknown;
   for (const model of models) {
     try {
-      const r = await openai.images.generate({ model, prompt, quality: "high", size: wide ? "1536x1024" : "1024x1024" });
+      const r = await openai.images.generate({ model, prompt, quality, size: wide ? "1536x1024" : "1024x1024" });
       const b64 = r.data?.[0]?.b64_json;
       if (!b64) throw new Error("No image returned");
       return `data:image/png;base64,${b64}`;

@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { composePartySheet, decorPrompt, drawArt, partyFrame, titlePrompt } from "@/lib/party-sheet";
 import { partyTheme, type PartyTheme } from "@/lib/party-themes";
 import { setSheetFinal, sheetById } from "@/lib/studio";
-import { cachedArt, saveArt, setSheetExtras, sheetExtras } from "@/lib/me-account";
+import { cachedArt, claimArt, releaseArt, saveArt, setSheetExtras, sheetExtras } from "@/lib/me-account";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { saveImage } from "@/lib/image-store";
 import { uploadImage } from "@/lib/storage";
@@ -29,11 +29,19 @@ const frameKey = (theme: PartyTheme) => `frame|${theme.id}|v1`;
 async function art(key: string, prompt: string, aspect: string): Promise<Buffer | null> {
   const hit = await cachedArt(key).catch(() => null);
   if (hit) return loadImageBuffer(hit).catch(() => null);
+  // being drawn already (e.g. the title, warmed when they typed their name): wait for that one
+  let claim = await claimArt(key).catch(() => "mine" as const);
+  for (let n = 0; claim === "wait" && n < 90; n++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    claim = await claimArt(key).catch(() => "mine" as const);
+  }
+  if (typeof claim === "object") return loadImageBuffer(claim.url).catch(() => null);
   try {
     const png = await drawArt(prompt, aspect);
     await saveArt(key, await keep(png, "image/png")).catch(() => {});
     return png;
   } catch (e) {
+    await releaseArt(key).catch(() => {});
     console.warn("[party-studio] art failed:", key, e instanceof Error ? e.message : e);
     return null;
   }
