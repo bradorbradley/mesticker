@@ -1,9 +1,30 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { orderFromKey, meKey } from "@/lib/me-link";
 import { getCreation, validEmail } from "@/lib/guests";
 import { checkLoginCode, cleanHandle, joinPhoneAccount, newLoginCode, saveContact, tagOrdersInstagram } from "@/lib/me-account";
 import { normalizePhone, sendSms, smsOn } from "@/lib/sms";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
+import { linkOwner } from "@/lib/studio-guest";
+import { studioSheets } from "@/lib/studio";
+import { sheetsExtras } from "@/lib/me-account";
+import { warmTitle } from "@/lib/party-studio";
+import { DEFAULT_STYLE_ID, styleById } from "@/lib/sticker-styles";
+
+/** Their name just arrived (usually while the first sheet is drawing): letter it now, so laying out the sheet doesn't wait for it. */
+async function warmName(k: unknown, name: string) {
+  const first = name.trim().split(/\s+/)[0]?.replace(/[^\p{L}\p{N} '&.!-]/gu, "").slice(0, 24);
+  if (!first) return;
+  const o = await linkOwner(k);
+  const themes = new Set<string>();
+  if (!("error" in o)) {
+    const open = (await studioSheets(o.ownerId, o.orderId).catch(() => [])).filter((s) => !s.sheetUrl).slice(0, 3);
+    const x = await sheetsExtras(open.map((s) => s.id)).catch(() => new Map());
+    open.forEach((s) => { const t = x.get(s.id)?.theme; if (t) themes.add(t); });
+  }
+  // the sheet may not exist yet (the name can beat it): the default look's trim is the likely one
+  if (!themes.size) themes.add(styleById(DEFAULT_STYLE_ID)?.theme ?? "classic");
+  await Promise.all([...themes].map((t) => warmTitle(first, t).catch(() => {})));
+}
 
 /**
  * The guest saves their details on their page: name (the sheet's title), phone (their account),
@@ -32,6 +53,7 @@ export async function POST(req: NextRequest) {
   if (!phone && !email && !instagram) return NextResponse.json({ error: "Add your phone number to save your stickers" }, { status: 400 });
   const r = await saveContact(orderId, { name: b.name ?? null, phone, email, instagram, sms: !!b.sms });
   if (!r) return NextResponse.json({ error: "Couldn't save that, try again" }, { status: 500 });
+  if (b.name?.trim()) after(() => warmName(b.k, b.name!).catch(() => {}));
   if (instagram) await tagOrdersInstagram([r.guest.id, `order:${orderId}`], orderId, instagram).catch(() => {});
   let codeSent = false;
   if (r.phoneTaken && phone && smsOn()) codeSent = await sendSms(phone, `Your MeSticker code: ${await newLoginCode(phone)}`);
