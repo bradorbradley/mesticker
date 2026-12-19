@@ -114,7 +114,7 @@ function Inner({ k, paymentIntentId, amount, sheets, email: knownEmail, onPaid }
             setWallets(any);
             if (!any) setCard(true);
           }}
-          options={{ buttonType: { applePay: "buy", googlePay: "buy" }, buttonHeight: 52, paymentMethods: { applePay: "auto", googlePay: "auto", link: "auto" } }}
+          options={{ buttonType: { applePay: "buy", googlePay: "buy" }, buttonHeight: 52, paymentMethods: { applePay: "auto", googlePay: "auto", link: "auto", amazonPay: "never", paypal: "never" } }}
         />
         {wallets === null && <div className="h-[52px] animate-pulse rounded-xl bg-[#F1ECF5]" />}
       </div>

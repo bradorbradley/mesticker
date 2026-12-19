@@ -77,6 +77,14 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
   }));
 }
 const first = (s: string) => s.trim().split(/\s+/)[0] ?? "";
+/** load an image into the browser cache (gives up after 10 s) */
+const preload = (url: string) =>
+  new Promise<void>((resolve) => {
+    const img = new Image();
+    const t = setTimeout(resolve, 10_000);
+    img.onload = img.onerror = () => { clearTimeout(t); resolve(); };
+    img.src = url;
+  });
 
 /**
  * The guest page, one flow: while we draw them, a countdown show (with a quick name + email form);
@@ -198,6 +206,8 @@ export default function StickerHome(p: Props) {
         setLeft(r.left);
         if (r.style) setStyles((all) => [r.style!, ...all.filter((x) => x.id !== r.style!.id)]);
         if (o.photo) setPhotos((all) => [r.sheet.photoUrl, ...all.filter((x) => x !== r.sheet.photoUrl)]);
+        // keep the countdown going until the cartoon (and photo) are actually loaded, so the reveal is instant
+        await Promise.all([r.sheet.hero, r.sheet.photoUrl].map((u) => (u ? preload(u) : null)));
         upsert(r.sheet);
         setFresh(r.sheet.id);
         await fill(r.sheet);
@@ -226,12 +236,10 @@ export default function StickerHome(p: Props) {
     else if (p.start && !p.sheets.length && !p.party.length) make({ style: DEFAULT_STYLE_ID, label: "MeSticker", preview: p.linkPhoto });
   }, [p.sheets, p.party.length, p.start, p.linkPhoto, fill, make]);
 
-  // after the big reveal, glide down to the sheet filling in
-  useEffect(() => {
-    if (!building || building.id !== fresh) return;
-    const t = setTimeout(() => sheetRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 4600);
-    return () => clearTimeout(t);
-  }, [building?.id, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  // after the big reveal has played (cartoon loaded, the wipe done), glide down to the sheet filling in
+  const revealed = useCallback(() => {
+    setTimeout(() => sheetRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 3800);
+  }, []);
 
   /** A style tile: show the sheet if they already have it for this photo, else draw it. */
   const pick = (o: MakeOpts & { look: string }) => {
@@ -396,7 +404,7 @@ export default function StickerHome(p: Props) {
 
           {/* the reveal: their photo → their cartoon */}
           {shown?.hero && activePhoto && (
-            <RevealCard key={`${shown.id}-${shown.hero}`} photo={activePhoto} hero={shown.hero} big={shown.id === fresh} name={first(name)} />
+            <RevealCard key={`${shown.id}-${shown.hero}`} photo={activePhoto} hero={shown.hero} big={shown.id === fresh} name={first(name)} onPlayed={revealed} />
           )}
 
           {/* the sheet: filling in, then the real one */}
@@ -650,7 +658,7 @@ function Confetti() {
 
 // ---------------------------------------------------------------- the reveal
 
-function RevealCard({ photo, hero, big, name }: { photo: string; hero: string; big: boolean; name: string }) {
+function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero: string; big: boolean; name: string; onPlayed: () => void }) {
   const [side, setSide] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -688,7 +696,7 @@ function RevealCard({ photo, hero, big, name }: { photo: string; hero: string; b
           animate={{ scale: 1, rotate: 0, opacity: 1 }}
           transition={{ type: "spring", stiffness: 170, damping: 15 }}
         >
-          <ImageRevealSlider beforeSrc={photo} afterSrc={hero} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} noHint={!big} initial={big ? 1 : 55} afterBg="#FFF1F6" className="!rounded-[28px] border-[5px] border-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+          <ImageRevealSlider beforeSrc={photo} afterSrc={hero} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFF1F6" className="!rounded-[28px] border-[5px] border-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
         </motion.div>
       )}
       {big && <p className="mt-2 text-center text-[13px] font-semibold text-[#6B6580]">Your sticker sheet is coming together below ↓</p>}
