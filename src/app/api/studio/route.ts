@@ -152,6 +152,13 @@ export async function POST(req: NextRequest) {
         const chats = await sql`SELECT id, owner_id, order_id, jsonb_array_length(ui) AS msgs, created_at, updated_at FROM design_chats WHERE owner_id = ANY(${ids}) OR order_id = ANY(${orders}) OR created_at >= ${since} ORDER BY created_at`.catch(() => []);
         return NextResponse.json({ guests, creations, sheets, photos, chats });
       }
+      case "removeGuestPhoto": {
+        // owner-only: take a photo off a guest's page (e.g. someone else's selfie taken while logged in as them)
+        const gid = String(b.guestId || ""), url = String(b.url || "");
+        if (!gid || !url) return NextResponse.json({ error: "guestId and url" }, { status: 400 });
+        const r = await getDb()`DELETE FROM studio_guest_photos WHERE guest_id = ${gid} AND url = ${url} RETURNING url`;
+        return NextResponse.json({ removed: r.length });
+      }
       case "lookup": {
         if (typeof b.people === "string") return NextResponse.json({ people: await findPeople(b.people) });
         if (b.sheets && typeof b.sheets === "object") return NextResponse.json({ sheets: await listSheets(b.sheets as Parameters<typeof listSheets>[0]) });
