@@ -107,7 +107,8 @@ export async function drawArt(prompt: string, aspect: string): Promise<Buffer> {
       }
     }
   }
-  if (!img) img = await drawIllustration(prompt, aspect !== "1:1");
+  // medium: a title or corner sticker in ~15 s instead of ~45 s at "high", and it still reads crisply at sticker size
+  if (!img) img = await drawIllustration(prompt, aspect !== "1:1", (process.env.ART_QUALITY as "low" | "medium" | "high") || "medium");
   const cut = await cutoutWhiteBackground(img);
   return sharp(Buffer.from(cut.split(",")[1], "base64")).ensureAlpha().trim({ threshold: 10 }).png().toBuffer();
 }

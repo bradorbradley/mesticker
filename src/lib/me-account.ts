@@ -280,7 +280,28 @@ export async function sheetsExtras(ids: number[]): Promise<Map<number, SheetExtr
 export async function cachedArt(key: string): Promise<string | null> {
   await ensureAccountTables();
   const [r] = await getDb()`SELECT url FROM studio_art WHERE key = ${key}`;
-  return r ? String(r.url) : null;
+  return r && r.url ? String(r.url) : null;
+}
+/**
+ * Claim a piece of art to draw it (so two requests never draw the same title twice):
+ * "mine" = draw it; { url } = it's done; "wait" = someone else is drawing it right now.
+ */
+export async function claimArt(key: string): Promise<"mine" | "wait" | { url: string }> {
+  await ensureAccountTables();
+  const sql = getDb();
+  const [ins] = await sql`INSERT INTO studio_art (key, url) VALUES (${key}, '') ON CONFLICT (key) DO NOTHING RETURNING key`;
+  if (ins) return "mine";
+  const [r] = await sql`SELECT url, created_at FROM studio_art WHERE key = ${key}`;
+  if (r?.url) return { url: String(r.url) };
+  // a claim older than 2 minutes was abandoned: take it over
+  if (!r || Date.now() - new Date(r.created_at as string).getTime() > 120_000) {
+    await sql`UPDATE studio_art SET created_at = NOW() WHERE key = ${key} AND url = ''`;
+    return "mine";
+  }
+  return "wait";
+}
+export async function releaseArt(key: string) {
+  await getDb()`DELETE FROM studio_art WHERE key = ${key} AND url = ''`;
 }
 export async function saveArt(key: string, url: string) {
   await ensureAccountTables();
