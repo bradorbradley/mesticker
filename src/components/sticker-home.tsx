@@ -440,14 +440,14 @@ export default function StickerHome(p: Props) {
                 <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
                   <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
                 </button>
-                {cur && cur.look !== "gift" && (
-                  <button onClick={() => setDesign({ sheetId: cur.id })} className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-white/95 px-3.5 py-2 text-[13px] font-bold text-[#1E1B2E] shadow-[0_4px_14px_rgba(30,27,46,0.18)] ring-1 ring-black/5">
-                    <Sparkles size={14} className="text-[#C2185B]" /> Change something
-                  </button>
-                )}
                 {p.gift?.videoUrl && cur?.id === p.gift.sheetId && (
                   <button onClick={() => setOverlay("video")} className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-[#1E1B2E]/85 px-3 py-1.5 text-[13px] font-bold text-white">
                     <Play size={13} fill="white" /> Your video
+                  </button>
+                )}
+                {cur && cur.look !== "gift" && (
+                  <button onClick={() => setDesign({ sheetId: cur.id })} className="mx-auto mt-3 flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-[#1E1B2E] shadow-sm ring-1 ring-black/5">
+                    <Sparkles size={15} className="text-[#C2185B]" /> Change something on it
                   </button>
                 )}
               </div>
