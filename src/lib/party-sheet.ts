@@ -215,39 +215,58 @@ const F = 4;
 async function growBoxes(pngs: Buffer[], boxes: Box[]): Promise<Box[]> {
   const W = Math.ceil(1170 / F), H = Math.ceil(2010 / F);
   const r = Math.ceil(GAP / F);
-  const mask = async (png: Buffer, [x, y, w, h]: Box) => {
+  // each sticker's alpha read once at full size; its shape at any box size is sampled from that
+  // (nearest pixel) instead of resizing with sharp for every try, which made a layout take ~30 s
+  const alphas = await Promise.all(
+    pngs.map(async (png) => {
+      const { data, info } = await sharp(png).ensureAlpha().extractChannel(3).raw().toBuffer({ resolveWithObject: true });
+      return { a: data, w: info.width, h: info.height };
+    })
+  );
+  type M = { x0: number; y0: number; w: number; h: number; a: Uint8Array };
+  const mask = (i: number, [x, y, w, h]: Box): M => {
     const mw = Math.max(1, Math.round(w / F)), mh = Math.max(1, Math.round(h / F));
-    const a = await sharp(png).ensureAlpha().resize(mw, mh, { fit: "fill" }).extractChannel(3).raw().toBuffer();
+    const src = alphas[i];
+    const a = new Uint8Array(mw * mh);
+    for (let yy = 0; yy < mh; yy++) {
+      const sy = Math.min(src.h - 1, Math.floor(((yy + 0.5) * src.h) / mh)) * src.w;
+      for (let xx = 0; xx < mw; xx++) a[yy * mw + xx] = src.a[sy + Math.min(src.w - 1, Math.floor(((xx + 0.5) * src.w) / mw))];
+    }
     return { x0: Math.round(x / F), y0: Math.round(y / F), w: mw, h: mh, a };
   };
-  type M = Awaited<ReturnType<typeof mask>>;
-  /** occupancy of everyone but `skip`, dilated by the gap */
-  const occupied = (ms: M[], skip: number) => {
+  // the gap-dilated footprint of one sticker, and how many stickers cover each cell
+  const disk = Array.from({ length: 2 * r + 1 }, (_, k) => Math.floor(Math.sqrt(r * r - (k - r) * (k - r))));
+  const footprint = (m: M) => {
     const g = new Uint8Array(W * H);
-    ms.forEach((m, i) => {
-      if (i === skip) return;
-      for (let yy = 0; yy < m.h; yy++)
-        for (let xx = 0; xx < m.w; xx++)
-          if (m.a[yy * m.w + xx] > 16) {
-            const cx = m.x0 + xx, cy = m.y0 + yy;
-            for (let dy = -r; dy <= r; dy++) {
-              const py = cy + dy;
-              if (py < 0 || py >= H) continue;
-              const span = Math.floor(Math.sqrt(r * r - dy * dy));
-              const row = py * W;
-              for (let px = Math.max(0, cx - span); px <= Math.min(W - 1, cx + span); px++) g[row + px] = 1;
-            }
+    for (let yy = 0; yy < m.h; yy++)
+      for (let xx = 0; xx < m.w; xx++)
+        if (m.a[yy * m.w + xx] > 16) {
+          const cx = m.x0 + xx, cy = m.y0 + yy;
+          for (let dy = -r; dy <= r; dy++) {
+            const py = cy + dy;
+            if (py < 0 || py >= H) continue;
+            const span = disk[dy + r], row = py * W;
+            for (let px = Math.max(0, cx - span); px <= Math.min(W - 1, cx + span); px++) g[row + px] = 1;
           }
-    });
+        }
     return g;
   };
-  const fits = (m: M, g: Uint8Array) => {
+  const count = new Uint16Array(W * H);
+  const apply = (g: Uint8Array, d: number) => { for (let k = 0; k < g.length; k++) if (g[k]) count[k] += d; };
+  const fits = (i: number, m: M) => {
     if (m.x0 < Math.floor(GRID.x0 / F) || m.y0 < Math.floor(GRID.y0 / F) || m.x0 + m.w > Math.ceil(GRID.x1 / F) || m.y0 + m.h > Math.ceil(GRID.y1 / F)) return false;
-    for (let yy = 0; yy < m.h; yy++) for (let xx = 0; xx < m.w; xx++) if (m.a[yy * m.w + xx] > 16 && g[(m.y0 + yy) * W + m.x0 + xx]) return false;
+    const own = feet[i];
+    for (let yy = 0; yy < m.h; yy++)
+      for (let xx = 0; xx < m.w; xx++)
+        if (m.a[yy * m.w + xx] > 16) {
+          const k = (m.y0 + yy) * W + m.x0 + xx;
+          if (count[k] - own[k] > 0) return false;
+        }
     return true;
   };
   const out = boxes.map((b) => [...b] as Box);
-  const ms = await Promise.all(pngs.map((p, i) => mask(p, out[i])));
+  const feet = out.map((b, i) => footprint(mask(i, b)));
+  feet.forEach((g) => apply(g, 1));
   const done = out.map(() => false);
   for (let round = 0; round < 16 && done.some((d) => !d); round++) {
     for (let i = 0; i < out.length; i++) {
@@ -264,13 +283,14 @@ async function growBoxes(pngs: Buffer[], boxes: Box[]): Promise<Box[]> {
         [x, Math.round(y - dy / 2), nw, nh],
         [x - dx, Math.round(y - dy / 2), nw, nh],
       ];
-      const g = occupied(ms, i);
       let ok = false;
       for (const cand of tries) {
-        const m = await mask(pngs[i], cand);
-        if (fits(m, g)) {
+        const m = mask(i, cand);
+        if (fits(i, m)) {
+          apply(feet[i], -1);
+          feet[i] = footprint(m);
+          apply(feet[i], 1);
           out[i] = cand;
-          ms[i] = m;
           ok = true;
           break;
         }
@@ -296,10 +316,13 @@ async function fit(png: Buffer, [x, y, w, h]: Box, fill = FILL) {
 export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] }; decorInCorners?: boolean }): Promise<PartySheet> {
   if (!opts.stickers.length) throw new Error("No stickers to place");
   const theme = typeof opts.theme === "string" ? partyTheme(opts.theme) : opts.theme;
+  // nothing on the sheet is printed bigger than ~500 px, so the 1024 px drawings are shrunk first:
+  // the die-cut outline (a pixel dilation) is then ~3x cheaper, which is most of a layout's time
+  const shrink = (png: Buffer, max: number) => sharp(png).resize(max, max, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
   const [bordered, title, decor, tag, framePng] = await Promise.all([
-    Promise.all(opts.stickers.map((s) => borderSticker(s, STICKER_BORDER).then(tight))),
-    opts.art.title ? borderSticker(opts.art.title, ART_BORDER) : null,
-    Promise.all(opts.art.decor.map((d) => (d ? borderSticker(d, ART_BORDER) : null))),
+    Promise.all(opts.stickers.map((s) => shrink(s, 720).then((b) => borderSticker(b, STICKER_BORDER)).then(tight))),
+    opts.art.title ? shrink(opts.art.title, 1000).then((b) => borderSticker(b, ART_BORDER)) : null,
+    Promise.all(opts.art.decor.map((d) => (d ? shrink(d, 600).then((b) => borderSticker(b, ART_BORDER)) : null))),
     partyTag(theme),
     partyFrame(theme),
   ]);
