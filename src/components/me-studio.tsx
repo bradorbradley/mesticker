@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, Check, ImagePlus, Loader2, Maximize2, Minus, Plus, ShoppingBag, Sparkles, Truck, X } from "lucide-react";
+import { Camera, Check, ImagePlus, Loader2, Maximize2, Mic, Minus, Plus, ShoppingBag, Square, Truck, X } from "lucide-react";
 import CameraCapture from "@/components/camera-capture";
 import { DECK, deckLook } from "@/lib/studio-themes";
 import { MAX_SHEETS, dollars, perSheet, sheetTotal } from "@/lib/studio-price";
@@ -36,7 +36,6 @@ const SKIN: Record<string, { bg: string; emoji: string }> = {
   glam: { bg: "from-[#e8e4ff] to-[#ffe3ef]", emoji: "🥂" },
   idea: { bg: "from-[#f3ecff] to-[#e9f7ff]", emoji: "✨" },
 };
-const IDEAS = ["Beach day", "Superhero", "Ski trip", "Birthday", "Royal portrait", "Rock star"];
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -166,8 +165,6 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
 
   // ---- + New sheet
   const [maker, setMaker] = useState(false);
-  const [look, setLook] = useState<string>(DECK[0].id);
-  const [idea, setIdea] = useState("");
   const [photo, setPhoto] = useState<{ kind: "booth" } | { kind: "saved"; url: string } | { kind: "new"; data: string }>({ kind: "booth" });
   const [added, setAdded] = useState<string[]>([]);
   const [camera, setCamera] = useState(false);
@@ -182,15 +179,21 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
     setAdded((a) => [data, ...a].slice(0, 3));
     setPhoto({ kind: "new", data });
   };
-  const make = async (ok = false) => {
+  // what to draw: a ready-made look or an idea (spoken, tapped or typed); kept so the email step can resume it
+  const want = useRef<{ look?: string; idea?: string }>({});
+  const make = async (ok = false, w?: { look?: string; idea?: string }) => {
+    if (w) want.current = w;
     if (!account && !ok) return setNeedEmail(true);
+    const { look: wl, idea: wi } = want.current;
+    if (!wl && !wi?.trim()) return;
+    if (wi) setCurrent(wi.trim());
     setBusy(true);
     setError(null);
     try {
       const r = await post<{ sheet: StudioSheet; left: number }>("/api/me/sheet", {
         k,
-        look: look === "idea" ? undefined : look,
-        idea: look === "idea" ? idea.trim() : undefined,
+        look: wi ? undefined : wl,
+        idea: wi ? wi.trim() : undefined,
         photo: photo.kind === "new" ? photo.data : undefined,
         photoUrl: photo.kind === "saved" ? photo.url : undefined,
       });
@@ -204,6 +207,71 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
       setBusy(false);
     }
   };
+  // ---- talk to make: tap the mic, say what you want, we draw it (and suggest what's next)
+  const [current, setCurrent] = useState<string | null>(null);
+  const [talk, setTalk] = useState<"idle" | "rec" | "think">("idle");
+  const [chat, setChat] = useState<{ said: string; reply: string } | null>(null);
+  const [opts, setOpts] = useState<string[]>([]);
+  const [typed, setTyped] = useState("");
+  const [typing, setTyping] = useState(false);
+  const rec = useRef<MediaRecorder | null>(null);
+  useEffect(() => {
+    if (!maker) return;
+    setOpts([]);
+    post<{ options: string[] }>("/api/me/talk", { k, suggest: true, photoUrl: photo.kind === "saved" ? photo.url : undefined })
+      .then((r) => setOpts(r.options))
+      .catch(() => {});
+  }, [maker, photo, k]);
+  const say = (text: string) => {
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.05;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    } catch {}
+  };
+  const ask = async (payload: { audio?: string; text?: string }) => {
+    setTalk("think");
+    setError(null);
+    try {
+      const r = await post<{ said: string; reply: string; idea: string; options: string[] }>("/api/me/talk", { k, ...payload, current: current ?? undefined, people: 1 });
+      setChat({ said: r.said, reply: r.reply });
+      if (r.options.length) setOpts(r.options);
+      say(r.reply);
+      setTalk("idle");
+      make(false, { idea: r.idea });
+    } catch (e) {
+      setError((e as Error).message);
+      setTalk("idle");
+    }
+  };
+  const mic = async () => {
+    if (talk === "rec") return rec.current?.stop();
+    if (talk !== "idle") return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const type = ["audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "";
+      const r = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      const parts: Blob[] = [];
+      r.ondataavailable = (e) => e.data.size && parts.push(e.data);
+      r.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(parts, { type: r.mimeType || type || "audio/webm" });
+        if (blob.size < 1500) return setTalk("idle");
+        const fr = new FileReader();
+        fr.onload = () => ask({ audio: String(fr.result).replace(/^data:([^;,]+)[^,]*,/, "data:$1;base64,") });
+        fr.readAsDataURL(blob);
+      };
+      rec.current = r;
+      r.start();
+      setTalk("rec");
+      setTimeout(() => r.state === "recording" && r.stop(), 30_000);
+    } catch {
+      setError("Couldn't use the mic. Allow it in your browser, or type it instead.");
+      setTyping(true);
+    }
+  };
+
   const saveAccount = async () => {
     setSavingAcct(true);
     setError(null);
@@ -219,7 +287,6 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
     }
   };
   const revealed = reveal ? sheets.find((s) => s.id === reveal) : null;
-  const ready = look !== "idea" || idea.trim().length > 1;
 
   return (
     <main className="min-h-dvh bg-[#FBF9FE] text-[#1a1325]">
@@ -435,31 +502,49 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
             ))}
           </div>
 
-          <div className="mb-2 mt-4 text-[12px] font-extrabold uppercase tracking-wide text-[#7d7591]">2 · What style?</div>
+          <div className="mb-2 mt-4 text-[12px] font-extrabold uppercase tracking-wide text-[#7d7591]">2 · Tell us what you want</div>
+          <button
+            onClick={mic}
+            disabled={talk === "think" || busy || left === 0}
+            className={cn(
+              "flex h-[72px] w-full items-center justify-center gap-3 rounded-2xl text-[18px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.32)] disabled:opacity-60",
+              talk === "rec" ? "animate-pulse bg-[#ff3b5c]" : GRAD
+            )}
+          >
+            {talk === "rec" ? <><Square size={20} fill="white" /> Listening… tap when done</> : talk === "think" ? <><Loader2 size={20} className="animate-spin" /> Got it, thinking…</> : <><Mic size={22} /> {current ? "Tap & say what to change" : "Tap & say it"}</>}
+          </button>
+          <div className="mt-1.5 text-center text-[12px] text-[#7d7591]">
+            {current ? <>Now: <b>{current}</b></> : <>Like &ldquo;us as Mets superfans eating hot dogs&rdquo; or &ldquo;my niece as Wonder Woman&rdquo;</>}
+          </div>
+          {chat && (
+            <div className="mt-3 space-y-1.5 text-[14px]">
+              <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-[#1a1325] px-3 py-2 text-white">{chat.said}</div>
+              <div className="w-fit max-w-[85%] rounded-2xl rounded-bl-md bg-[#f1ecfb] px-3 py-2 text-[#3b2a7a]">🎨 {chat.reply}</div>
+            </div>
+          )}
+          <div className="mb-1.5 mt-4 text-[12px] font-extrabold uppercase tracking-wide text-[#7d7591]">Or tap one</div>
           <div className="flex flex-wrap gap-2">
-            {[...DECK.map((d) => ({ id: d.id, label: `${SKIN[d.id]?.emoji ?? ""} ${d.name}` })), { id: "idea", label: "✍️ Your idea" }].map((o) => (
-              <button key={o.id} onClick={() => setLook(o.id)} className={cn("rounded-full px-3.5 py-2 text-[14px] font-extrabold", look === o.id ? "bg-[#1a1325] text-white" : "bg-[#f1ecfb] text-[#5a3fd6]")}>
-                {o.label}
+            {opts.map((t) => (
+              <button key={t} onClick={() => make(false, { idea: current ? `${current}. Change: ${t}` : t })} disabled={busy || left === 0} className="rounded-full bg-[#1a1325] px-3.5 py-2 text-[14px] font-extrabold text-white">
+                ✨ {t}
+              </button>
+            ))}
+            {DECK.map((d) => (
+              <button key={d.id} onClick={() => make(false, { look: d.id })} disabled={busy || left === 0} className="rounded-full bg-[#f1ecfb] px-3.5 py-2 text-[14px] font-extrabold text-[#5a3fd6]">
+                {SKIN[d.id]?.emoji ?? ""} {d.name}
               </button>
             ))}
           </div>
-          {look === "idea" && (
-            <>
-              <input value={idea} onChange={(e) => setIdea(e.target.value)} maxLength={200} autoFocus placeholder="e.g. ski trip in retro 70s gear" className="mt-3 w-full rounded-2xl border-2 border-[#7C5CFC] px-3.5 py-3 text-base outline-none" />
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {IDEAS.map((t) => (
-                  <button key={t} onClick={() => setIdea(t)} className="rounded-full border border-[#e4dcff] px-2.5 py-1 text-[12px] font-bold text-[#7C5CFC]">
-                    {t}
-                  </button>
-                ))}
-              </div>
-            </>
+          {typing ? (
+            <form onSubmit={(e) => { e.preventDefault(); if (typed.trim().length > 1) ask({ text: typed.trim() }); }} className="mt-3 flex gap-2">
+              <input value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={200} autoFocus placeholder="Type what you want" className="min-w-0 flex-1 rounded-2xl border-2 border-[#7C5CFC] px-3.5 py-3 text-base outline-none" />
+              <button type="submit" className={cn("rounded-2xl px-4 font-extrabold text-white", GRAD)}>Go</button>
+            </form>
+          ) : (
+            <button onClick={() => setTyping(true)} className="mt-3 w-full text-center text-[13px] font-bold text-[#7C5CFC]">or type it instead</button>
           )}
           {error && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
-          <button onClick={() => make()} disabled={!ready || busy || left === 0} className={cn("mt-5 flex h-[58px] w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-extrabold text-white shadow-[0_10px_24px_rgba(124,92,252,.32)] disabled:opacity-50", GRAD)}>
-            <Sparkles size={18} /> {left === 0 ? "Order a sheet to unlock more" : "Make my sheet"}
-          </button>
-          <div className="mt-1.5 text-center text-[12px] text-[#7d7591]">Free · {left} left</div>
+          <div className="mt-3 text-center text-[12px] text-[#7d7591]">{left === 0 ? "Order a sheet to unlock 5 more" : `Free · ${left} left`}</div>
         </Sheet>
       )}
 
@@ -502,6 +587,9 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
               style={{ background: INK }}
             >
               {revealed.sheetUrl ? <><Plus size={18} strokeWidth={3} /> Add to bag</> : "Almost ready…"}
+            </button>
+            <button onClick={() => { setCurrent(revealed.label ?? deckLook(revealed.look)?.name ?? null); setChat(null); setReveal(null); setMaker(true); }} className="mt-3 flex h-[50px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#7C5CFC] text-[16px] font-extrabold text-[#7C5CFC]">
+              <Mic size={18} /> Change something
             </button>
             <button onClick={() => { setReveal(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-3 text-[15px] font-extrabold text-[#7C5CFC]">
               See all my sheets
