@@ -214,3 +214,27 @@ export async function describeWithoutNames(idea: string): Promise<string> {
     return idea;
   }
 }
+
+/** Sticker ideas for a gift sheet from the owner's brief ("Mom's trip to Japan: ramen, Mt Fuji…"). */
+export async function suggestStickerIdeas(brief: string, n = 8): Promise<string[]> {
+  try {
+    const r = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_tokens: 600,
+      temperature: 0.8,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `You plan sticker sheets of a real person (or people) as a gift. Given a brief, reply with JSON {"ideas": [...]} holding ${n} different sticker ideas: each one short (under 18 words), a specific scene, place, activity, prop or inside joke from the brief, with a fun pose or expression. Vary them: places, food, activities, funny moments, one or two cozy or sentimental ones. No brand, character or celebrity names. No text in the stickers.`,
+        },
+        { role: "user", content: brief.slice(0, 1500) },
+      ],
+    });
+    const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as { ideas?: unknown };
+    return Array.isArray(j.ideas) ? j.ideas.filter((x): x is string => typeof x === "string").slice(0, n) : [];
+  } catch (e) {
+    console.error("[vision] suggestStickerIdeas failed:", e);
+    return [];
+  }
+}
