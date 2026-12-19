@@ -36,6 +36,8 @@ function ensure() {
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS prompt_idea TEXT`)
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS project_id INT`)
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE`)
+      // versions: every remake of a sheet shares its first one's group; one per group is active
+      .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS group_id BIGINT, ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE, ADD COLUMN IF NOT EXISTS feedback TEXT`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_guest_photos (
         id BIGSERIAL PRIMARY KEY, guest_id TEXT NOT NULL, url TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (guest_id, url))`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
@@ -179,6 +181,11 @@ export interface StudioSheet {
   items?: unknown[] | null;
   /** the idea as sent to the image model, when it had to be reworded (no brand or character names) */
   promptIdea?: string | null;
+  /** versions: the group (the first version's id) and whether this is the one in use */
+  groupId: number;
+  active: boolean;
+  /** what they asked to change for this version */
+  feedback?: string | null;
 }
 const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
   id: Number(r.id), look: String(r.look), label: (r.label as string) ?? null, photoUrl: String(r.photo_url), people: Number(r.people) || 1,
@@ -186,6 +193,9 @@ const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
   sheetUrl: (r.sheet_url as string) || null, createdAt: new Date(r.created_at as string).toISOString(), bonus: !!r.bonus,
   items: (r.items as unknown[]) ?? null,
   promptIdea: (r.prompt_idea as string) ?? null,
+  groupId: Number(r.group_id ?? r.id),
+  active: r.active !== false,
+  feedback: (r.feedback as string) ?? null,
 });
 
 /**
@@ -202,6 +212,57 @@ export async function getStudioSheet(id: number, ownerId: string, orderId = ""):
   const [r] = await getDb()`SELECT * FROM studio_sheets WHERE id = ${id} AND (guest_id = ${ownerId} OR (${orderId} <> '' AND guest_id = ${`order:${orderId}`}) OR (bonus AND order_id = ${orderId}))`;
   return r ? sheetFrom(r as Record<string, unknown>) : null;
 }
+/** Rename a sheet (all its versions). */
+export async function renameSheet(id: number, label: string) {
+  await ensure();
+  const s = await sheetById(id);
+  if (s) await getDb()`UPDATE studio_sheets SET label = ${label} WHERE COALESCE(group_id, id) = ${s.groupId}`;
+}
+/** Remove a sheet and all its versions from the page (kept, just hidden). */
+export async function hideSheetGroup(id: number) {
+  await ensure();
+  const s = await sheetById(id);
+  if (s) await getDb()`UPDATE studio_sheets SET hidden = TRUE WHERE COALESCE(group_id, id) = ${s.groupId}`;
+}
+/** The live versions of a sheet, oldest first. */
+export async function sheetVersions(id: number): Promise<StudioSheet[]> {
+  await ensure();
+  const s = await sheetById(id);
+  if (!s) return [];
+  const rows = await getDb()`SELECT * FROM studio_sheets WHERE COALESCE(group_id, id) = ${s.groupId} AND NOT hidden ORDER BY created_at ASC`;
+  return rows.map((r) => sheetFrom(r as Record<string, unknown>));
+}
+/** Make this version the one in use. */
+export async function activateVersion(id: number) {
+  await ensure();
+  const s = await sheetById(id);
+  if (!s) return;
+  const sql = getDb();
+  await sql`UPDATE studio_sheets SET active = (id = ${id}) WHERE COALESCE(group_id, id) = ${s.groupId}`;
+}
+/** Delete one version (hidden); the newest remaining one becomes active if it was. Never the last one. */
+export async function deleteVersion(id: number): Promise<boolean> {
+  const vs = await sheetVersions(id);
+  if (vs.length <= 1) return false;
+  const me = vs.find((v) => v.id === id);
+  if (!me) return false;
+  await getDb()`UPDATE studio_sheets SET hidden = TRUE, active = FALSE WHERE id = ${id}`;
+  if (me.active) {
+    const next = vs.filter((v) => v.id !== id).pop()!;
+    await activateVersion(next.id);
+  }
+  return true;
+}
+/** A new sheet becomes the newest, active version of another one. */
+export async function joinVersions(newId: number, ofId: number, feedback: string | null) {
+  await ensure();
+  const base = await sheetById(ofId);
+  if (!base) return;
+  const sql = getDb();
+  await sql`UPDATE studio_sheets SET group_id = ${base.groupId}, feedback = ${feedback}, label = ${base.label} WHERE id = ${newId}`;
+  await activateVersion(newId);
+}
+
 /** Owner: hide a sheet from a guest's page (or show it again); nothing is deleted. */
 export async function setSheetHidden(id: number, hidden: boolean) {
   await ensure();

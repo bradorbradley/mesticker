@@ -55,12 +55,12 @@ export async function warmDecor(decor: [string, string], themeId: string) {
  * Lay out a finished sheet (every sticker drawn). `title` changes the sheet's title (undefined
  * keeps it). Returns the sheet picture, or null when stickers are still missing.
  */
-export async function finishPartySheet(id: number, title?: string | null): Promise<string | null> {
+export async function finishPartySheet(id: number, title?: string | null, force = false): Promise<string | null> {
   const s = await sheetById(id);
   if (!s?.hero || s.poses.some((p) => !p)) return null;
   const x = await sheetExtras(id);
   const want = title === undefined ? x.title : title?.trim().slice(0, 24) || null;
-  if (s.sheetUrl && s.items?.length && x.frame && want === x.title) return s.sheetUrl;
+  if (!force && s.sheetUrl && s.items?.length && x.frame && want === x.title) return s.sheetUrl;
   const theme = partyTheme(x.theme ?? "classic");
   const decor = x.decor ?? theme.decor;
 

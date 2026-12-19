@@ -4,7 +4,7 @@ import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
 import { SHEET_LIMIT, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { confirmStudioOrder } from "@/lib/studio-notify";
-import { contactOf, guestIdsForEmail, sheetsExtras, stylesOf } from "@/lib/me-account";
+import { contactOf, guestIdsForEmail, partyPageInfo, sheetsExtras, stylesOf } from "@/lib/me-account";
 import StickerHome, { type HomeSheet, type PartySheetCard } from "@/components/sticker-home";
 import { getGift, giftStillFree } from "@/lib/gifts";
 
@@ -36,11 +36,13 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const extras = on ? await sheetsExtras(raw.map((s) => s.id)).catch(() => new Map()) : new Map();
   const sheets: HomeSheet[] = raw.map((s) => {
     const x = extras.get(s.id);
-    return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x?.title ?? null, theme: x?.theme ?? null, styleId: x?.styleId ?? null, createdAt: s.createdAt };
+    return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x?.title ?? null, theme: x?.theme ?? null, styleId: x?.styleId ?? null, createdAt: s.createdAt, groupId: s.groupId, active: s.active, feedback: s.feedback ?? null };
   });
-  const party: PartySheetCard[] = all
-    .filter((c) => c.event !== "web" && c.event !== "gift" && c.sheets[0])
-    .map((c) => ({ orderId: c.orderId, url: c.sheets[0], event: getPartyEvent(c.event)?.name ?? "Party sheet", photo: c.photoUrl ?? null, hero: c.stickerUrl ?? null }));
+  const partyAll = all.filter((c) => c.event !== "web" && c.event !== "gift" && c.sheets[0]);
+  const pinfo = on ? await partyPageInfo(partyAll.map((c) => c.orderId)).catch(() => new Map()) : new Map();
+  const party: PartySheetCard[] = partyAll
+    .filter((c) => !pinfo.get(c.orderId)?.hidden)
+    .map((c) => ({ orderId: c.orderId, url: c.sheets[0], event: pinfo.get(c.orderId)?.label ?? getPartyEvent(c.event)?.name ?? "Party sheet", photo: c.photoUrl ?? null, hero: c.stickerUrl ?? null }));
   const photos = on ? (await Promise.all(ownerIds.map((id) => guestPhotos(id).catch(() => [])))).flat() : [];
   const styles = on ? await stylesOf(ownerIds).catch(() => []) : [];
   const left = on ? await sheetsLeft(ownerId).catch(() => null) : null;
