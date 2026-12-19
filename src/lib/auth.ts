@@ -12,6 +12,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    // only Google accounts with a verified email (it's what links them to their stickers)
+    async signIn({ account, profile }) {
+      if (account?.provider === "google") return profile?.email_verified === true;
+      return true;
+    },
     async jwt({ token, user }) {
       // On first sign-in, persist the DB user id into the JWT
       if (user?.id) {

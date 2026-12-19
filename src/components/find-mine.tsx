@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Check, LoaderCircle } from "lucide-react";
+import GoogleButton from "@/components/google-button";
 
 /** phone logins (texted code) switch on with texting; until then it's email (a link to their page) */
 const PHONE = process.env.NEXT_PUBLIC_PHONE_ACCOUNTS === "1";
 
-export default function FindMine() {
+export default function FindMine({ emailReady = false }: { emailReady?: boolean }) {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState<string | null>(null);
@@ -44,7 +45,12 @@ export default function FindMine() {
     <main className="mx-auto flex min-h-[100svh] max-w-md flex-col bg-[#FFF7EC] px-5 pt-4 text-[#1E1B2E]">
       <Link href="/" className="font-['Fredoka',system-ui] text-[22px] font-bold text-[#C2185B]">mesticker</Link>
       <h1 className="mt-6 font-['Fredoka',system-ui] text-[30px] font-semibold">Log in to your stickers</h1>
-      {sent ? (
+      <p className="mt-1 text-[15px] text-[#4A4560]">Use the Google account with the email you gave us at a party or when you made your stickers.</p>
+      <GoogleButton className="mt-4" />
+      <div className="my-5 flex items-center gap-3 text-[13px] font-semibold text-[#6B6580]"><span className="h-px flex-1 bg-[#E2DCEB]" /> or <span className="h-px flex-1 bg-[#E2DCEB]" /></div>
+      {!PHONE && !emailReady ? (
+        <p className="rounded-2xl bg-white p-4 text-center text-[15px] text-[#4A4560] shadow-sm">Email login is coming soon. For now, use <b>Continue with Google</b> above.</p>
+      ) : sent ? (
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm">
           <p className="flex items-center gap-2 text-[17px] font-bold text-[#2E7D4F]"><Check size={20} /> Check your inbox</p>
           <p className="mt-1 text-[15px] text-[#4A4560]">If we have stickers for {email.trim()}, we just emailed you a link to them. It can take a minute, and check your spam folder too.</p>
