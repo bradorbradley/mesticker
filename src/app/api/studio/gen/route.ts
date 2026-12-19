@@ -30,8 +30,10 @@ export async function POST(req: NextRequest) {
     const sources = await Promise.all(photos.map((p) => studioSource("", p.url)));
     const first = sources[0]!;
     const people = photos.length > 1 ? 0 : await countPeople(first).catch(() => 1);
-    const draw = async (thisIdea: string) => {
-      const prompt = studioStickerPrompt(style, thisIdea, people);
+    // the project's brief ("this baby as Wonder Woman") is the theme of every sticker on the sheet
+    const brief = project.brief?.trim() ? ` The whole sheet's theme: ${project.brief.trim().slice(0, 600)}.` : "";
+    const draw = async (thisIdea: string, theme = brief) => {
+      const prompt = studioStickerPrompt(style, thisIdea, people) + theme;
       if (photos.length === 1) return drawSticker(first, prompt, "print");
       const img = await generateGroupSticker(first, sources.slice(1) as string[], `${prompt} Draw every person from all of these photos together in this one sticker, each one recognizable, nobody added or left out.`, "1:1");
       return img.startsWith("data:") ? uploadImage(img) : img;
@@ -41,8 +43,9 @@ export async function POST(req: NextRequest) {
       url = await draw(idea);
     } catch (e) {
       // a brand or character name gets refused: describe it instead and try once more
-      if (!idea || !refused(e)) throw e;
-      url = await draw(await describeWithoutNames(idea));
+      if (!refused(e)) throw e;
+      const plainBrief = brief ? ` The whole sheet's theme: ${await describeWithoutNames(project.brief!.trim())}.` : "";
+      url = await draw(idea ? await describeWithoutNames(idea) : "", plainBrief);
     }
     await finishGen(id, url);
   } catch (e) {
