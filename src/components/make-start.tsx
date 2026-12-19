@@ -82,7 +82,7 @@ export default function MakeStart() {
         <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => go(e.target.files?.[0])} />
       </label>
       <p className="mt-3 text-center text-[13px] text-[#6B6580]">
-        Made stickers before? <Link href="/mine" className="font-bold text-[#C2185B]">Find my stickers</Link>
+        Made stickers before? <Link href="/mine" className="font-bold text-[#C2185B]">Log in</Link>
       </p>
     </main>
   );

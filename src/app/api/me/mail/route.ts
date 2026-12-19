@@ -18,11 +18,28 @@ export async function POST(req: NextRequest) {
   if (!o || o.status === "pending") return NextResponse.json({ error: "No paid order with that id" }, { status: 404 });
   if (action === "print") {
     if (!o.items?.length) return NextResponse.json({ error: "This order has no sheet saved, print it from the preview" }, { status: 400 });
-    // a fresh queue id each time, so "print again" makes another copy
-    await enqueue({
-      id: `${o.queueId}-${Date.now().toString(36)}`, boothId: "mail", productId: Array(o.sheets).fill("pose").join("+"), checkoutId: null, verified: true,
-      kitUrl: "", guideUrl: null, guides: [], items: o.items as QueueItem[], frame: o.frame,
-    });
+    // a fresh queue id each time, so "print again" makes another copy; pages with different trims
+    // (a mixed bag) go to the printer as separate jobs, each with its own trim
+    const all = o.items as (QueueItem & { frame?: string | null })[];
+    const perPage = all.some((it) => "frame" in it);
+    const groups = new Map<string, (QueueItem & { frame?: string | null })[]>();
+    for (const it of all) {
+      const key = perPage ? it.frame ?? "" : o.frame ?? "";
+      groups.set(key, [...(groups.get(key) ?? []), it]);
+    }
+    const stamp = Date.now().toString(36);
+    let g = 0;
+    for (const [frame, items] of groups) {
+      const pages = [...new Set(items.map((it) => it.sheet ?? 0))].sort((a, b) => a - b);
+      const renum = items.map((x) => {
+        const { frame: _drop, ...it } = x; // eslint-disable-line @typescript-eslint/no-unused-vars
+        return { ...it, sheet: pages.indexOf(it.sheet ?? 0) };
+      });
+      await enqueue({
+        id: `${o.queueId}-${stamp}${groups.size > 1 ? `-${g++}` : ""}`, boothId: "mail", productId: Array(pages.length).fill("pose").join("+"), checkoutId: null, verified: true,
+        kitUrl: "", guideUrl: null, guides: [], items: renum as QueueItem[], frame: frame || null,
+      });
+    }
     await setMailStatus(o.sessionId, "printing");
   } else if (action === "shipped") await setMailStatus(o.sessionId, "shipped");
   else if (action === "undo") await setMailStatus(o.sessionId, "paid");

@@ -7,7 +7,7 @@ import { Camera, Check, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, 
 import ImageRevealSlider from "@/components/image-reveal";
 import SheetCheckout from "@/components/sheet-checkout";
 import DesignChat, { type DesignOpen } from "@/components/design-chat";
-import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
+import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, OFFERED_STYLES, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
 import { MAX_SHEETS, dollars, sheetTotal } from "@/lib/studio-price";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +33,8 @@ interface Props {
   gift: { from: string | null; free: boolean; sheetId: number | null; videoUrl: string | null } | null;
   /** a booth link: open on the sheet they got at the party */
   landParty?: string | null;
+  /** open on this tab (e.g. "create" when a logged-in visitor taps Try it) */
+  tab?: string | null;
 }
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
@@ -41,6 +43,9 @@ interface Making { label: string; preview: string | null; phase: "hero" | "poses
 type View = "checkout" | "create" | "library" | "thanks";
 const TABS: View[] = ["checkout", "create", "library"];
 interface Pay { clientSecret: string; paymentIntentId: string; amount: number; sheets: number }
+/** one sheet in the bag */
+interface BagLine { key: string; sheet?: number; party?: string; qty: number; label: string; preview: string | null }
+const bagQty = (b: BagLine[]) => b.reduce((n, l) => n + l.qty, 0);
 
 /** phone accounts (texted links, log in by code) are built but off until Twilio is set up: email is the account for now */
 const PHONE = process.env.NEXT_PUBLIC_PHONE_ACCOUNTS === "1";
@@ -120,7 +125,7 @@ export default function StickerHome(p: Props) {
     if (p.party[0]) return { kind: "party", orderId: p.party[0].orderId };
     return null;
   });
-  const [view, setViewRaw] = useState<View>(p.paid ? "thanks" : "checkout");
+  const [view, setViewRaw] = useState<View>(p.paid ? "thanks" : p.tab === "create" ? "create" : p.tab === "library" ? "library" : "checkout");
   const [dir, setDir] = useState(0); // which way the tabs slide
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -138,8 +143,28 @@ export default function StickerHome(p: Props) {
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<null | "contact" | "photo" | "zoom" | "video" | "limit" | "profile">(null);
   const [pay, setPay] = useState<Pay | null>(null);
+  // the bag: several sheets (any mix, any quantities) in one checkout, kept on this phone
+  const [bag, setBag] = useState<BagLine[]>([]);
+  const [bagOpen, setBagOpen] = useState(false);
+  const payCart = useRef<{ sheet?: number; party?: string; qty: number }[] | null>(null);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`ms-bag-${p.k}`);
+      if (raw) setBag(JSON.parse(raw) as BagLine[]);
+    } catch {}
+    // remember this page on this phone (Try it on the home page comes back here)
+    fetch("/api/me/remember", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k: p.k }) }).catch(() => {});
+  }, [p.k]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(`ms-bag-${p.k}`, JSON.stringify(bag));
+    } catch {}
+  }, [bag, p.k]);
   const [design, setDesign] = useState<DesignOpen | null>(null);
   const [buying, setBuying] = useState(false);
+  const [added, setAdded] = useState(false);
+  const pendingBuy = useRef<BagLine[] | null>(null);
+  const paidBag = useRef(false);
   const pending = useRef<MakeOpts | null>(null);
   const lastMake = useRef<MakeOpts | null>(null);
   const titleRef = useRef(name);
@@ -282,21 +307,45 @@ export default function StickerHome(p: Props) {
     setPay(null); // the amount changed: Buy again makes a fresh checkout
   };
 
-  const buy = async (skipInfo = false) => {
-    if (!image) return;
+  /** the sheet on screen as a bag line */
+  const curLine = (): BagLine | null =>
+    cur?.sheetUrl ? { key: `s${cur.id}`, sheet: cur.id, qty, label: cur.label ?? styleById(cur.look)?.name ?? "Sheet", preview: cur.sheetUrl }
+    : curParty ? { key: `p${curParty.orderId}`, party: curParty.orderId, qty, label: curParty.event, preview: curParty.url } : null;
+
+  const addToBag = () => {
+    const l = curLine();
+    if (!l) return;
+    setBag((b) => {
+      const had = b.find((x) => x.key === l.key);
+      return had ? b.map((x) => (x.key === l.key ? { ...x, qty: Math.min(MAX_SHEETS, x.qty + l.qty) } : x)) : [...b, l];
+    });
+    setQty(1);
+    setAdded(true);
+    setTimeout(() => setAdded(false), 1600);
+  };
+
+  /** Pay for these sheets (the one on screen, or the whole bag). */
+  const buy = async (lines?: BagLine[], skipInfo = false) => {
+    const list = lines ?? (curLine() ? [curLine()!] : []);
+    if (!list.length) return;
+    payCart.current = list.map((l) => (l.sheet ? { sheet: l.sheet, qty: l.qty } : { party: l.party!, qty: l.qty }));
     if (!skipInfo && (!accountRef.current || !first(titleRef.current))) {
+      pendingBuy.current = list;
       return setNeedInfo(true);
     }
     setBuying(true);
     setError(null);
     try {
-      // their name goes on the sheet before they pay for it
+      // their name goes on the sheets before they pay for them
       const t = first(titleRef.current);
-      if (cur?.theme && t && cur.title !== t) {
-        const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: cur.id, title: t });
-        if (r.sheetUrl) upsert({ ...cur, sheetUrl: r.sheetUrl, title: r.title ?? t });
+      for (const l of list) {
+        const s0 = l.sheet ? sheets.find((x) => x.id === l.sheet) : null;
+        if (s0?.theme && t && s0.title !== t) {
+          const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: s0.id, title: t });
+          if (r.sheetUrl) upsert({ ...s0, sheetUrl: r.sheetUrl, title: r.title ?? t });
+        }
       }
-      const cart = cur ? [{ sheet: cur.id, qty }] : [{ party: curParty!.orderId, qty }];
+      const cart = payCart.current;
       const r = await post<Pay & { checkout?: boolean }>("/api/me/pay", { k: p.k, cart });
       if (r.checkout) {
         // a gift's free sheet: Stripe Checkout applies its code
@@ -304,6 +353,8 @@ export default function StickerHome(p: Props) {
         window.location.href = c.url;
         return;
       }
+      paidBag.current = !!lines;
+      setBagOpen(false);
       setPay(r);
     } catch (e) {
       setError((e as Error).message);
@@ -338,12 +389,15 @@ export default function StickerHome(p: Props) {
 
   // ---------------------------------------------------------------- screens
 
-  if (making && (making.phase === "hero" || !making.sheet)) {
+  // a brand-new visitor sees their reveal once we have their name and email (returning ones straight away)
+  const locked = !account && !p.hasAccount && making?.phase !== "error";
+  if (making && (making.phase === "hero" || !making.sheet || locked)) {
     return (
       <Waiting
         k={p.k}
         making={making}
         account={account}
+        mustSave={locked}
         name={name}
         setName={setName}
         onSaved={(nm) => {
@@ -402,9 +456,15 @@ export default function StickerHome(p: Props) {
               <ContactForm k={p.k} name={name} setName={setName} onSaved={(nm) => onContactSaved(nm)} cta="Save my stickers" />
             </>
           )}
-          <Link href="/" className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#E2DCEB] bg-white text-[15px] font-bold">
+          <button
+            onClick={async () => {
+              await fetch("/api/me/remember", { method: "DELETE" }).catch(() => {});
+              window.location.href = "/";
+            }}
+            className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#E2DCEB] bg-white text-[15px] font-bold"
+          >
             <LogOut size={17} /> Log out
-          </Link>
+          </button>
         </Panel>
       )}
       {overlay === "limit" && (
@@ -473,7 +533,7 @@ export default function StickerHome(p: Props) {
           )}
 
           {view === "checkout" && (
-        <main className="mx-auto max-w-md px-4 pb-[calc(230px+env(safe-area-inset-bottom))]">
+        <main className="mx-auto max-w-md px-4 pb-[calc(270px+env(safe-area-inset-bottom))]">
           {p.gift?.from && cur?.id === p.gift.sheetId && !building && (
             <p className="mb-2 flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#6B6580]">
               <Gift size={14} className="text-[#C2185B]" /> Made for you by {p.gift.from}{freeGift ? " · your first sheet is free" : ""}
@@ -531,43 +591,85 @@ export default function StickerHome(p: Props) {
             <div className="flex items-center gap-2.5">
               <Stepper value={qty} onChange={changeQty} />
               <div className="min-w-0 flex-1 leading-tight">
-                <div className={cn(FREDOKA, "text-[24px] font-bold")}>{freeGift && qty === 1 ? "Free" : dollars(price)}</div>
+                <div className={cn(FREDOKA, "text-[22px] font-bold")}>{freeGift && qty === 1 ? "Free" : dollars(price)}</div>
                 <div className="truncate text-[11px] font-semibold text-[#2E7D4F]">
                   {qty === 1 ? `2 for ${dollars(sheetTotal(2))}` : qty === 2 ? `3 for ${dollars(sheetTotal(3))}` : `You save ${dollars(qty * 1000 - sheetTotal(qty))}`}
                 </div>
               </div>
+              <button onClick={() => setBagOpen(true)} className="relative flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#F4F0FA] px-3 text-[14px] font-bold" aria-label={`Your bag, ${bagQty(bag)} sheets`}>
+                <ShoppingBag size={17} /> Bag
+                {bag.length > 0 && <span className="rounded-full bg-[#C2185B] px-1.5 text-[11px] leading-[18px] text-white">{bagQty(bag)}</span>}
+              </button>
+            </div>
+            <div className="mt-2.5 flex gap-2">
+              <button onClick={addToBag} disabled={!image} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl border-2 border-[#1E1B2E] bg-white text-[15px] font-bold disabled:opacity-50">
+                {added ? <><Check size={17} /> Added</> : <><Plus size={17} /> Add to bag</>}
+              </button>
               <button
                 onClick={() => buy()}
                 disabled={buying || !image}
-                className="flex h-[50px] shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#C2185B] px-4 text-[16px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.35)] active:scale-[0.99] disabled:opacity-60 disabled:shadow-none"
+                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#C2185B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.35)] active:scale-[0.99] disabled:opacity-60 disabled:shadow-none"
               >
-                {buying ? <LoaderCircle className="animate-spin" size={18} /> : <ShoppingBag size={18} />}
-                {!image ? "Finishing…" : freeGift && qty === 1 ? "Get it free" : "Order"}
+                {buying && !bagOpen ? <LoaderCircle className="animate-spin" size={17} /> : <ShoppingBag size={17} />}
+                {!image ? "Finishing…" : freeGift && qty === 1 ? "Get it free" : "Order this sheet"}
               </button>
             </div>
-            {error && !needInfo && !pay && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
+            {error && !needInfo && !pay && !bagOpen && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
           </div>
         </section>
       )}
       <AnimatePresence>
+        {bagOpen && !needInfo && !pay && (
+          <Panel onClose={() => setBagOpen(false)} title="Your bag">
+            {bag.length === 0 ? (
+              <p className="py-6 text-center text-[15px] text-[#6B6580]">Your bag is empty. Tap <b>Add to bag</b> under any sheet.</p>
+            ) : (
+              <>
+                <ul className="divide-y divide-[#F1ECF5]">
+                  {bag.map((l) => (
+                    <li key={l.key} className="flex items-center gap-3 py-2.5">
+                      {l.preview ? <img src={l.preview} alt="" className="h-16 w-[38px] shrink-0 rounded-md bg-white object-contain shadow-sm ring-1 ring-black/5" /> : <span className="h-16 w-[38px] rounded-md bg-[#F4F0FA]" />}
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{l.label}</span>
+                      <Stepper small value={l.qty} onChange={(n) => setBag((b) => b.map((x) => (x.key === l.key ? { ...x, qty: Math.max(1, Math.min(MAX_SHEETS, n)) } : x)))} />
+                      <button onClick={() => setBag((b) => b.filter((x) => x.key !== l.key))} aria-label={`Remove ${l.label}`} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F2F7]"><X size={16} /></button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex items-end justify-between border-t border-[#F1ECF5] pt-3">
+                  <div className="text-[13px] font-semibold text-[#2E7D4F]">
+                    {bagQty(bag)} {bagQty(bag) === 1 ? "sheet" : "sheets"}{bagQty(bag) > 1 ? ` · you save ${dollars(bagQty(bag) * 1000 - sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}` : " · add 1 more: 2 for $18"}
+                  </div>
+                  <div className={cn(FREDOKA, "text-[28px] font-bold leading-none")}>{dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}</div>
+                </div>
+                {bagQty(bag) > MAX_SHEETS && <p className="mt-1 text-[12px] text-[#A3124B]">Up to {MAX_SHEETS} sheets per order.</p>}
+                <button onClick={() => buy(bag)} disabled={buying || bagQty(bag) > MAX_SHEETS} className="mt-3 flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white disabled:opacity-60">
+                  {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Check out · {dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}
+                </button>
+                {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
+              </>
+            )}
+          </Panel>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
         {(needInfo || pay) && (
-          <Panel onClose={() => { setNeedInfo(false); setPay(null); }} title={pay ? (qty === 1 ? "Pay for your sheet" : `Pay for ${qty} sheets`) : "Who's it for?"}>
+          <Panel onClose={() => { setNeedInfo(false); setPay(null); }} title={pay ? (pay.sheets === 1 ? "Pay for your sheet" : `Pay for ${pay.sheets} sheets`) : "Who's it for?"}>
             {!pay && needInfo && (
               <>
                 <p className="text-[14px] text-[#4A4560]">Your name goes on top of the sheet{account ? "." : ", and we'll email your order updates."}</p>
                 {account ? (
-                  <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; setName(nm); setNeedInfo(false); buy(true); }} />
+                  <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; setName(nm); setNeedInfo(false); buy(pendingBuy.current ?? undefined, true); }} />
                 ) : (
-                  <ContactForm k={p.k} name={name} setName={setName} cta="Continue to payment" onSaved={(nm) => { onContactSaved(nm); setNeedInfo(false); buy(true); }} />
+                  <ContactForm k={p.k} name={name} setName={setName} cta="Continue to payment" onSaved={(nm) => { onContactSaved(nm); setNeedInfo(false); buy(pendingBuy.current ?? undefined, true); }} />
                 )}
               </>
             )}
-            {pay && <SheetCheckout k={p.k} {...pay} email={p.email} onPaid={() => { setPay(null); setView("thanks"); }} />}
+            {pay && <SheetCheckout k={p.k} {...pay} email={p.email} onPaid={() => { setPay(null); if (paidBag.current) setBag([]); setView("thanks"); }} />}
             {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
           </Panel>
         )}
       </AnimatePresence>
-      {hasStuff && <TabBar view={view} onTab={setView} />}
+      {hasStuff && <TabBar view={view} onTab={setView} bag={bagQty(bag)} />}
       <AnimatePresence>
         {design && (
           <DesignChat
@@ -623,7 +725,7 @@ const TAB_ITEMS: { v: View; label: string; Icon: LucideIcon }[] = [
   { v: "library", label: "Library", Icon: LibraryIcon },
 ];
 
-function TabBar({ view, onTab }: { view: View; onTab: (v: View) => void }) {
+function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => void; bag: number }) {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(14px,env(safe-area-inset-bottom))]" aria-label="Sections">
       <div className="mx-auto flex max-w-[360px] rounded-full bg-[#1E1B2E]/95 p-1.5 shadow-[0_12px_32px_rgba(30,27,46,0.35)] backdrop-blur-md">
@@ -634,6 +736,7 @@ function TabBar({ view, onTab }: { view: View; onTab: (v: View) => void }) {
               {on && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-white" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
               <span className={cn("relative flex items-center gap-1.5", on ? "text-[#1E1B2E]" : "text-white/75")}>
                 <Icon size={18} strokeWidth={2.3} /> {label}
+                {v === "checkout" && bag > 0 && <span className="rounded-full bg-[#C2185B] px-1.5 text-[11px] leading-[18px] text-white">{bag}</span>}
               </span>
             </button>
           );
@@ -647,9 +750,10 @@ function TabBar({ view, onTab }: { view: View; onTab: (v: View) => void }) {
 
 const LINES = ["Sketching your smile…", "Finding your best angle…", "Mixing the colors…", "Adding the sparkle…", "Drawing you twelve ways…", "Almost time for the big reveal…"];
 
-function Waiting({ k, making, account, name, setName, onSaved, onBack, onRetry }: {
-  k: string; making: Making; account: boolean; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; onBack: () => void; onRetry?: () => void;
+function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack, onRetry }: {
+  k: string; making: Making; account: boolean; mustSave?: boolean; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; onBack: () => void; onRetry?: () => void;
 }) {
+  const ready = !!making.sheet && making.phase !== "error";
   const [n, setN] = useState(25);
   const [line, setLine] = useState(0);
   const [saved, setSaved] = useState(false);
@@ -673,14 +777,22 @@ function Waiting({ k, making, account, name, setName, onSaved, onBack, onRetry }
             <p className={cn(FREDOKA, "text-[26px] font-semibold")}>Hmm, that one didn&apos;t work</p>
           ) : (
             <>
-              <motion.div key={n} initial={{ scale: 1.25, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} className={cn(FREDOKA, "text-[76px] font-bold leading-none text-[#C2185B] tabular-nums")}>
-                {n > 0 ? n : "✦"}
-              </motion.div>
-              <AnimatePresence mode="wait">
-                <motion.p key={n > 0 ? line : "x"} className="mt-1 text-[17px] font-bold text-[#4A4560]" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-                  {n > 0 ? LINES[line] : "Any second now…"}
+              {ready && mustSave ? (
+                <motion.p initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className={cn(FREDOKA, "text-[30px] font-bold leading-tight text-[#C2185B]")}>
+                  Your cartoon is ready!
                 </motion.p>
-              </AnimatePresence>
+              ) : (
+                <>
+                  <motion.div key={n} initial={{ scale: 1.25, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} className={cn(FREDOKA, "text-[76px] font-bold leading-none text-[#C2185B] tabular-nums")}>
+                    {n > 0 ? n : "✦"}
+                  </motion.div>
+                  <AnimatePresence mode="wait">
+                    <motion.p key={n > 0 ? line : "x"} className="mt-1 text-[17px] font-bold text-[#4A4560]" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
+                      {n > 0 ? LINES[line] : "Any second now…"}
+                    </motion.p>
+                  </AnimatePresence>
+                </>
+              )}
             </>
           )}
         </div>
@@ -692,9 +804,9 @@ function Waiting({ k, making, account, name, setName, onSaved, onBack, onRetry }
           </div>
         ) : !account && !saved ? (
           <section className="mt-5 rounded-[26px] bg-white/95 p-4 shadow-[0_10px_30px_rgba(30,27,46,0.08)]">
-            <h2 className={cn(FREDOKA, "text-[19px] font-semibold")}>Add your name to put it on your sheet</h2>
-            <p className="text-[13px] text-[#6B6580]">And your email so we can save your stickers and send your order.</p>
-            <ContactForm k={k} name={name} setName={setName} cta="Save my stickers" onSaved={(nm) => { setSaved(true); onSaved(nm); }} />
+            <h2 className={cn(FREDOKA, "text-[19px] font-semibold")}>{mustSave ? (ready ? "Add your name and email to see it" : "While we draw you: who's it for?") : "Add your name to put it on your sheet"}</h2>
+            <p className="text-[13px] text-[#6B6580]">{mustSave ? "Your name goes on top of your sheet, and your email keeps your stickers saved." : "And your email so we can save your stickers and send your order."}</p>
+            <ContactForm k={k} name={name} setName={setName} cta={mustSave ? (ready ? "Show me my stickers" : "Save and reveal when ready") : "Save my stickers"} onSaved={(nm) => { setSaved(true); onSaved(nm); }} />
           </section>
         ) : (
           <p className="mt-5 flex items-center justify-center gap-1.5 text-[15px] font-bold text-[#2E7D4F]">
@@ -884,14 +996,15 @@ function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeShee
 
 // ---------------------------------------------------------------- order bits
 
-function Stepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+function Stepper({ value, onChange, small }: { value: number; onChange: (n: number) => void; small?: boolean }) {
+  const b = small ? "h-9 w-9" : "h-11 w-11";
   return (
     <div className="flex items-center rounded-full bg-[#F4F0FA] p-1" role="group" aria-label="How many sheets">
-      <button onClick={() => onChange(value - 1)} disabled={value <= 1} aria-label="One fewer sheet" className="flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-sm disabled:opacity-40">
+      <button onClick={() => onChange(value - 1)} disabled={value <= 1} aria-label="One fewer sheet" className={cn("flex items-center justify-center rounded-full bg-white shadow-sm disabled:opacity-40", b)}>
         <Minus size={18} strokeWidth={2.6} />
       </button>
-      <motion.span key={value} initial={{ scale: 1.3 }} animate={{ scale: 1 }} className={cn(FREDOKA, "w-9 text-center text-[22px] font-bold tabular-nums")} aria-live="polite">{value}</motion.span>
-      <button onClick={() => onChange(value + 1)} disabled={value >= MAX_SHEETS} aria-label="One more sheet" className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1E1B2E] text-white shadow-sm disabled:opacity-40">
+      <motion.span key={value} initial={{ scale: 1.3 }} animate={{ scale: 1 }} className={cn(FREDOKA, "text-center font-bold tabular-nums", small ? "w-7 text-[18px]" : "w-9 text-[22px]")} aria-live="polite">{value}</motion.span>
+      <button onClick={() => onChange(value + 1)} disabled={value >= MAX_SHEETS} aria-label="One more sheet" className={cn("flex items-center justify-center rounded-full bg-[#1E1B2E] text-white shadow-sm disabled:opacity-40", b)}>
         <Plus size={18} strokeWidth={2.6} />
       </button>
     </div>
@@ -1129,7 +1242,7 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
   const [count, setCount] = useState<number | null>(null);
   const [flash, setFlash] = useState(false);
   const picks: Pick[] = [
-    ...STICKER_STYLES.map((t) => {
+    ...OFFERED_STYLES().map((t) => {
       const own = sheets.find((s) => s.look === t.id && s.hero)?.hero ?? null;
       return { id: t.id, label: t.name, img: own ?? `/styles/preview-${t.id}.webp`, opts: { style: t.id, label: t.name } };
     }),
@@ -1206,7 +1319,7 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
 
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))] pt-2">
-      <div className="relative mx-auto aspect-[4/5] max-h-[calc(100svh-360px)] w-auto max-w-full overflow-hidden rounded-[28px] bg-[#1E1B2E] shadow-[0_14px_40px_rgba(30,27,46,0.22)]">
+      <div className="relative mx-auto aspect-[4/5] max-h-[calc(100svh-450px)] w-auto max-w-full overflow-hidden rounded-[28px] bg-[#1E1B2E] shadow-[0_14px_40px_rgba(30,27,46,0.22)]">
         {!camErr && <video ref={videoRef} playsInline muted autoPlay onLoadedData={() => setReady(true)} className="h-full w-full -scale-x-100 object-cover" />}
         {camErr && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white">
@@ -1243,15 +1356,15 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
         <span className="text-[12px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left</span>
       </div>
       <div className="-mx-4 mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        <button onClick={onDesign} disabled={busy} className="flex w-[76px] shrink-0 flex-col items-center gap-1 disabled:opacity-50">
-          <span className="flex h-[76px] w-[76px] items-center justify-center rounded-2xl border-2 border-dashed border-[#C2185B] bg-[#FDE8EF] text-[#C2185B]">
-            <Mic size={28} />
-          </span>
-          <span className="text-center text-[11px] font-bold leading-tight">Design your own</span>
-        </button>
         {picks.map((x) => (
           <Tile key={x.id} label={x.label} img={x.img} art={TILE_ART[x.id]} active={sel === x.id} onClick={() => setSel(x.id)} />
         ))}
+        <button onClick={onDesign} disabled={busy} className="flex w-[76px] shrink-0 flex-col items-center gap-1 disabled:opacity-50">
+          <span className="flex h-[76px] w-[76px] items-center justify-center rounded-2xl border-2 border-dashed border-[#C2185B] bg-[#FDE8EF] text-[#C2185B]">
+            <Sparkles size={28} />
+          </span>
+          <span className="text-center text-[11px] font-bold leading-tight">Custom</span>
+        </button>
       </div>
     </main>
   );
