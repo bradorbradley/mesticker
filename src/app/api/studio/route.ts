@@ -12,6 +12,7 @@ import { giveToGuest, inviteCaption, makeInvite } from "@/lib/invites";
 import { giftForProject, giftStillFree } from "@/lib/gifts";
 import { meKey } from "@/lib/me-link";
 import { setSheetHidden } from "@/lib/studio";
+import { findPeople, getSheet, listSheets } from "@/lib/owner-search";
 import { finishPartySheet } from "@/lib/party-studio";
 import { artOn, decorArtKey, titleArtKey, composePartySheet, drawPartyArt } from "@/lib/party-sheet";
 import { decorIdeas, defaultTitle, partyTheme, PARTY_THEMES } from "@/lib/party-themes";
@@ -124,6 +125,7 @@ async function compose(projectId: number, withItems: boolean) {
  *  relayoutSheet {sheetId}: re-lay a guest's party-template sheet with the current layout (art kept)
  *  hideSheet {sheetId, hidden?=true}: hide/show a guest's sheet on their page
  *  giveToGuest {projectId, to (their /me link or order id), label?} → {sheetId, created, url}: the sheet on their page, to order
+ *  lookup {people?: query} | {sheets: {person?, query?, event?, limit?}} | {sheet: id}: the MCP owner look-ups (owner-search), for the studio
  *  redrawArt {projectId}: forget the party sheet's title + decor art so the next preview draws it fresh
  */
 export async function POST(req: NextRequest) {
@@ -133,6 +135,12 @@ export async function POST(req: NextRequest) {
   const pid = Number(b.projectId) || 0;
   try {
     switch (b.action) {
+      case "lookup": {
+        if (typeof b.people === "string") return NextResponse.json({ people: await findPeople(b.people) });
+        if (b.sheets && typeof b.sheets === "object") return NextResponse.json({ sheets: await listSheets(b.sheets as Parameters<typeof listSheets>[0]) });
+        if (typeof b.sheet === "string") return NextResponse.json({ sheet: await getSheet(b.sheet) });
+        return NextResponse.json({ error: "people, sheets or sheet" }, { status: 400 });
+      }
       case "state":
         return NextResponse.json(await dsState(pid || undefined));
       case "photo": {
