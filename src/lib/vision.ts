@@ -231,8 +231,14 @@ export async function suggestStickerIdeas(brief: string, n = 8): Promise<string[
         { role: "user", content: brief.slice(0, 1500) },
       ],
     });
-    const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as { ideas?: unknown };
-    return Array.isArray(j.ideas) ? j.ideas.filter((x): x is string => typeof x === "string").slice(0, n) : [];
+    const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as Record<string, unknown>;
+    // the list can come back under another key, or as objects ({idea: "..."}): take the text either way
+    const list = (Array.isArray(j.ideas) ? j.ideas : Object.values(j).find(Array.isArray)) ?? [];
+    const text = (x: unknown): string | null =>
+      typeof x === "string" ? x : x && typeof x === "object" ? ((Object.values(x).find((v) => typeof v === "string") as string | undefined) ?? null) : null;
+    const ideas = (list as unknown[]).map(text).filter((x): x is string => !!x?.trim()).slice(0, n);
+    if (!ideas.length) console.warn("[vision] suggestStickerIdeas: no ideas in", r.choices[0]?.message?.content?.slice(0, 300));
+    return ideas;
   } catch (e) {
     console.error("[vision] suggestStickerIdeas failed:", e);
     return [];
