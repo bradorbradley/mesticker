@@ -72,15 +72,18 @@ export async function finishPartySheet(id: number, title?: string | null, force 
   const theme = partyTheme(x.theme ?? "classic");
   const decor = x.decor ?? theme.decor;
 
+  const t0 = Date.now(), lap: Record<string, number> = {};
   const [stickers, titleArt, d0, d1] = await Promise.all([
     Promise.all([s.hero, ...(s.poses as string[])].map((u) => loadImageBuffer(u))),
     want ? art(titleKey(want, theme), titlePrompt(want, theme), "16:9") : Promise.resolve(null),
     art(decorKey(decor[0], theme), decorPrompt(decor[0], theme), "1:1"),
     art(decorKey(decor[1], theme), decorPrompt(decor[1], theme), "1:1"),
   ]);
+  lap.inputs = Date.now() - t0;
   // guest sheets keep the decor in the corners even before they add a name (the title drops in later)
   const sheet = await composePartySheet({ stickers, theme, art: { title: titleArt, decor: [d0, d1] }, decorInCorners: true });
 
+  lap.compose = Date.now() - t0;
   let frame = await cachedArt(frameKey(theme)).catch(() => null);
   if (!frame) {
     frame = await keep(await partyFrame(theme), "image/png");
@@ -90,8 +93,10 @@ export async function finishPartySheet(id: number, title?: string | null, force 
   const urlOf = new Map<Buffer, Promise<string>>();
   for (const p of sheet.pieces) if (!urlOf.has(p.png)) urlOf.set(p.png, keep(p.png, "image/png"));
   const [sheetUrl, urls] = await Promise.all([keep(picture, "image/jpeg"), Promise.all(sheet.pieces.map((p) => urlOf.get(p.png)!))]);
+  lap.upload = Date.now() - t0;
   const items = sheet.items.map((it, i) => ({ ...it, url: urls[i] }));
   await setSheetFinal(id, sheetUrl, items);
   await setSheetExtras(id, { frame, title: want });
+  console.log(`[party-studio] finish ${id} ms`, JSON.stringify({ ...lap, total: Date.now() - t0, pieces: sheet.pieces.length }));
   return sheetUrl;
 }
