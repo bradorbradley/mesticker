@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { linkOwner } from "@/lib/studio-guest";
-import { getStudioSheet, setSheetPose, studioOn, type StudioSheet } from "@/lib/studio";
+import { getStudioSheet, setSheetPose, studioOn } from "@/lib/studio";
 import { prefetchPending, sheetExtras } from "@/lib/me-account";
 import { drawPose, posePrompts } from "@/lib/sheet-poses";
 import { drawSticker, drawWithRefs, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
