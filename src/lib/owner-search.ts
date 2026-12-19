@@ -257,6 +257,19 @@ export async function listSheets(o: { person?: string | null; query?: string | n
   return hits.slice(0, limit);
 }
 
+/** A design-studio project's original photos: the ones picked on it, else the ones its drawings were made from. */
+async function projectPhotos(projectId: number, photoIds: number[]): Promise<string[]> {
+  const sql = getDb();
+  let ids = photoIds;
+  if (!ids.length) {
+    const gens = await sql`SELECT DISTINCT jsonb_array_elements(photo_ids)::bigint AS pid FROM ds_gens WHERE project_id = ${projectId} AND status = 'done'`;
+    ids = gens.map((g) => Number(g.pid));
+  }
+  if (!ids.length) return [];
+  const photos = await sql`SELECT id, url FROM ds_photos WHERE id = ANY(${ids})`;
+  return ids.map((pid) => photos.find((p) => Number(p.id) === pid)?.url as string | undefined).filter((u): u is string => !!u);
+}
+
 /** Everything about one sheet: every image needed to make a video from it. */
 export async function getSheet(id: string) {
   await ensureAccountTables();
@@ -303,7 +316,10 @@ export async function getSheet(id: string) {
       created: iso(r.created_at),
       sheet_image: (r.sheet_url as string) ?? null,
       print_frame: (r.frame as string) ?? null,
-      original_photos: [r.photo_url].filter(Boolean),
+      original_photos:
+        r.project_id != null && /\/sticker-/.test(String(r.photo_url))
+          ? await projectPhotos(Number(r.project_id), ((await sql`SELECT photo_ids FROM ds_projects WHERE id = ${Number(r.project_id)}`)[0]?.photo_ids as number[] ?? []).map(Number))
+          : [r.photo_url].filter(Boolean),
       main_sticker: (r.hero as string) ?? null,
       stickers: laid.length ? laid : [r.hero, ...poses].filter(Boolean),
       sticker_ideas: (r.ideas as string[]) ?? [],
@@ -318,7 +334,6 @@ export async function getSheet(id: string) {
     const [r] = await sql`SELECT * FROM ds_projects WHERE id = ${n}`;
     if (!r) return null;
     const photoIds = ((r.photo_ids as number[]) ?? []).map(Number);
-    const photos = photoIds.length ? await sql`SELECT id, url, label FROM ds_photos WHERE id = ANY(${photoIds})` : [];
     const stickers = stickersOf(r.items);
     const opts = (r.opts as { title?: string; theme?: string; decor?: string }) ?? {};
     const pages = await sql`SELECT id, order_id FROM studio_sheets WHERE project_id = ${n} AND NOT hidden ORDER BY created_at`;
@@ -334,7 +349,7 @@ export async function getSheet(id: string) {
       finished: !!r.final,
       sheet_image: (r.sheet_url as string) ?? null,
       print_frame: (r.frame as string) ?? null,
-      original_photos: photoIds.map((pid) => photos.find((p) => Number(p.id) === pid)?.url).filter(Boolean),
+      original_photos: await projectPhotos(n, photoIds),
       main_sticker: stickers[0] ?? null,
       stickers,
       given_to_pages: pages.map((p) => ({ id: `sheet:${p.id}`, page: page(String(p.order_id)) })),
