@@ -25,6 +25,8 @@ export interface StickerStyle {
   hero: string;
   /** the 11 other stickers */
   poses: string[];
+  /** kept for sheets already made in it, but no longer offered */
+  retired?: boolean;
 }
 
 const DIE_CUT =
@@ -118,7 +120,7 @@ export const STICKER_STYLES: StickerStyle[] = [
   },
   {
     id: "retro",
-    name: "Retro Rock '70s",
+    name: "Groovy",
     tile: "/styles/retro.webp",
     theme: "rock",
     decor: ["an electric guitar", "a yellow lightning bolt"],
@@ -143,6 +145,7 @@ export const STICKER_STYLES: StickerStyle[] = [
   },
   {
     id: "comic",
+    retired: true,
     name: "Comic Hero",
     tile: "/styles/comic.webp",
     theme: "comic",
@@ -168,6 +171,8 @@ export const STICKER_STYLES: StickerStyle[] = [
   },
 ];
 
+/** the styles offered on the page, in order */
+export const OFFERED_STYLES = () => STICKER_STYLES.filter((s) => !s.retired);
 export const styleById = (id: unknown) => STICKER_STYLES.find((s) => s.id === id);
 
 /** One pose sticker in a look (the same look as its main sticker). */

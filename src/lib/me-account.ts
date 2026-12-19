@@ -149,6 +149,19 @@ export async function latestOrderForPhone(phone: string): Promise<string | null>
   return r ? String(r.order_id) : null;
 }
 
+/** Their newest page for an email they gave us (at any event or on the site), or null. */
+export async function latestOrderForEmail(email: string): Promise<string | null> {
+  await ensureAccountTables();
+  const [r] = await getDb()`SELECT c.order_id FROM guest_creations c JOIN event_guests g ON g.id = c.guest_id WHERE lower(g.email) = lower(${email.trim()}) ORDER BY c.created_at DESC LIMIT 1`;
+  return r ? String(r.order_id) : null;
+}
+/** Every guest record with this email (one per event they signed up at), so their pages merge. */
+export async function guestIdsForEmail(email: string): Promise<string[]> {
+  await ensureAccountTables();
+  const rows = await getDb()`SELECT id FROM event_guests WHERE lower(email) = lower(${email.trim()})`;
+  return rows.map((r) => String(r.id));
+}
+
 // ---------------------------------------------------------------- login codes
 
 const hashCode = (phone: string, code: string) => createHash("sha256").update(`${phone}:${code}:${process.env.AUTH_SECRET ?? ""}`).digest("hex");

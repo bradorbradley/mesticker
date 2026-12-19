@@ -1,10 +1,10 @@
 import { notFound } from "next/navigation";
 import { orderFromKey } from "@/lib/me-link";
-import { creationsOf, getCreation, getGuest } from "@/lib/guests";
+import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
 import { SHEET_LIMIT, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { confirmStudioOrder } from "@/lib/studio-notify";
-import { contactOf, sheetsExtras, stylesOf } from "@/lib/me-account";
+import { contactOf, guestIdsForEmail, sheetsExtras, stylesOf } from "@/lib/me-account";
 import StickerHome, { type HomeSheet, type PartySheetCard } from "@/components/sticker-home";
 import { getGift, giftStillFree } from "@/lib/gifts";
 
@@ -16,7 +16,7 @@ export const metadata = { title: "Your stickers · MeSticker", robots: { index: 
  * Booth links open on their party sheet, invite links on the sheet made for them, and links from
  * mesticker.fun/make start drawing their first sheet right away.
  */
-export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string }> }) {
+export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string; tab?: string }> }) {
   const { k } = await params;
   const sp = await searchParams;
   // ?paid=cs_… after Stripe Checkout; ?paid=pi_…&payment_intent=pi_… after an in-page payment that needed a bank check
@@ -25,7 +25,9 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const creation = orderId ? await getCreation(orderId) : null;
   if (!orderId || !creation) notFound();
   const guest = creation.guestId ? await getGuest(creation.guestId) : null;
-  const all = guest ? await creationsOf(guest.id) : [creation];
+  // the same person at several events (one guest record each): all their party sheets on one page
+  const sameEmail = guest && hasEmail(guest.email) ? await guestIdsForEmail(guest.email).catch(() => [guest.id]) : guest ? [guest.id] : [];
+  const all = guest ? Array.from(new Map((await Promise.all(sameEmail.map((id) => creationsOf(id)))).flat().map((c) => [c.orderId, c])).values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [creation];
   const on = studioOn();
   const ownerId = guest?.id ?? `order:${orderId}`;
   const ownerIds = Array.from(new Set([ownerId, `order:${orderId}`]));
@@ -61,6 +63,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       left={left ? Math.max(0, left.allowed - left.used) : SHEET_LIMIT}
       paid={paidOk}
       start={!sheets.length && !party.length}
+      tab={sp.tab ?? null}
       landParty={creation.event !== "web" && creation.event !== "gift" && party.some((c) => c.orderId === orderId) ? orderId : null}
       gift={gift ? { from: gift.from, free: giftFree, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
     />

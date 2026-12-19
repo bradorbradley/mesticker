@@ -156,6 +156,9 @@ export default function LandingHero({ onStart }: LandingHeroProps) {
         >
           Free shipping in the US · ships in 3–5 days
         </motion.p>
+        <a href="/mine" className="mt-2 text-sm font-semibold text-muted-foreground">
+          Already made stickers? <span className="font-bold text-primary underline-offset-2 hover:underline">Log in</span>
+        </a>
       </div>
 
       {/* Style preview marquee */}
