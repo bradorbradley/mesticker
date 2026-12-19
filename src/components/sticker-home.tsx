@@ -1026,9 +1026,14 @@ function VersionCarousel({ versions, current, onUse, onDelete, onZoom }: {
     const el = box.current;
     const i = versions.findIndex((v) => v.id === current);
     if (el && i >= 0) {
-      // after layout (a new version just arrived), land exactly on its page
-      requestAnimationFrame(() => el.scrollTo({ left: i * el.clientWidth }));
+      // land exactly on its page, also once the page has laid out and the pictures have loaded
+      const go = () => {
+        el.scrollLeft = i * el.clientWidth;
+      };
+      go();
+      const ts = [60, 300, 900].map((ms) => setTimeout(go, ms));
       setPage(i);
+      return () => ts.forEach(clearTimeout);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [versions.length, current]);
