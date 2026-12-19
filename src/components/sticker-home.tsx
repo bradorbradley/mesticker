@@ -626,7 +626,14 @@ export default function StickerHome(p: Props) {
             {building ? (
               <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
             ) : image && versions.length > 1 ? (
-              <VersionCarousel versions={versions} current={cur!.id} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={() => setOverlay("zoom")} />
+              <>
+                <VersionCarousel versions={versions} current={cur!.id} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={() => setOverlay("zoom")} />
+                {cur && cur.look !== "gift" && (
+                  <button onClick={() => setDesign({ sheetId: cur.id })} className="mx-auto mt-3 flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-[#1E1B2E] shadow-sm ring-1 ring-black/5">
+                    <Sparkles size={15} className="text-[#C2185B]" /> Change something on it
+                  </button>
+                )}
+              </>
             ) : image ? (
               <div className="relative mx-auto w-full max-w-[360px]">
                 <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
