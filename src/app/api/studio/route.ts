@@ -13,6 +13,7 @@ import { giftForProject, giftStillFree } from "@/lib/gifts";
 import { meKey } from "@/lib/me-link";
 import { setSheetHidden } from "@/lib/studio";
 import { findPeople, getSheet, listSheets } from "@/lib/owner-search";
+import { getDb } from "@/lib/db";
 import { finishPartySheet } from "@/lib/party-studio";
 import { artOn, decorArtKey, titleArtKey, composePartySheet, drawPartyArt } from "@/lib/party-sheet";
 import { decorIdeas, defaultTitle, partyTheme, PARTY_THEMES } from "@/lib/party-themes";
@@ -135,6 +136,22 @@ export async function POST(req: NextRequest) {
   const pid = Number(b.projectId) || 0;
   try {
     switch (b.action) {
+      case "diagGuest": {
+        // owner-only, read-only: everything tied to one guest (or a name/email pattern) since a date
+        const sql = getDb();
+        const ids = Array.isArray(b.ids) ? (b.ids as unknown[]).map(String).slice(0, 20) : [];
+        const orders = Array.isArray(b.orders) ? (b.orders as unknown[]).map(String).slice(0, 20) : [];
+        const since = typeof b.since === "string" ? b.since : "2026-12-19T00:00:00Z";
+        const pat = typeof b.like === "string" ? `%${b.like}%` : "%__none__%";
+        const guests = await sql`SELECT id, email, name, created_at, updated_at FROM event_guests WHERE id = ANY(${ids}) OR email ILIKE ${pat} OR name ILIKE ${pat}`;
+        const creations = await sql`SELECT order_id, guest_id, event, photo_url, sticker_url, jsonb_array_length(sheets) AS sheets, created_at FROM guest_creations
+          WHERE guest_id = ANY(${ids}) OR order_id = ANY(${orders}) OR (created_at >= ${since} AND event = 'web') ORDER BY created_at`;
+        const sheets = await sql`SELECT id, guest_id, order_id, look, label, photo_url, hero IS NOT NULL AS has_hero, sheet_url IS NOT NULL AS has_sheet, hidden, active, group_id, project_id, created_at
+          FROM studio_sheets WHERE guest_id = ANY(${ids}) OR order_id = ANY(${orders}) OR created_at >= ${since} ORDER BY created_at`;
+        const photos = await sql`SELECT guest_id, url, created_at FROM studio_guest_photos WHERE guest_id = ANY(${ids}) OR created_at >= ${since} ORDER BY created_at`;
+        const chats = await sql`SELECT id, owner_id, order_id, jsonb_array_length(ui) AS msgs, created_at, updated_at FROM design_chats WHERE owner_id = ANY(${ids}) OR order_id = ANY(${orders}) OR created_at >= ${since} ORDER BY created_at`.catch(() => []);
+        return NextResponse.json({ guests, creations, sheets, photos, chats });
+      }
       case "lookup": {
         if (typeof b.people === "string") return NextResponse.json({ people: await findPeople(b.people) });
         if (b.sheets && typeof b.sheets === "object") return NextResponse.json({ sheets: await listSheets(b.sheets as Parameters<typeof listSheets>[0]) });
