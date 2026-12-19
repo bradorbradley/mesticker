@@ -9,6 +9,8 @@ import { linkOwner } from "@/lib/studio-guest";
 import { deckLook } from "@/lib/studio-themes";
 import { getStripe } from "@/lib/stripe";
 import { getGift, giftStillFree } from "@/lib/gifts";
+import { contactOf, setOrderInstagram, sheetExtras } from "@/lib/me-account";
+import { styleById } from "@/lib/sticker-styles";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 
 const okUrl = (u: unknown): u is string => {
@@ -62,6 +64,7 @@ export async function POST(req: NextRequest) {
   const items: QueueItem[] = [];
   const lines: { label: string; preview: string | null; qty: number }[] = [];
   let frame: string | null = null;
+  let sheetFrame: string | null = null;
   let count = 0;
   for (const line of cart.slice(0, MAX_SHEETS)) {
     const qty = Math.max(1, Math.min(MAX_SHEETS, Math.floor(Number(line.qty) || 1)));
@@ -84,7 +87,9 @@ export async function POST(req: NextRequest) {
       // the layout the server made when the sheet was finished (the phone's copy only as a fallback)
       const invited = !!gift?.sheetId && sheet.id === gift.sheetId;
       sheetItems = sheet.items?.length ? cleanItems(sheet.items, invited) : cleanItems(line.items);
-      label = sheet.label ?? deckLook(sheet.look)?.name ?? "Sheet";
+      label = sheet.label ?? styleById(sheet.look)?.name ?? deckLook(sheet.look)?.name ?? "Sheet";
+      // a party-template sheet prints with its trim
+      sheetFrame ??= (await sheetExtras(sheet.id).catch(() => null))?.frame ?? null;
       preview = sheet.sheetUrl ?? (okUrl(line.preview) ? line.preview : null);
     }
     if (!sheetItems) return NextResponse.json({ error: "Something's off with a sheet, try again" }, { status: 400 });
@@ -93,6 +98,7 @@ export async function POST(req: NextRequest) {
   }
   // the event's trim only fits booth sheets, an invite's trim only its designed sheet; a mixed bag prints without one
   if (gift?.sheetId && gift.frame && cart.every((l) => "sheet" in l && Number(l.sheet) === gift.sheetId)) frame = gift.frame;
+  else if (cart.every((l) => "sheet" in l) && sheetFrame) frame = sheetFrame;
   else if (!cart.every((l) => "party" in l)) frame = null;
   const sheets = count;
   const amount = sheetTotal(sheets);
@@ -112,5 +118,8 @@ export async function POST(req: NextRequest) {
     cancel_url: `${origin(req)}/me/${key}`,
   });
   await recordStudioOrder({ sessionId: session.id, guestId: o.ownerId, orderId: o.orderId, queueId, sheets, frame, preview: lines[0]?.preview ?? null, email: o.email, amount, items, lines });
+  // their Instagram (if they gave it), so the sticker video they DM us for matches this order
+  const ig = o.guestId ? (await contactOf(o.guestId).catch(() => null))?.instagram : null;
+  if (ig) await setOrderInstagram(session.id, ig).catch(() => {});
   return NextResponse.json({ url: session.url });
 }

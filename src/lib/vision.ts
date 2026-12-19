@@ -307,3 +307,43 @@ export async function transcribe(audio: Buffer, type: string): Promise<string> {
   const r = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file: await toFile(audio, `talk.${ext}`, { type }) });
   return r.text.trim();
 }
+
+/**
+ * A guest's own idea ("me as a 70s rock star with a motorcycle") turned into a saved sticker style
+ * that stays inside what makes a good sticker: cute, flattering, recognizable, one consistent look,
+ * no brand, character or celebrity names (described by look instead), family-friendly.
+ */
+export async function styleRecipe(idea: string, people: number, themeIds: string[]): Promise<{ name: string; theme: string; outfit: string; partyTheme: string; decor: [string, string]; poses: string[] }> {
+  const r = await openai.chat.completions.create({
+    model: "gpt-4o-mini",
+    max_tokens: 900,
+    temperature: 0.7,
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content: `You are the art director at MeSticker. A guest described the sticker sheet they want of ${people > 1 ? `the ${people} people in their photo` : "the person in their photo"}. Turn it into a sticker style that keeps their idea but always makes a GREAT sticker: cute, flattering (they look attractive and charming, never ugly, gross or scary), recognizable, fun and full of personality. Never name a brand, franchise, character, celebrity or trademark: describe the look instead (exact colors, costume, emblem shape, props). Family-friendly: no weapons that look real, no gore, nothing sexual, no alcohol or drugs for anyone who could be a child; cartoon action is fine.
+Reply JSON {"name": "...", "theme": "...", "outfit": "...", "partyTheme": "...", "decor": ["...","..."], "poses": ["...", ...]}:
+- name: 1-3 words for the style tile, e.g. "Space Explorer", "Tennis Ace".
+- theme: the mood, setting and props in visual words (under 40 words).
+- outfit: one consistent outfit worn in every sticker (under 30 words), matching the idea.
+- partyTheme: the sheet's trim colors, one of: ${themeIds.join(", ")}.
+- decor: 2 small objects for the sheet's corner stickers (under 10 words each), on theme, no text.
+- poses: exactly 11 different sticker poses (under 16 words each): funny expressions, actions and props on the theme, varied, each a single moment of the character.`,
+      },
+      { role: "user", content: idea.slice(0, 400) },
+    ],
+  });
+  const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as Record<string, unknown>;
+  const str = (v: unknown, d: string, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : d);
+  const decor = Array.isArray(j.decor) ? j.decor.filter((x): x is string => typeof x === "string").slice(0, 2) : [];
+  const poses = Array.isArray(j.poses) ? j.poses.filter((x): x is string => typeof x === "string" && !!x.trim()).slice(0, 11) : [];
+  return {
+    name: str(j.name, "My style", 30),
+    theme: str(j.theme, idea, 400),
+    outfit: str(j.outfit, "", 300),
+    partyTheme: themeIds.includes(String(j.partyTheme)) ? String(j.partyTheme) : "classic",
+    decor: [decor[0] ?? "a glossy pink star with little sparkles", decor[1] ?? "a shiny purple heart with a sparkle"],
+    poses,
+  };
+}

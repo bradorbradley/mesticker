@@ -1,0 +1,113 @@
+import { NextRequest, NextResponse, after } from "next/server";
+import { pageOwner } from "@/lib/studio-guest";
+import { addGuestPhoto, dropSheet, guestPhotos, reserveSheet, setSheetHero, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
+import { DEFAULT_STYLE_ID, customLook, styleById, type CustomStyle } from "@/lib/sticker-styles";
+import { PARTY_THEMES } from "@/lib/party-themes";
+import { drawSticker, studioSource } from "@/lib/studio-draw";
+import { getStyle, saveStyle, setSheetExtras, setStylePreview } from "@/lib/me-account";
+import { warmDecor, warmTitle } from "@/lib/party-studio";
+import { moderatePrompt } from "@/lib/moderation";
+import { uploadImage } from "@/lib/storage";
+import { getGuest } from "@/lib/guests";
+import { countPeople, styleRecipe } from "@/lib/vision";
+import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
+
+export const maxDuration = 120;
+
+const GENERIC_POSES = [
+  "laughing so hard they're crying", "too cool in sunglasses, arms crossed", "heart eyes, hands clasped", "jumping for joy, arms up",
+  "dramatic gasp, hands on cheeks", "flexing a bicep with a wink", "dancing mid-groove", "taking a selfie, peace sign",
+  "eating a giant slice of pizza", "sleepy, hugging a huge coffee mug", "blowing a kiss",
+];
+
+/**
+ * Start a sheet on the guest page: the main sticker is drawn now (the 11 poses next, one call
+ * each to /api/me/sheet/pose, then /api/me/finish lays out the party sheet).
+ * POST { k, style?: preset id, styleId?: saved style, idea?: their own words, photo?: data URL,
+ *        photoUrl?: one of theirs, title?: name on the sheet } → { sheet, left, style? }
+ * Their first sheet needs nothing; after that they need a phone or email on the account.
+ */
+export async function POST(req: NextRequest) {
+  if (!studioOn()) return NextResponse.json({ error: "Not available right now" }, { status: 503 });
+  if (!checkRateLimit(`me-make:${getClientIP(req)}`, 20, 3600_000).allowed) return NextResponse.json({ error: "Too many tries, take a break and come back" }, { status: 429 });
+  const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string };
+  const o = await pageOwner(b.k);
+  if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
+
+  const left0 = await sheetsLeft(o.ownerId);
+  if (left0.used >= 1 && !o.hasContact) return NextResponse.json({ error: "Add your number to save your stickers and make more", needAccount: true }, { status: 403 });
+  if (left0.used >= left0.allowed) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
+
+  // the look: a preset, one of their saved styles, or their own words (made into a saved style)
+  let preset = styleById(b.style ?? (b.styleId || b.idea ? undefined : DEFAULT_STYLE_ID));
+  let custom: CustomStyle | null = null;
+  let madeStyle = false;
+  if (!preset && b.styleId) custom = await getStyle(Number(b.styleId), o.ownerIds);
+  if (!preset && !custom && typeof b.idea === "string" && b.idea.trim()) {
+    const idea = b.idea.trim().slice(0, 400);
+    if (!(await moderatePrompt(idea)).allowed) return NextResponse.json({ error: "Let's keep it sticker-friendly. Try different words." }, { status: 400 });
+    try {
+      const r = await styleRecipe(idea, 1, PARTY_THEMES.map((t) => t.id));
+      if (!(await moderatePrompt(`${r.theme} ${r.outfit} ${r.poses.join(" ")}`)).allowed) return NextResponse.json({ error: "Let's keep it sticker-friendly. Try different words." }, { status: 400 });
+      const poses = r.poses.length >= 11 ? r.poses : r.poses.concat(GENERIC_POSES).slice(0, 11);
+      custom = await saveStyle(o.ownerId, { name: r.name, theme: r.theme, outfit: r.outfit, partyTheme: r.partyTheme, decor: r.decor, poses });
+      madeStyle = true;
+    } catch (e) {
+      console.error("[me/make] recipe", e);
+      return NextResponse.json({ error: "Something hiccuped, try that again?" }, { status: 502 });
+    }
+  }
+  if (!preset && !custom) preset = styleById(DEFAULT_STYLE_ID);
+
+  // the photo: a new one (saved), one of theirs, or the link's photo
+  const booth = (await studioPhoto(o.orderId).catch(() => null)) ?? o.creation.photoUrl;
+  let photoUrl: string | null = booth;
+  try {
+    if (typeof b.photo === "string" && b.photo.startsWith("data:image/")) {
+      photoUrl = await uploadImage((await studioSource(o.orderId, null, b.photo))!);
+      await addGuestPhoto(o.ownerId, photoUrl);
+    } else if (typeof b.photoUrl === "string" && b.photoUrl !== booth) {
+      const mine = new Set([...(await Promise.all(o.ownerIds.map((id) => guestPhotos(id)))).flat(), ...(await studioSheets(o.ownerId, o.orderId)).map((s) => s.photoUrl)]);
+      if (mine.has(b.photoUrl)) photoUrl = b.photoUrl;
+    }
+  } catch {
+    return NextResponse.json({ error: "Couldn't read that photo, try another" }, { status: 400 });
+  }
+  if (!photoUrl) return NextResponse.json({ error: "Take a selfie to start" }, { status: 400 });
+  const source = await studioSource(o.orderId, photoUrl).catch(() => null);
+  if (!source) return NextResponse.json({ error: "Couldn't read that photo, try another" }, { status: 400 });
+
+  const people = await countPeople(source).catch(() => 1);
+  const look = preset ? preset.prompt : customLook(custom!);
+  const poses = preset ? preset.poses : custom!.poses.map((p) => `${p}. Full body, just the character and their props.`);
+  const theme = preset ? preset.theme : custom!.partyTheme;
+  const decor = preset ? preset.decor : custom!.decor;
+  const guest = o.guestId ? await getGuest(o.guestId).catch(() => null) : null;
+  const title = (typeof b.title === "string" ? b.title.trim() : guest?.name?.split(" ")[0] ?? "").slice(0, 24) || null;
+  const id = await reserveSheet({ guestId: o.ownerId, orderId: o.orderId, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, ideas: poses });
+  if (id === null) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
+  await setSheetExtras(id, { theme, decor, title, styleId: custom?.id ?? null });
+  // the corner decor and the title logo get drawn while the stickers are
+  after(() => Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {}));
+
+  try {
+    const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable. Never leave anyone out.` : "";
+    const hero = await drawSticker(source, look + (preset ? preset.hero : " The main sticker: waving hello with a big happy smile, showing off the outfit.") + crowd);
+    await setSheetHero(id, hero);
+    if (custom && !custom.preview) {
+      await setStylePreview(custom.id, hero).catch(() => {});
+      custom = { ...custom, preview: hero };
+    }
+    const left = await sheetsLeft(o.ownerId);
+    return NextResponse.json({
+      sheet: { id, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, hero, poses: poses.map(() => null), ideas: poses, sheetUrl: null, createdAt: new Date().toISOString(), bonus: false, title, theme, styleId: custom?.id ?? null },
+      left: Math.max(0, left.allowed - left.used),
+      ...(madeStyle || custom ? { style: custom } : {}),
+    });
+  } catch (e) {
+    await dropSheet(id).catch(() => {});
+    const msg = e instanceof Error ? e.message : "";
+    console.error("[me/make]", e);
+    return NextResponse.json({ error: /safety|moderat|reject|refus/i.test(msg) ? "That one got blocked. Try a different photo or idea." : "Couldn't draw that one, try again (it didn't count)." }, { status: 502 });
+  }
+}

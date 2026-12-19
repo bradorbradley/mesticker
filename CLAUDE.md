@@ -88,3 +88,10 @@ npm run lint         # ESLint
 - Title + decor art: Gemini image on a white background, cut out with the white flood fill, kept on the project (`ds_projects.art`) so re-making doesn't redraw it.
 - Only ONE person per sticker unless the photo has several people; everyone in the photo appears in every sticker. Several studio photos of the same person: the project's "One person" switch (`opts.samePerson`) makes the extra photos likeness references only.
 - Studio default drawing style: "Chibi cartoon" (`DEFAULT_STUDIO_STYLE`), which never forces an outfit.
+
+### Guest page core loop (/make → /me/<key>) — `src/components/sticker-home.tsx`
+- Door B: mesticker.fun "Try it" → `/make` (selfie or upload, no style choice) → `/api/make` makes a "web" creation → `/me/<key>` draws the first sheet in the default "MeSticker" look. Door A: booth/invite links open `/me/<key>` on the sheet they already have.
+- Styles: `src/lib/sticker-styles.ts` (default, Chibi, Yellow Toon, Retro Rock '70s, Comic Hero; tiles in `public/styles/`). "Describe your own" (voice first, `/api/me/talk`, 2 turns) becomes a saved style (`studio_styles`) via `vision.styleRecipe`, always folded into the default caricature recipe.
+- A sheet = hero (`/api/me/make`) + 11 poses (`/api/me/sheet/pose`) laid out on the party template by `/api/me/finish` (`src/lib/party-studio.ts`; title/decor/trim art cached in `studio_art`). Title = their first name.
+- Account = phone (`event_guests.phone`), saved during the reveal (`/api/me/contact`); first sheet needs no account, more need one; 5 free sheets, +5 per paid order. Texts via `src/lib/sms.ts` (Twilio env; no-op when unset); `/mine` logs back in by texted code.
+- Prices: $10 / $18 for 2 / $27 for 3 (`studio-price.ts`). After checkout: follow + "Get your sticker video on Instagram" (ig.me DM, handle from NEXT_PUBLIC_IG_HANDLE); their IG handle is stored on `studio_orders.instagram`.

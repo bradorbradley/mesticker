@@ -1,16 +1,21 @@
 import { notFound } from "next/navigation";
 import { orderFromKey } from "@/lib/me-link";
-import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
+import { creationsOf, getCreation, getGuest } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
 import { SHEET_LIMIT, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { confirmStudioOrder } from "@/lib/studio-notify";
-import MeStudio from "@/components/me-studio";
+import { contactOf, sheetsExtras, stylesOf } from "@/lib/me-account";
+import StickerHome, { type HomeSheet, type PartySheetCard } from "@/components/sticker-home";
 import { getGift, giftStillFree } from "@/lib/gifts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your stickers · MeSticker", robots: { index: false, follow: false } };
 
-/** A guest's private page: their party sheets and the sheets they've made, plus a studio to make and order more. */
+/**
+ * A guest's private page: their sheet with Buy, other styles to try, and everything they've made.
+ * Booth links open on their party sheet, invite links on the sheet made for them, and links from
+ * mesticker.fun/make start drawing their first sheet right away.
+ */
 export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string }> }) {
   const { k } = await params;
   const { paid } = await searchParams;
@@ -20,31 +25,40 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const guest = creation.guestId ? await getGuest(creation.guestId) : null;
   const all = guest ? await creationsOf(guest.id) : [creation];
   const on = studioOn();
+  const ownerId = guest?.id ?? `order:${orderId}`;
+  const ownerIds = Array.from(new Set([ownerId, `order:${orderId}`]));
   const paidOk = paid ? await confirmStudioOrder(paid) : false;
-  const sheets = on ? await studioSheets(guest?.id ?? `order:${orderId}`, orderId).catch(() => []) : [];
-  const photos = on && guest ? await guestPhotos(guest.id).catch(() => []) : [];
-  const left = on && guest ? await sheetsLeft(guest.id).catch(() => null) : null;
+  const raw = on ? await studioSheets(ownerId, orderId).catch(() => []) : [];
+  const extras = on ? await sheetsExtras(raw.map((s) => s.id)).catch(() => new Map()) : new Map();
+  const sheets: HomeSheet[] = raw.map((s) => {
+    const x = extras.get(s.id);
+    return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x?.title ?? null, theme: x?.theme ?? null, styleId: x?.styleId ?? null, createdAt: s.createdAt };
+  });
+  const party: PartySheetCard[] = all
+    .filter((c) => c.event !== "web" && c.event !== "gift" && c.sheets[0])
+    .map((c) => ({ orderId: c.orderId, url: c.sheets[0], event: getPartyEvent(c.event)?.name ?? "Party sheet" }));
+  const photos = on ? (await Promise.all(ownerIds.map((id) => guestPhotos(id).catch(() => [])))).flat() : [];
+  const styles = on ? await stylesOf(ownerIds).catch(() => []) : [];
+  const left = on ? await sheetsLeft(ownerId).catch(() => null) : null;
+  const contact = guest ? await contactOf(guest.id).catch(() => null) : null;
   const gift = on ? await getGift(orderId).catch(() => null) : null;
   const giftFree = gift ? await giftStillFree(gift) : false;
+  const linkPhoto = (on ? await studioPhoto(orderId).catch(() => null) : null) ?? creation.photoUrl;
   return (
-    <MeStudio
-      gift={gift ? { from: gift.from, free: giftFree, name: gift.name, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
+    <StickerHome
       k={k}
       name={guest?.name?.split(" ")[0] ?? gift?.name ?? null}
-      hasAccount={!!guest && hasEmail(guest.email)}
-      photoUrl={(on ? await studioPhoto(orderId).catch(() => null) : null) ?? creation.photoUrl}
-      events={all.map((c) => ({
-        orderId: c.orderId,
-        event: getPartyEvent(c.event)?.name ?? "MeSticker booth",
-        date: c.createdAt,
-        sheets: c.sheets,
-        stickers: c.stickers,
-        hero: c.stickerUrl,
-      }))}
+      hasAccount={!!(contact?.phone || contact?.email)}
+      instagram={contact?.instagram ?? null}
+      linkPhoto={linkPhoto}
       sheets={sheets}
-      photos={photos}
+      party={party}
+      photos={Array.from(new Set(photos))}
+      styles={styles}
       left={left ? Math.max(0, left.allowed - left.used) : SHEET_LIMIT}
       paid={paidOk}
+      start={!sheets.length && !party.length}
+      gift={gift ? { from: gift.from, free: giftFree, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
     />
   );
 }

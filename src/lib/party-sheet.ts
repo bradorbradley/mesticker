@@ -87,7 +87,8 @@ export async function partyTag(theme: PartyTheme): Promise<Buffer> {
 
 const ART_MODEL = "gemini-3-pro-image";
 
-async function drawArt(prompt: string, aspect: string): Promise<Buffer> {
+/** One piece of art (title logo or decor) as a trimmed transparent PNG. */
+export async function drawArt(prompt: string, aspect: string): Promise<Buffer> {
   // Gemini draws the nicest lettering; OpenAI is the fallback (and the only one when Google is out of credit)
   let img: string | null = null;
   if (hasGemini()) {
