@@ -106,12 +106,14 @@ export async function updateProject(id: number, p: { name?: string; brief?: stri
   const sql = getDb();
   const cur = await getProject(id);
   if (!cur) return;
-  const sheetChanged = p.picks !== undefined || p.layout !== undefined;
+  // only a real change to the picks or layout un-finalizes the sheet (the page saves every field together)
+  const sheetChanged =
+    (p.picks !== undefined && JSON.stringify(p.picks) !== JSON.stringify(cur.picks)) || (p.layout !== undefined && (p.layout ?? null) !== (cur.layout ?? null));
   await sql`UPDATE ds_projects SET
     name = ${p.name ?? cur.name}, brief = ${p.brief !== undefined ? p.brief : cur.brief}, style = ${p.style !== undefined ? p.style : cur.style},
     photo_ids = ${JSON.stringify(p.photoIds ?? cur.photoIds)}::jsonb, picks = ${JSON.stringify(p.picks ?? cur.picks)}::jsonb,
     layout = ${p.layout !== undefined ? p.layout : cur.layout}, archived = ${p.archived ?? false}, ideas = ${JSON.stringify(p.ideas ?? cur.ideas)}::jsonb,
-    final = ${sheetChanged ? false : cur.final}, sheet_url = ${sheetChanged ? null : cur.sheetUrl}, items = ${sheetChanged ? null : JSON.stringify(cur.items)}::jsonb,
+    final = ${sheetChanged ? false : cur.final}, sheet_url = ${sheetChanged ? null : cur.sheetUrl}, items = ${sheetChanged ? null : JSON.stringify(cur.items)}::jsonb, frame = ${sheetChanged ? null : cur.frame},
     updated_at = NOW() WHERE id = ${id}`;
 }
 export async function setProjectSheet(id: number, sheetUrl: string, items: unknown[] | null, final: boolean, frame: string | null = null) {
