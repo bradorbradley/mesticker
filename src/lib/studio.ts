@@ -186,15 +186,18 @@ const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
   promptIdea: (r.prompt_idea as string) ?? null,
 });
 
-/** Finished sheets (hero drawn), newest first: theirs, plus the ready-made style sheets for this link. */
+/**
+ * Finished sheets (hero drawn), newest first: theirs, plus the ready-made style sheets for this link,
+ * plus sheets made for the link before it had an account (a gift or invite sheet keeps showing after they add their email).
+ */
 export async function studioSheets(ownerId: string, orderId: string): Promise<StudioSheet[]> {
   await ensure();
-  const rows = await getDb()`SELECT * FROM studio_sheets WHERE (guest_id = ${ownerId} OR (bonus AND order_id = ${orderId})) AND hero IS NOT NULL ORDER BY created_at DESC`;
+  const rows = await getDb()`SELECT * FROM studio_sheets WHERE (guest_id = ${ownerId} OR guest_id = ${`order:${orderId}`} OR (bonus AND order_id = ${orderId})) AND hero IS NOT NULL ORDER BY created_at DESC`;
   return rows.map((r) => sheetFrom(r as Record<string, unknown>));
 }
 export async function getStudioSheet(id: number, ownerId: string, orderId = ""): Promise<StudioSheet | null> {
   await ensure();
-  const [r] = await getDb()`SELECT * FROM studio_sheets WHERE id = ${id} AND (guest_id = ${ownerId} OR (bonus AND order_id = ${orderId}))`;
+  const [r] = await getDb()`SELECT * FROM studio_sheets WHERE id = ${id} AND (guest_id = ${ownerId} OR (${orderId} <> '' AND guest_id = ${`order:${orderId}`}) OR (bonus AND order_id = ${orderId}))`;
   return r ? sheetFrom(r as Record<string, unknown>) : null;
 }
 /** How many new sheets this guest may still make: the free ones plus more for each paid order. */

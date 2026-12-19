@@ -28,7 +28,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const giftFree = gift ? await giftStillFree(gift) : false;
   return (
     <MeStudio
-      gift={gift ? { from: gift.from, free: giftFree, name: gift.name } : null}
+      gift={gift ? { from: gift.from, free: giftFree, name: gift.name, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
       k={k}
       name={guest?.name?.split(" ")[0] ?? gift?.name ?? null}
       hasAccount={!!guest && hasEmail(guest.email)}
