@@ -6,6 +6,8 @@ import { SHEET_LIMIT, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioShee
 import { confirmStudioOrder } from "@/lib/studio-notify";
 import { contactOf, sheetsExtras, stylesOf } from "@/lib/me-account";
 import StickerHome, { type HomeSheet, type PartySheetCard } from "@/components/sticker-home";
+import { isStandard } from "@/lib/party-studio";
+import { sheetLayers } from "@/lib/sheet-layers";
 import { getGift, giftStillFree } from "@/lib/gifts";
 
 export const dynamic = "force-dynamic";
@@ -32,9 +34,15 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const paidOk = paid ? await confirmStudioOrder(paid, orderId) : false;
   const raw = on ? await studioSheets(ownerId, orderId).catch(() => []) : [];
   const extras = on ? await sheetsExtras(raw.map((s) => s.id)).catch(() => new Map()) : new Map();
+  const gift = on ? await getGift(orderId).catch(() => null) : null;
   const sheets: HomeSheet[] = raw.map((s) => {
     const x = extras.get(s.id);
-    return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x?.title ?? null, theme: x?.theme ?? null, styleId: x?.styleId ?? null, createdAt: s.createdAt };
+    const frame = x?.frame ?? (gift?.sheetId === s.id ? gift.frame ?? null : null);
+    const standard = isStandard(s.look, { theme: x?.theme ?? null, frame });
+    return {
+      id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x?.title ?? null, theme: x?.theme ?? null, styleId: x?.styleId ?? null, createdAt: s.createdAt,
+      standard, layers: standard ? sheetLayers(frame, s.items) : null,
+    };
   });
   const party: PartySheetCard[] = all
     .filter((c) => c.event !== "web" && c.event !== "gift" && c.sheets[0])
@@ -43,7 +51,6 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const styles = on ? await stylesOf(ownerIds).catch(() => []) : [];
   const left = on ? await sheetsLeft(ownerId).catch(() => null) : null;
   const contact = guest ? await contactOf(guest.id).catch(() => null) : null;
-  const gift = on ? await getGift(orderId).catch(() => null) : null;
   const giftFree = gift ? await giftStillFree(gift) : false;
   const linkPhoto = (on ? await studioPhoto(orderId).catch(() => null) : null) ?? creation.photoUrl;
   return (

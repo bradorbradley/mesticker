@@ -5,15 +5,18 @@ import { AddressElement, Elements, ExpressCheckoutElement, PaymentElement, useEl
 import { loadStripe, type Stripe, type StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js";
 import { ChevronDown, LoaderCircle, Lock } from "lucide-react";
 import { dollars } from "@/lib/studio-price";
+import { cn } from "@/lib/utils";
 
 const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const stripePromise: Promise<Stripe | null> = key ? loadStripe(key) : Promise.resolve(null);
 
 /**
- * The guest page's checkout, in place: Apple Pay / Google Pay / Link first (one tap, address and
- * email from the wallet), card + shipping address underneath. Mailed free in the US.
+ * The guest page's checkout, in place: what they're getting up top, then Apple Pay / Google Pay
+ * (one tap, address and email from the wallet), else a plain card form laid out in the order a
+ * person expects: where to mail it (address autocomplete, their name filled in), then the card.
+ * Mailed free in the US.
  */
-export default function SheetCheckout(p: { k: string; clientSecret: string; paymentIntentId: string; amount: number; sheets: number; email: string | null; onPaid: () => void }) {
+export default function SheetCheckout(p: { k: string; clientSecret: string; paymentIntentId: string; amount: number; sheets: number; email: string | null; name?: string | null; preview?: string | null; onPaid: () => void }) {
   return (
     <Elements
       stripe={stripePromise}
@@ -31,7 +34,7 @@ export default function SheetCheckout(p: { k: string; clientSecret: string; paym
   );
 }
 
-function Inner({ k, paymentIntentId, amount, sheets, email: knownEmail, onPaid }: { k: string; paymentIntentId: string; amount: number; sheets: number; email: string | null; onPaid: () => void }) {
+function Inner({ k, paymentIntentId, amount, sheets, email: knownEmail, name, preview, onPaid }: { k: string; paymentIntentId: string; amount: number; sheets: number; email: string | null; name?: string | null; preview?: string | null; onPaid: () => void }) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -86,6 +89,8 @@ function Inner({ k, paymentIntentId, amount, sheets, email: knownEmail, onPaid }
         return_url: returnUrl(),
         ...(email.trim() ? { receipt_email: email.trim() } : {}),
         ...(v ? { shipping: { name: v.name, address: { ...v.address, line2: v.address.line2 ?? undefined } } } : {}),
+        // the card form doesn't ask for a billing address again: it's the mailing address they just typed
+        ...(v ? { payment_method_data: { billing_details: { name: v.name, ...(email.trim() ? { email: email.trim() } : {}), address: { ...v.address, line2: v.address.line2 ?? "" } } } } : {}),
       },
     });
     if (error) {
@@ -95,8 +100,19 @@ function Inner({ k, paymentIntentId, amount, sheets, email: knownEmail, onPaid }
     else setBusy(false);
   };
 
+  const step = "flex items-center gap-2 text-[15px] font-extrabold text-[#1E1B2E]";
+  const num = "flex h-6 w-6 items-center justify-center rounded-full bg-[#1E1B2E] text-[12px] text-white";
   return (
     <div>
+      {/* what they're paying for */}
+      <div className="mb-3 flex items-center gap-3 rounded-2xl bg-[#FFF7EC] p-2.5">
+        {preview && <img src={preview} alt="" className="h-14 w-auto rounded-md bg-white shadow-sm ring-1 ring-black/5" />}
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="text-[15px] font-bold">{sheets} sticker sheet{sheets === 1 ? "" : "s"}</div>
+          <div className="text-[12px] font-semibold text-[#2E7D4F]">Free shipping · arrives in 3–7 days</div>
+        </div>
+        <div className="text-[18px] font-extrabold">{dollars(amount)}</div>
+      </div>
       <div className="min-h-[52px]">
         <ExpressCheckoutElement
           onConfirm={onExpress}
@@ -127,14 +143,16 @@ function Inner({ k, paymentIntentId, amount, sheets, email: knownEmail, onPaid }
 
       {card && (
         <form onSubmit={onCard} className="mt-3 space-y-3">
+          <p className={step}><span className={num}>1</span> Where should we mail your stickers?</p>
+          <AddressElement options={{ mode: "shipping", allowedCountries: ["US"], autocomplete: { mode: "automatic" }, ...(name ? { defaultValues: { name } } : {}) }} />
           {!knownEmail && (
             <label className="block text-[13px] font-bold text-[#1E1B2E]">
               Email for your receipt
               <input type="email" required autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" className="mt-1 h-11 w-full rounded-xl border border-[#E0DAE6] bg-white px-3 text-[16px] outline-none focus:border-[#C2185B]" />
             </label>
           )}
-          <AddressElement options={{ mode: "shipping", allowedCountries: ["US"] }} />
-          <PaymentElement options={{ layout: "tabs", wallets: { applePay: "never", googlePay: "never" } }} />
+          <p className={cn(step, "pt-1")}><span className={num}>2</span> Pay with card</p>
+          <PaymentElement options={{ layout: "tabs", wallets: { applePay: "never", googlePay: "never" }, fields: { billingDetails: { address: "never" } } }} />
           <button type="submit" disabled={busy || !stripe} className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1E1B2E] text-[17px] font-bold text-white disabled:opacity-60">
             {busy ? <LoaderCircle className="animate-spin" size={20} /> : <Lock size={17} />} Pay {dollars(amount)}
           </button>
