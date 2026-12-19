@@ -130,7 +130,7 @@ export default function StickerHome(p: Props) {
     setViewRaw(v);
   }, []);
   // the photo → cartoon slider plays for a sheet just made, or one opened from the library
-  const [revealFor, setRevealFor] = useState<number | string | null>(null);
+  const [, setRevealFor] = useState<number | string | null>(null);
   const [qty, setQty] = useState(1);
   // a first visit from the website starts straight on the countdown (no flash of an empty page)
   const [making, setMaking] = useState<Making | null>(() => (p.start && !p.sheets.length && !p.party.length ? { label: "MeSticker", preview: p.linkPhoto, phase: "hero", sheet: null } : null));
@@ -141,6 +141,7 @@ export default function StickerHome(p: Props) {
   const [design, setDesign] = useState<DesignOpen | null>(null);
   const [buying, setBuying] = useState(false);
   const pending = useRef<MakeOpts | null>(null);
+  const lastMake = useRef<MakeOpts | null>(null);
   const titleRef = useRef(name);
   titleRef.current = name;
   const accountRef = useRef(account);
@@ -148,11 +149,11 @@ export default function StickerHome(p: Props) {
   // checkout waits for their name and email (the reveal and the sheet never do)
   const [needInfo, setNeedInfo] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
-  const orderRef = useRef<HTMLDivElement>(null);
 
   // views live in the browser history, so the phone's back button works too
   const setView = useCallback((v: View) => {
     if (v === viewRef.current) return;
+    setError(null);
     setViewState(v);
     window.scrollTo({ top: 0 });
     window.history.pushState({ v }, "");
@@ -245,14 +246,16 @@ export default function StickerHome(p: Props) {
         await fill(r.sheet);
       } catch (e) {
         const err = e as Error & { needAccount?: boolean; limit?: boolean };
-        setMaking(null);
+        if (err.needAccount || err.limit) setMaking(null);
         if (err.needAccount) {
           pending.current = o;
           setAccount(false);
           return setOverlay("contact");
         }
         if (err.limit) return setOverlay("limit");
-        setError(err.message);
+        // never jump back silently: stay on the making screen with what went wrong and a Try again
+        lastMake.current = o;
+        setMaking((m) => ({ label: m?.label ?? o.label ?? "Your sheet", preview: m?.preview ?? o.preview ?? null, phase: "error", sheet: null, error: err.message || "Something hiccuped. Try again?" }));
       }
     },
     [left, madeAny, account, p.k, upsert, fill, setViewState]
@@ -282,8 +285,7 @@ export default function StickerHome(p: Props) {
   const buy = async (skipInfo = false) => {
     if (!image) return;
     if (!skipInfo && (!accountRef.current || !first(titleRef.current))) {
-      setNeedInfo(true);
-      return setTimeout(() => orderRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+      return setNeedInfo(true);
     }
     setBuying(true);
     setError(null);
@@ -303,7 +305,6 @@ export default function StickerHome(p: Props) {
         return;
       }
       setPay(r);
-      setTimeout(() => orderRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -353,7 +354,8 @@ export default function StickerHome(p: Props) {
             titleRef.current = nm;
           }
         }}
-        onBack={() => setMaking(null)}
+        onRetry={lastMake.current ? () => { const o = lastMake.current!; lastMake.current = null; make(o); } : undefined}
+        onBack={() => { setMaking(null); setError(null); if (lastMake.current) { lastMake.current = null; setView("create"); } }}
       />
     );
   }
@@ -408,7 +410,7 @@ export default function StickerHome(p: Props) {
       {overlay === "limit" && (
         <Panel onClose={() => setOverlay(null)} title="You've used your free sheets">
           <p className="text-[15px] text-[#4A4560]">Order a sheet and you unlock 5 more styles to try. Everything you made is saved under My stickers.</p>
-          <button onClick={() => { setOverlay(null); setView("checkout"); setTimeout(() => orderRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 60); }} disabled={!image} className="mt-4 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-60">
+          <button onClick={() => { setOverlay(null); setView("checkout"); }} disabled={!image} className="mt-4 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-60">
             Order this sheet
           </button>
         </Panel>
@@ -471,31 +473,33 @@ export default function StickerHome(p: Props) {
           )}
 
           {view === "checkout" && (
-        <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
+        <main className="mx-auto max-w-md px-4 pb-[calc(230px+env(safe-area-inset-bottom))]">
           {p.gift?.from && cur?.id === p.gift.sheetId && !building && (
             <p className="mb-2 flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#6B6580]">
               <Gift size={14} className="text-[#C2185B]" /> Made for you by {p.gift.from}{freeGift ? " · your first sheet is free" : ""}
             </p>
           )}
 
-          {/* the reveal: their photo → their cartoon */}
-          {shown?.hero && activePhoto && activePhoto !== shown.hero && (shown.id === fresh || shown.id === revealFor) && (
+          {/* top: their photo ↔ their cartoon (or just the big cartoon when there's no real photo) */}
+          {shown?.hero && (activePhoto && activePhoto !== shown.hero ? (
             <RevealCard key={`${shown.id}-${shown.hero}`} photo={activePhoto} hero={shown.hero} big={shown.id === fresh} name={first(name)} onPlayed={revealed} />
-          )}
-          {!shown && curParty?.photo && curParty.hero && revealFor === curParty.orderId && (
+          ) : (
+            <BigCartoon key={`c${shown.id}`} src={shown.hero} />
+          ))}
+          {!shown && curParty?.hero && (curParty.photo && curParty.photo !== curParty.hero ? (
             <RevealCard key={curParty.orderId} photo={curParty.photo} hero={curParty.hero} big={false} name={first(name)} onPlayed={revealed} />
-          )}
+          ) : (
+            <BigCartoon key={`p${curParty.orderId}`} src={curParty.hero} />
+          ))}
 
-          {/* the sheet: filling in, then the real one */}
-          <section ref={sheetRef} className="scroll-mt-[64px] pt-2" aria-label="Your sticker sheet">
+          {/* the whole sheet below it */}
+          <section ref={sheetRef} className="scroll-mt-[64px] pt-4" aria-label="Your sticker sheet">
             {building ? (
-              <>
-                <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
-              </>
+              <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
             ) : image ? (
-              <div className="relative mx-auto w-full max-w-[340px]">
+              <div className="relative mx-auto w-full max-w-[360px]">
                 <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
-                  <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="mx-auto aspect-[1170/2010] max-h-[calc(100svh-420px)] w-auto max-w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+                  <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
                 </button>
                 {p.gift?.videoUrl && cur?.id === p.gift.sheetId && (
                   <button onClick={() => setOverlay("video")} className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-[#1E1B2E]/85 px-3 py-1.5 text-[13px] font-bold text-white">
@@ -515,60 +519,55 @@ export default function StickerHome(p: Props) {
               </div>
             )}
           </section>
-
-          {/* order: how many, then pay right here */}
-          {(image || building) && (
-            <section ref={orderRef} className="scroll-mt-[64px] pt-3" aria-label="Order">
-              <div className="rounded-[26px] bg-white p-4 shadow-[0_8px_28px_rgba(30,27,46,0.08)] ring-1 ring-black/[0.04]">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className={cn(FREDOKA, "text-[20px] font-semibold leading-tight")}>{qty === 1 ? "Your sticker sheet" : `${qty} sticker sheets`}</p>
-                    <p className="text-[13px] text-[#6B6580]">Printed by us · mailed free in the US</p>
-                  </div>
-                  <Stepper value={qty} onChange={changeQty} />
-                </div>
-                <div className="mt-3 flex items-end justify-between border-t border-[#F1ECF5] pt-3">
-                  <div className="text-[13px] font-semibold text-[#2E7D4F]">
-                    {qty === 1 ? `2 for ${dollars(sheetTotal(2))} · save $2` : qty === 2 ? `Add 1 more: 3 for ${dollars(sheetTotal(3))}` : `You save ${dollars(qty * 1000 - sheetTotal(qty))}`}
-                  </div>
-                  <div className={cn(FREDOKA, "text-[30px] font-bold leading-none")}>{freeGift && qty === 1 ? "Free" : dollars(price)}</div>
-                </div>
-                {!pay && needInfo && (
-                  <div className="mt-3 rounded-2xl bg-[#FFF7EC] p-3">
-                    <p className={cn(FREDOKA, "text-[17px] font-semibold")}>Who&apos;s it for?</p>
-                    <p className="text-[13px] text-[#4A4560]">Your name goes on top of the sheet{account ? "." : ", and we'll email your order updates."}</p>
-                    {account ? (
-                      <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; setName(nm); setNeedInfo(false); buy(true); }} />
-                    ) : (
-                      <ContactForm k={p.k} name={name} setName={setName} cta="Continue to payment" onSaved={(nm) => { onContactSaved(nm); setNeedInfo(false); buy(true); }} />
-                    )}
-                  </div>
-                )}
-                {!pay && !needInfo && (
-                  <button
-                    onClick={() => buy()}
-                    disabled={buying || !image}
-                    className="mt-4 flex h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[18px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.35)] transition-transform active:scale-[0.99] disabled:opacity-60 disabled:shadow-none"
-                  >
-                    {buying ? <LoaderCircle className="animate-spin" size={20} /> : <ShoppingBag size={20} />}
-                    {!image ? "Finishing your sheet…" : freeGift && qty === 1 ? "Get it free" : `Order ${qty === 1 ? "my sheet" : `${qty} sheets`}`}
-                  </button>
-                )}
-                {pay && (
-                  <div className="mt-4">
-                    <SheetCheckout k={p.k} {...pay} email={p.email} onPaid={() => { setPay(null); setView("thanks"); }} />
-                  </div>
-                )}
-                {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
-              </div>
-            </section>
-          )}
-
         </main>
           )}
         </motion.div>
       </AnimatePresence>
-      {hasStuff && view !== "thanks" && <TabBar view={view} onTab={setView} />}
+
+      {/* the order bar: always there on Checkout, just above the tabs */}
+      {view === "checkout" && (image || building) && (
+        <section aria-label="Order" className="fixed inset-x-0 bottom-[calc(76px+max(14px,env(safe-area-inset-bottom)))] z-30 px-4">
+          <div className="mx-auto max-w-[360px] rounded-[24px] bg-white p-3 shadow-[0_10px_34px_rgba(30,27,46,0.22)] ring-1 ring-black/[0.05]">
+            <div className="flex items-center gap-2.5">
+              <Stepper value={qty} onChange={changeQty} />
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className={cn(FREDOKA, "text-[24px] font-bold")}>{freeGift && qty === 1 ? "Free" : dollars(price)}</div>
+                <div className="truncate text-[11px] font-semibold text-[#2E7D4F]">
+                  {qty === 1 ? `2 for ${dollars(sheetTotal(2))}` : qty === 2 ? `3 for ${dollars(sheetTotal(3))}` : `You save ${dollars(qty * 1000 - sheetTotal(qty))}`}
+                </div>
+              </div>
+              <button
+                onClick={() => buy()}
+                disabled={buying || !image}
+                className="flex h-[50px] shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#C2185B] px-4 text-[16px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.35)] active:scale-[0.99] disabled:opacity-60 disabled:shadow-none"
+              >
+                {buying ? <LoaderCircle className="animate-spin" size={18} /> : <ShoppingBag size={18} />}
+                {!image ? "Finishing…" : freeGift && qty === 1 ? "Get it free" : "Order"}
+              </button>
+            </div>
+            {error && !needInfo && !pay && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
+          </div>
+        </section>
+      )}
+      <AnimatePresence>
+        {(needInfo || pay) && (
+          <Panel onClose={() => { setNeedInfo(false); setPay(null); }} title={pay ? (qty === 1 ? "Pay for your sheet" : `Pay for ${qty} sheets`) : "Who's it for?"}>
+            {!pay && needInfo && (
+              <>
+                <p className="text-[14px] text-[#4A4560]">Your name goes on top of the sheet{account ? "." : ", and we'll email your order updates."}</p>
+                {account ? (
+                  <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; setName(nm); setNeedInfo(false); buy(true); }} />
+                ) : (
+                  <ContactForm k={p.k} name={name} setName={setName} cta="Continue to payment" onSaved={(nm) => { onContactSaved(nm); setNeedInfo(false); buy(true); }} />
+                )}
+              </>
+            )}
+            {pay && <SheetCheckout k={p.k} {...pay} email={p.email} onPaid={() => { setPay(null); setView("thanks"); }} />}
+            {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
+          </Panel>
+        )}
+      </AnimatePresence>
+      {hasStuff && <TabBar view={view} onTab={setView} />}
       <AnimatePresence>
         {design && (
           <DesignChat
@@ -584,7 +583,6 @@ export default function StickerHome(p: Props) {
               setPay(null);
               setFresh(null);
               setView("checkout");
-              setTimeout(() => orderRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
             }}
             onAccount={() => setOverlay("contact")}
             onClose={() => setDesign(null)}
@@ -649,8 +647,8 @@ function TabBar({ view, onTab }: { view: View; onTab: (v: View) => void }) {
 
 const LINES = ["Sketching your smile…", "Finding your best angle…", "Mixing the colors…", "Adding the sparkle…", "Drawing you twelve ways…", "Almost time for the big reveal…"];
 
-function Waiting({ k, making, account, name, setName, onSaved, onBack }: {
-  k: string; making: Making; account: boolean; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; onBack: () => void;
+function Waiting({ k, making, account, name, setName, onSaved, onBack, onRetry }: {
+  k: string; making: Making; account: boolean; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; onBack: () => void; onRetry?: () => void;
 }) {
   const [n, setN] = useState(25);
   const [line, setLine] = useState(0);
@@ -689,7 +687,8 @@ function Waiting({ k, making, account, name, setName, onSaved, onBack }: {
         {failed ? (
           <div className="mt-5 rounded-3xl bg-white p-4 text-center shadow-sm">
             <p className="text-[15px] text-[#4A4560]">{making.error ?? "Something hiccuped."}</p>
-            <button onClick={onBack} className="mt-3 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white">Back</button>
+            {onRetry && <button onClick={onRetry} className="mt-3 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white">Try again</button>}
+            <button onClick={onBack} className={cn("mt-2.5 h-12 w-full rounded-2xl font-bold", onRetry ? "border-2 border-[#E2DCEB] bg-white text-[#1E1B2E]" : "bg-[#C2185B] text-white")}>Back</button>
           </div>
         ) : !account && !saved ? (
           <section className="mt-5 rounded-[26px] bg-white/95 p-4 shadow-[0_10px_30px_rgba(30,27,46,0.08)]">
@@ -780,6 +779,17 @@ function Confetti() {
 }
 
 // ---------------------------------------------------------------- the reveal
+
+/** No real photo to compare with: just their big cartoon. */
+function BigCartoon({ src }: { src: string }) {
+  return (
+    <section className="pt-3" aria-label="Your cartoon">
+      <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 200, damping: 18 }} className="mx-auto aspect-square w-full max-w-[360px] overflow-hidden rounded-[28px] border-[5px] border-white bg-[#FFF1F6] shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
+        <img src={src} alt="Your cartoon" className="h-full w-full object-contain p-3" />
+      </motion.div>
+    </section>
+  );
+}
 
 function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero: string; big: boolean; name: string; onPlayed: () => void }) {
   const [side, setSide] = useState(0);
@@ -900,7 +910,7 @@ function Thanks({ k, image, instagram, onMore }: { k: string; image: string | nu
     } catch {}
   };
   return (
-    <main className="relative mx-auto max-w-md overflow-hidden px-4 pb-10">
+    <main className="relative mx-auto max-w-md overflow-hidden px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
       <Confetti />
       <div className="relative z-10 pt-6 text-center">
         <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 220, damping: 12 }} className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#2E7D4F] text-white">
@@ -1068,13 +1078,13 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount }: {
   onOpen: (c: Current) => void; onNew: () => void; onAccount: () => void;
 }) {
   const cards = [
-    ...sheets.map((s) => ({ key: `s${s.id}`, c: { kind: "sheet" as const, id: s.id }, photo: s.photoUrl || s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl })),
-    ...party.map((x) => ({ key: `p${x.orderId}`, c: { kind: "party" as const, orderId: x.orderId }, photo: x.photo || x.url, label: x.event, sheet: x.url })),
+    ...sheets.map((s) => ({ key: `s${s.id}`, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl })),
+    ...party.map((x) => ({ key: `p${x.orderId}`, c: { kind: "party" as const, orderId: x.orderId }, photo: x.hero || x.url, label: x.event, sheet: x.url })),
   ];
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
       <h1 className={cn(FREDOKA, "pt-3 text-[30px] font-bold")}>Library</h1>
-      <p className="text-[14px] text-[#6B6580]">Every photo you&apos;ve turned into stickers. Tap one to see it and order the sheet.</p>
+      <p className="text-[14px] text-[#6B6580]">Everything you&apos;ve turned into stickers. Tap one to see it and order the sheet.</p>
       {!account && (
         <button onClick={onAccount} className="mt-4 w-full rounded-2xl bg-[#1E1B2E] p-3.5 text-left text-white">
           <span className="block font-bold">Save your stickers</span>
@@ -1091,7 +1101,7 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount }: {
             transition={{ delay: Math.min(i, 10) * 0.03 }}
             className="group relative overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-1 ring-black/5 active:scale-[0.98]"
           >
-            <img src={x.photo} alt="" className="aspect-[4/5] w-full object-cover" />
+            <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-[#FFF1F6] object-contain p-2" />
             {x.sheet && <img src={x.sheet} alt="" className="absolute bottom-9 right-2 w-[30%] rotate-3 rounded-md bg-white shadow-md ring-2 ring-white" />}
             <span className="block truncate px-2.5 py-2 text-[13px] font-bold">{x.label}</span>
           </motion.button>

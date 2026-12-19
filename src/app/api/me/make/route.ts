@@ -111,6 +111,9 @@ export async function POST(req: NextRequest) {
     await dropSheet(id).catch(() => {});
     const msg = e instanceof Error ? e.message : "";
     console.error("[me/make]", e);
+    // out of image credit (or rate-limited): say so kindly, it isn't their photo
+    if (/credit|quota|429|rate limit/i.test(msg) || (e as { status?: number })?.status === 429)
+      return NextResponse.json({ error: "Our sticker artist is taking a quick break. Please try again in a few minutes (it didn't count)." }, { status: 503 });
     return NextResponse.json({ error: /safety|moderat|reject|refus/i.test(msg) ? "That one got blocked. Try a different photo or idea." : "Couldn't draw that one, try again (it didn't count)." }, { status: 502 });
   }
 }
