@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, Check, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
+import { Camera, Check, ChevronLeft, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import SheetCheckout from "@/components/sheet-checkout";
 import DesignChat, { type DesignOpen } from "@/components/design-chat";
@@ -42,8 +42,9 @@ interface Props {
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
 type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null; versionOf?: number; feedback?: string };
 interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
-type View = "checkout" | "create" | "library" | "thanks";
-const TABS: View[] = ["checkout", "create", "library"];
+type View = "library" | "create" | "shop" | "thanks";
+/** left to right: Library · Create (make it and see it) · Shop (the bag and paying) */
+const TABS: View[] = ["library", "create", "shop"];
 interface Pay { clientSecret: string; paymentIntentId: string; amount: number; sheets: number }
 /** one sheet in the bag */
 interface BagLine { key: string; sheet?: number; party?: string; qty: number; label: string; preview: string | null }
@@ -129,7 +130,9 @@ export default function StickerHome(p: Props) {
     if (p.party[0]) return { kind: "party", orderId: p.party[0].orderId };
     return null;
   });
-  const [view, setViewRaw] = useState<View>(p.paid ? "thanks" : p.tab === "create" ? "create" : p.tab === "library" ? "library" : "checkout");
+  const [view, setViewRaw] = useState<View>(p.paid ? "thanks" : p.tab === "library" ? "library" : p.tab === "shop" || p.tab === "checkout" ? "shop" : "create");
+  // Create shows the camera (to make a new one) or the sheet being looked at
+  const [snap, setSnap] = useState(p.tab === "create");
   const [dir, setDir] = useState(0); // which way the tabs slide
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -149,7 +152,6 @@ export default function StickerHome(p: Props) {
   const [pay, setPay] = useState<Pay | null>(null);
   // the bag: several sheets (any mix, any quantities) in one checkout, kept on this phone
   const [bag, setBag] = useState<BagLine[]>([]);
-  const [bagOpen, setBagOpen] = useState(false);
   const payCart = useRef<{ sheet?: number; party?: string; qty: number }[] | null>(null);
   useEffect(() => {
     try {
@@ -195,7 +197,7 @@ export default function StickerHome(p: Props) {
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       const v = (e.state as { v?: View } | null)?.v;
-      setViewState(v && (TABS.includes(v) || v === "thanks") ? v : "checkout");
+      setViewState(v && (TABS.includes(v) || v === "thanks") ? v : "create");
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -213,6 +215,8 @@ export default function StickerHome(p: Props) {
   const madeAny = sheets.some((s) => s.look !== "gift");
   // the tab bar shows once they have something to look at
   const hasStuff = finished.length > 0 || p.party.length > 0 || !!making;
+  const hasSheet = !!(image || building || cur || curParty);
+  const showCamera = snap || !hasSheet;
 
   // ---------------------------------------------------------------- drawing a sheet
 
@@ -266,7 +270,8 @@ export default function StickerHome(p: Props) {
       }
       setOverlay(null);
       setPay(null);
-      setViewState("checkout");
+      setViewState("create");
+      setSnap(false);
       window.scrollTo({ top: 0 });
       setMaking({ label: o.label ?? "Your sheet", preview: o.preview ?? null, phase: "hero", sheet: null });
       try {
@@ -365,7 +370,7 @@ export default function StickerHome(p: Props) {
   useEffect(() => {
     if (wantOrder && image && !making) {
       setWantOrder(false);
-      buy();
+      orderThis();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantOrder, image, making]);
@@ -379,6 +384,15 @@ export default function StickerHome(p: Props) {
   const curLine = (): BagLine | null =>
     cur?.sheetUrl ? { key: `s${cur.id}`, sheet: cur.id, qty, label: cur.label ?? styleById(cur.look)?.name ?? "Sheet", preview: cur.sheetUrl }
     : curParty ? { key: `p${curParty.orderId}`, party: curParty.orderId, qty, label: curParty.event, preview: curParty.url } : null;
+
+  /** Order this sheet: into the bag (this many), then to Shop to pay */
+  const orderThis = () => {
+    const l = curLine();
+    if (!l) return;
+    setBag((b) => (b.some((x) => x.key === l.key) ? b.map((x) => (x.key === l.key ? { ...x, qty: l.qty } : x)) : [...b, l]));
+    setQty(1);
+    setView("shop");
+  };
 
   const addToBag = () => {
     const l = curLine();
@@ -422,7 +436,6 @@ export default function StickerHome(p: Props) {
         return;
       }
       paidBag.current = !!lines;
-      setBagOpen(false);
       setPay(r);
     } catch (e) {
       setError((e as Error).message);
@@ -538,7 +551,7 @@ export default function StickerHome(p: Props) {
       {overlay === "limit" && (
         <Panel onClose={() => setOverlay(null)} title="You've used your free sheets">
           <p className="text-[15px] text-[#4A4560]">Order a sheet and you unlock 5 more styles to try. Everything you made is saved under My stickers.</p>
-          <button onClick={() => { setOverlay(null); setView("checkout"); }} disabled={!image} className="mt-4 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-60">
+          <button onClick={() => { setOverlay(null); setSnap(false); setView("create"); }} disabled={!image} className="mt-4 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-60">
             Order this sheet
           </button>
         </Panel>
@@ -574,14 +587,15 @@ export default function StickerHome(p: Props) {
                 setPay(null);
                 setFresh(null);
                 setRevealFor(c?.kind === "sheet" ? c.id : c?.kind === "party" ? c.orderId : null);
-                setView("checkout");
+                setSnap(false);
+                setView("create");
               }}
-              onNew={() => setView("create")}
+              onNew={() => { setSnap(true); setView("create"); }}
               onAccount={() => setOverlay("contact")}
             />
           )}
 
-          {view === "create" && (
+          {view === "create" && showCamera && (
             <Create
               left={left}
               sheets={sheets}
@@ -589,6 +603,7 @@ export default function StickerHome(p: Props) {
               busy={!!making}
               onShot={(data, o) => make({ ...o, photo: data, preview: data })}
               onDesign={() => setDesign({ photoUrl: activePhoto })}
+              onBack={hasSheet ? () => setSnap(false) : undefined}
             />
           )}
 
@@ -597,12 +612,17 @@ export default function StickerHome(p: Props) {
               k={p.k}
               image={image}
               instagram={p.instagram}
-              onMore={() => setView("create")}
+              onMore={() => { setSnap(true); setView("create"); }}
             />
           )}
 
-          {view === "checkout" && (
+          {view === "create" && !showCamera && (
         <main className="mx-auto max-w-md px-4 pb-[calc(270px+env(safe-area-inset-bottom))]">
+          <div className="flex justify-end pt-1">
+            <button onClick={() => setSnap(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-bold shadow-sm ring-1 ring-black/5">
+              <Camera size={15} /> New photo
+            </button>
+          </div>
           {p.gift?.from && cur?.id === p.gift.sheetId && !building && (
             <p className="mb-2 flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#6B6580]">
               <Gift size={14} className="text-[#C2185B]" /> Made for you by {p.gift.from}{freeGift ? " · your first sheet is free" : ""}
@@ -653,18 +673,60 @@ export default function StickerHome(p: Props) {
             ) : (
               <div className="flex flex-col items-center gap-3 py-16 text-center">
                 <p className={cn(FREDOKA, "text-2xl font-semibold")}>Let&apos;s make your sheet</p>
-                <button onClick={() => setView("create")} className="h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">Take a selfie</button>
+                <button onClick={() => setSnap(true)} className="h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">Take a selfie</button>
               </div>
             )}
           </section>
 
         </main>
           )}
+
+          {view === "shop" && (
+            <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
+              <h1 className={cn(FREDOKA, "pt-3 text-[30px] font-bold")}>Shop</h1>
+              <p className="text-[14px] text-[#6B6580]">Printed by us and mailed free in the US. The more sheets, the better the price.</p>
+              {bag.length === 0 ? (
+                <div className="mt-6 rounded-[24px] bg-white p-6 text-center shadow-sm ring-1 ring-black/5">
+                  <ShoppingBag className="mx-auto text-[#C2185B]" size={34} />
+                  <p className="mt-2 text-[16px] font-bold">Your bag is empty</p>
+                  <p className="text-[14px] text-[#6B6580]">Open a sheet in Create and tap Add to bag or Order this sheet.</p>
+                  <button onClick={() => setView("create")} className="mt-4 h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">Go to Create</button>
+                </div>
+              ) : (
+                <div className="mt-4 rounded-[24px] bg-white p-4 shadow-sm ring-1 ring-black/5">
+                  <ul className="divide-y divide-[#F1ECF5]">
+                    {bag.map((l) => (
+                      <li key={l.key} className="flex items-center gap-3 py-2.5">
+                        {l.preview ? <img src={l.preview} alt="" className="h-20 w-[47px] shrink-0 rounded-md bg-white object-contain shadow-sm ring-1 ring-black/5" /> : <span className="h-20 w-[47px] rounded-md bg-[#F4F0FA]" />}
+                        <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{l.label}</span>
+                        <Stepper small value={l.qty} onChange={(n) => setBag((b) => b.map((x) => (x.key === l.key ? { ...x, qty: Math.max(1, Math.min(MAX_SHEETS, n)) } : x)))} />
+                        <button onClick={() => setBag((b) => b.filter((x) => x.key !== l.key))} aria-label={`Remove ${l.label}`} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F2F7]"><X size={16} /></button>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-2 flex items-end justify-between border-t border-[#F1ECF5] pt-3">
+                    <div className="text-[13px] font-semibold text-[#2E7D4F]">
+                      {bagQty(bag)} {bagQty(bag) === 1 ? "sheet" : "sheets"}{bagQty(bag) > 1 ? ` · you save ${dollars(bagQty(bag) * 1000 - sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}` : " · add 1 more: 2 for $18"}
+                    </div>
+                    <div className={cn(FREDOKA, "text-[28px] font-bold leading-none")}>{dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}</div>
+                  </div>
+                  {bagQty(bag) > MAX_SHEETS && <p className="mt-1 text-[12px] text-[#A3124B]">Up to {MAX_SHEETS} sheets per order.</p>}
+                  <button onClick={() => buy(bag)} disabled={buying || bagQty(bag) > MAX_SHEETS} className="mt-3 flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white disabled:opacity-60">
+                    {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Check out · {dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}
+                  </button>
+                  {error && !needInfo && !pay && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
+                </div>
+              )}
+              <button onClick={() => setView("create")} className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-[#E2DCEB] bg-white text-[15px] font-bold">
+                <Plus size={17} /> Add another sheet
+              </button>
+            </main>
+          )}
         </motion.div>
       </AnimatePresence>
 
-      {/* the order bar: always there on Checkout, just above the tabs */}
-      {view === "checkout" && (image || building) && (
+      {/* the order bar: under the sheet on Create, just above the tabs */}
+      {view === "create" && !showCamera && (image || building) && (
         <section aria-label="Order" className="fixed inset-x-0 bottom-[calc(76px+max(14px,env(safe-area-inset-bottom)))] z-30 px-4">
           <div className="mx-auto max-w-[360px] rounded-[24px] bg-white p-3 shadow-[0_10px_34px_rgba(30,27,46,0.22)] ring-1 ring-black/[0.05]">
             <div className="flex items-center gap-2.5">
@@ -675,7 +737,7 @@ export default function StickerHome(p: Props) {
                   {qty === 1 ? `2 for ${dollars(sheetTotal(2))}` : qty === 2 ? `3 for ${dollars(sheetTotal(3))}` : `You save ${dollars(qty * 1000 - sheetTotal(qty))}`}
                 </div>
               </div>
-              <button onClick={() => setBagOpen(true)} className="relative flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#F4F0FA] px-3 text-[14px] font-bold" aria-label={`Your bag, ${bagQty(bag)} sheets`}>
+              <button onClick={() => setView("shop")} className="relative flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#F4F0FA] px-3 text-[14px] font-bold" aria-label={`Your bag, ${bagQty(bag)} sheets`}>
                 <ShoppingBag size={17} /> Bag
                 {bag.length > 0 && <span className="rounded-full bg-[#C2185B] px-1.5 text-[11px] leading-[18px] text-white">{bagQty(bag)}</span>}
               </button>
@@ -685,15 +747,15 @@ export default function StickerHome(p: Props) {
                 {added ? <><Check size={17} /> Added</> : <><Plus size={17} /> Add to bag</>}
               </button>
               <button
-                onClick={() => (image ? buy() : setWantOrder(true))}
+                onClick={() => (image ? orderThis() : setWantOrder(true))}
                 disabled={buying || wantOrder || (!image && making?.phase !== "finishing")}
                 className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#C2185B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.35)] active:scale-[0.99] disabled:opacity-60 disabled:shadow-none"
               >
-                {buying && !bagOpen ? <LoaderCircle className="animate-spin" size={17} /> : <ShoppingBag size={17} />}
+                {buying ? <LoaderCircle className="animate-spin" size={17} /> : <ShoppingBag size={17} />}
                 {wantOrder ? "Getting it ready…" : !image ? (making?.phase === "finishing" ? "Order this sheet" : "Drawing…") : freeGift && qty === 1 ? "Get it free" : "Order this sheet"}
               </button>
             </div>
-            {error && !needInfo && !pay && !bagOpen && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
+            {error && !needInfo && !pay && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
           </div>
         </section>
       )}
@@ -720,37 +782,6 @@ export default function StickerHome(p: Props) {
               </>
             )}
             {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
-          </Panel>
-        )}
-        {bagOpen && !needInfo && !pay && (
-          <Panel onClose={() => setBagOpen(false)} title="Your bag">
-            {bag.length === 0 ? (
-              <p className="py-6 text-center text-[15px] text-[#6B6580]">Your bag is empty. Tap <b>Add to bag</b> under any sheet.</p>
-            ) : (
-              <>
-                <ul className="divide-y divide-[#F1ECF5]">
-                  {bag.map((l) => (
-                    <li key={l.key} className="flex items-center gap-3 py-2.5">
-                      {l.preview ? <img src={l.preview} alt="" className="h-16 w-[38px] shrink-0 rounded-md bg-white object-contain shadow-sm ring-1 ring-black/5" /> : <span className="h-16 w-[38px] rounded-md bg-[#F4F0FA]" />}
-                      <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{l.label}</span>
-                      <Stepper small value={l.qty} onChange={(n) => setBag((b) => b.map((x) => (x.key === l.key ? { ...x, qty: Math.max(1, Math.min(MAX_SHEETS, n)) } : x)))} />
-                      <button onClick={() => setBag((b) => b.filter((x) => x.key !== l.key))} aria-label={`Remove ${l.label}`} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F2F7]"><X size={16} /></button>
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-2 flex items-end justify-between border-t border-[#F1ECF5] pt-3">
-                  <div className="text-[13px] font-semibold text-[#2E7D4F]">
-                    {bagQty(bag)} {bagQty(bag) === 1 ? "sheet" : "sheets"}{bagQty(bag) > 1 ? ` · you save ${dollars(bagQty(bag) * 1000 - sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}` : " · add 1 more: 2 for $18"}
-                  </div>
-                  <div className={cn(FREDOKA, "text-[28px] font-bold leading-none")}>{dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}</div>
-                </div>
-                {bagQty(bag) > MAX_SHEETS && <p className="mt-1 text-[12px] text-[#A3124B]">Up to {MAX_SHEETS} sheets per order.</p>}
-                <button onClick={() => buy(bag)} disabled={buying || bagQty(bag) > MAX_SHEETS} className="mt-3 flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white disabled:opacity-60">
-                  {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Check out · {dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}
-                </button>
-                {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
-              </>
-            )}
           </Panel>
         )}
       </AnimatePresence>
@@ -792,7 +823,8 @@ export default function StickerHome(p: Props) {
               setQty(1);
               setPay(null);
               setFresh(null);
-              setView("checkout");
+              setSnap(false);
+              setView("create");
             }}
             onAccount={() => setOverlay("contact")}
             onClose={() => setDesign(null)}
@@ -828,9 +860,9 @@ const SLIDE = {
 };
 
 const TAB_ITEMS: { v: View; label: string; Icon: LucideIcon }[] = [
-  { v: "checkout", label: "Checkout", Icon: ShoppingBag },
-  { v: "create", label: "Create", Icon: Camera },
   { v: "library", label: "Library", Icon: LibraryIcon },
+  { v: "create", label: "Create", Icon: Camera },
+  { v: "shop", label: "Shop", Icon: ShoppingBag },
 ];
 
 function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => void; bag: number }) {
@@ -844,7 +876,7 @@ function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => void; ba
               {on && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-white" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
               <span className={cn("relative flex items-center gap-1.5", on ? "text-[#1E1B2E]" : "text-white/75")}>
                 <Icon size={18} strokeWidth={2.3} /> {label}
-                {v === "checkout" && bag > 0 && <span className="rounded-full bg-[#C2185B] px-1.5 text-[11px] leading-[18px] text-white">{bag}</span>}
+                {v === "shop" && bag > 0 && <span className="rounded-full bg-[#C2185B] px-1.5 text-[11px] leading-[18px] text-white">{bag}</span>}
               </span>
             </button>
           );
@@ -1414,9 +1446,9 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
 type Pick = { id: string; label: string; img: string | null; opts: { style?: string; styleId?: number; label: string } };
 
 /** Create: the camera looking at them, styles below; nothing is drawn until they tap the shutter (3-2-1, flash). */
-function Create({ left, sheets, styles, busy, onShot, onDesign }: {
+function Create({ left, sheets, styles, busy, onShot, onDesign, onBack }: {
   left: number; sheets: HomeSheet[]; styles: CustomStyle[]; busy: boolean;
-  onShot: (data: string, o: { style?: string; styleId?: number; label: string }) => void; onDesign: () => void;
+  onShot: (data: string, o: { style?: string; styleId?: number; label: string }) => void; onDesign: () => void; onBack?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1514,6 +1546,11 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
 
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))] pt-2">
+      {onBack && (
+        <button onClick={onBack} className="mb-2 flex h-9 items-center gap-1 rounded-full bg-white px-3 text-[13px] font-bold shadow-sm ring-1 ring-black/5">
+          <ChevronLeft size={16} /> Back to my sheet
+        </button>
+      )}
       <div className="relative mx-auto aspect-[4/5] max-h-[calc(100svh-450px)] w-auto max-w-full overflow-hidden rounded-[28px] bg-[#1E1B2E] shadow-[0_14px_40px_rgba(30,27,46,0.22)]">
         {!camErr && <video ref={videoRef} playsInline muted autoPlay onLoadedData={() => setReady(true)} className="h-full w-full -scale-x-100 object-cover" />}
         {camErr && (
