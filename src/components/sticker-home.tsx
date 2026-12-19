@@ -1074,11 +1074,11 @@ function NameWatcher({ name, onSettled }: { name: string; onSettled: (n: string)
   return null;
 }
 
-function Tile({ label, img, art, active, disabled, onClick }: { label: string; img: string | null; art?: { bg: string; fg: string; Icon: LucideIcon }; active: boolean; disabled?: boolean; onClick: () => void }) {
+function Tile({ label, img, art, active, disabled, onClick, compact }: { label: string; img: string | null; art?: { bg: string; fg: string; Icon: LucideIcon }; active: boolean; disabled?: boolean; onClick: () => void; compact?: boolean }) {
   const Icon = art?.Icon ?? Sparkles;
   return (
-    <button onClick={onClick} disabled={disabled} className="flex w-[76px] shrink-0 flex-col items-center gap-1 disabled:opacity-50" aria-pressed={active}>
-      <span className={cn("flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-2xl bg-white ring-2", active ? "ring-[3px] ring-[#C2185B]" : "ring-[#E2DCEB]")} style={!img && art ? { background: art.bg } : undefined}>
+    <button onClick={onClick} disabled={disabled} className={cn("flex shrink-0 flex-col items-center gap-1 disabled:opacity-50", compact ? "w-[64px]" : "w-[76px]")} aria-pressed={active}>
+      <span className={cn("flex items-center justify-center overflow-hidden rounded-2xl bg-white ring-2", compact ? "h-[64px] w-[64px]" : "h-[76px] w-[76px]", active ? "ring-[3px] ring-[#C2185B]" : "ring-[#E2DCEB]")} style={!img && art ? { background: art.bg } : undefined}>
         {img ? <img src={img} alt="" className="h-full w-full object-contain" /> : <Icon style={{ color: art?.fg ?? "#C2185B" }} size={30} strokeWidth={2.2} />}
       </span>
       <span className="line-clamp-2 text-center text-[11px] font-bold leading-tight">{label}</span>
@@ -1355,13 +1355,13 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
         <h2 className={cn(FREDOKA, "text-[18px] font-semibold")}>Pick a style</h2>
         <span className="text-[12px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left</span>
       </div>
-      <div className="-mx-4 mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+      <div className="-mx-4 mt-2 flex justify-between gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
         {picks.map((x) => (
-          <Tile key={x.id} label={x.label} img={x.img} art={TILE_ART[x.id]} active={sel === x.id} onClick={() => setSel(x.id)} />
+          <Tile compact key={x.id} label={x.label} img={x.img} art={TILE_ART[x.id]} active={sel === x.id} onClick={() => setSel(x.id)} />
         ))}
-        <button onClick={onDesign} disabled={busy} className="flex w-[76px] shrink-0 flex-col items-center gap-1 disabled:opacity-50">
-          <span className="flex h-[76px] w-[76px] items-center justify-center rounded-2xl border-2 border-dashed border-[#C2185B] bg-[#FDE8EF] text-[#C2185B]">
-            <Sparkles size={28} />
+        <button onClick={onDesign} disabled={busy} className="flex w-[64px] shrink-0 flex-col items-center gap-1 disabled:opacity-50">
+          <span className="flex h-[64px] w-[64px] items-center justify-center rounded-2xl border-2 border-dashed border-[#C2185B] bg-[#FDE8EF] text-[#C2185B]">
+            <Sparkles size={26} />
           </span>
           <span className="text-center text-[11px] font-bold leading-tight">Custom</span>
         </button>
