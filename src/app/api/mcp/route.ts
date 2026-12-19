@@ -13,12 +13,15 @@ import { listMediaModels, makeMusic, pollVideo, speak, startVideo } from "@/lib/
 import { recordGeneration } from "@/lib/spend-tracker";
 import { DPI, LAYOUT_INFO, LAYOUTS, MIN_GAP_PX, SHEET_H, SHEET_W, type LayoutId, type Slot } from "@/lib/sheet-layouts";
 import { borderSticker, loadImageBuffer, renderSheet, toDataUrl } from "@/lib/sheet-render";
+import { findPeople, getSheet, listSheets } from "@/lib/owner-search";
 
 /**
  * MeSticker MCP server: lets an AI agent (e.g. Claude on the booth laptop)
  * art-direct sticker sheets with the app's own pipeline: make stickers from a
  * photo in any style/pose, get poses designed for that person, and lay them
  * out into print-ready PixCut S1 sheets, looking at previews as it goes.
+ *
+ * Also owner look-ups for agents (e.g. Muse making a video): find_people → list_sheets → get_sheet.
  *
  * Auth: set MCP_SECRET; clients send it as `Authorization: Bearer …` or `?key=…`.
  */
@@ -57,6 +60,11 @@ const GUIDE = {
     "4. compose_sheet with the sticker URLs and a layout (or your own slots in inches). Check the preview and any problems, fix, re-compose.",
     "5. Hand the sheet_url PNG to the Liene app: open it, 4×7 sticker paper, Print & Cut.",
   ],
+  find_someones_stickers: [
+    "find_people {query: 'Elijah'} → person_id and their page link",
+    "list_sheets {person: person_id, query?: 'Josh'} → sheet ids (party:…, sheet:…, project:…)",
+    "get_sheet {id} → the sheet image, original photo, main sticker and every individual sticker URL (for videos/posts)",
+  ],
   tips: [
     "Variety makes a sheet feel premium: mix one hero sticker with smaller ones, different poses AND styles, and different shapes (tall, wide, round).",
     "Strong silhouettes cut and read best at small sizes: big expressions, clear gestures, simple props.",
@@ -75,6 +83,67 @@ const handler = createMcpHandler(
         inputSchema: z.object({}),
       },
       async () => ({ content: [text(GUIDE)] })
+    );
+
+    // ---- owner look-ups (read-only): find someone, their sheets, and every image of one sheet ----
+    server.registerTool(
+      "find_people",
+      {
+        title: "Find people",
+        description:
+          "STEP 1 to find someone's stickers. Search MeSticker guests by first name (or by email if you pass one), e.g. 'Elijah'. Returns person_id, first name, the parties they were at, their private page link and how many sheets they have. Then call list_sheets with person=<person_id> (and a query like 'Josh' or 'disco' to narrow it down).",
+        inputSchema: z.object({ query: z.string().min(1).max(120).describe("A name (partial, any case) or an email address") }),
+      },
+      async ({ query }) => {
+        try {
+          const people = await findPeople(query);
+          return { content: [text(people.length ? { people, next: "list_sheets {person: person_id, query?}" } : `Nobody matches "${query}". Try a shorter part of the name, or list_sheets {query} to search sheet titles directly.`)] };
+        } catch (e) {
+          return fail(`Search failed: ${e instanceof Error ? e.message : e}`);
+        }
+      }
+    );
+
+    server.registerTool(
+      "list_sheets",
+      {
+        title: "List sheets",
+        description:
+          "STEP 2. List sticker sheets: everything on a person's page (their party sheets, sheets they made on their phone, and design-studio sheets given to them) and/or every sheet whose title, label, theme, style or sticker ideas match a text query (e.g. 'Josh', 'disco', '70s', 'Uncle Craig'). person = a person_id from find_people, or just a name. Each result has an id (party:…, sheet:…, project:…), title, kind, sheet image and page link. Then call get_sheet {id} for every individual sticker image.",
+        inputSchema: z.object({
+          person: z.string().max(120).optional().describe("person_id from find_people, or a name"),
+          query: z.string().max(120).optional().describe("Text to match in the sheet's title/label/theme/style/ideas"),
+          event: z.string().max(120).optional().describe("Only sheets from this party (name or slug)"),
+          limit: z.number().int().min(1).max(200).optional(),
+        }),
+      },
+      async ({ person, query, event, limit }) => {
+        if (!person && !query && !event) return fail("Give a person, a query or an event.");
+        try {
+          const sheets = await listSheets({ person, query, event, limit });
+          return { content: [text(sheets.length ? { sheets, next: "get_sheet {id} for the sheet image, original photo, main sticker and every individual sticker" } : "No sheets match. Try without the query, or a different word.")] };
+        } catch (e) {
+          return fail(`List failed: ${e instanceof Error ? e.message : e}`);
+        }
+      }
+    );
+
+    server.registerTool(
+      "get_sheet",
+      {
+        title: "Get a sheet",
+        description:
+          "STEP 3. Everything about one sheet, by the id from list_sheets (party:…, sheet:… or project:…): the full sheet image, its print trim, the original photo(s), the main sticker, EVERY individual sticker image in order (transparent PNGs, ready for a video), title, style/theme, versions and the person's page link. Use these URLs to make videos or posts.",
+        inputSchema: z.object({ id: z.string().min(3).max(120).describe("A sheet id from list_sheets, e.g. 'sheet:51' or 'project:5'") }),
+      },
+      async ({ id }) => {
+        try {
+          const sheet = await getSheet(id.trim());
+          return sheet ? { content: [text(sheet)] } : fail(`No sheet "${id}". Use an id exactly as list_sheets returned it.`);
+        } catch (e) {
+          return fail(`Couldn't load it: ${e instanceof Error ? e.message : e}`);
+        }
+      }
     );
 
     server.registerTool(

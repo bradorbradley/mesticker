@@ -108,3 +108,9 @@ npm run lint         # ESLint
 - Payment: `/api/me/pay` builds the bag (`src/lib/studio-cart.ts`, shared with the Stripe Checkout route `/api/me/order`, still used for a gift's free sheet) and creates a PaymentIntent (metadata source "booth", kind "studio") recorded in `studio_orders` by its pi_ id; `/api/me/pay/confirm` and the webhook (`/api/order/confirm`) call `confirmStudioOrder` (handles cs_ and pi_) → paid in the owner's mail queue + alert.
 - Prices: $10 / $18 for 2 / $27 for 3 (`studio-price.ts`).
 - Owner → guest: studio action `giveToGuest {projectId, to}` (`invites.giveToGuest`) puts a finished design-studio sheet on someone's existing page (look "gift", `studio_sheets.project_id`, idempotent; its trim in `frame`, no theme so it's never re-lettered; doesn't use up their free sheets; prints its exact layout). Booth links land on the party sheet (`landParty`); style tiles never show a demo face (their own drawing in that style, else a colour + icon tile).
+
+### MCP owner look-ups (for agents like Muse) — `src/lib/owner-search.ts`, tools in `src/app/api/mcp/route.ts`
+- Endpoint `https://mesticker.fun/api/mcp` (Streamable HTTP), auth = `MCP_SECRET` as `Authorization: Bearer <secret>` (or `?key=`). Read-only.
+- `find_people {query}` (name, or email when the query has an @; emails only returned for email queries) → person_id (event_guests id, or `order:<id>` for a gift page), first name, events, page link, sheet counts.
+- `list_sheets {person?, query?, event?, limit?}` → ids `party:<orderId>` (guest_creations), `sheet:<id>` (studio_sheets, active version, incl. design-studio sheets given via giveToGuest), `project:<id>` (ds_projects; by text, or the ones given to that person). Query matches label/title/theme/look/ideas/project name+opts.
+- `get_sheet {id}` → sheet image, print frame, original photo(s), main sticker, every sticker URL in reading order (from the laid-out items, else hero+poses), title, style/theme, versions, page link.
