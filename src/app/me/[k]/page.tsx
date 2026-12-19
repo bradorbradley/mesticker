@@ -61,6 +61,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       left={left ? Math.max(0, left.allowed - left.used) : SHEET_LIMIT}
       paid={paidOk}
       start={!sheets.length && !party.length}
+      landParty={creation.event !== "web" && creation.event !== "gift" && party.some((c) => c.orderId === orderId) ? orderId : null}
       gift={gift ? { from: gift.from, free: giftFree, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
     />
   );

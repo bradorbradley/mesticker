@@ -66,7 +66,7 @@ export async function buildCart(o: { orderId: string; ownerId: string; guestId: 
       if (!sheet) return { error: "Couldn't find that sheet", status: 404 };
       // the layout the server made when the sheet was finished (the phone's copy only as a fallback)
       const invited = !!gift?.sheetId && sheet.id === gift.sheetId;
-      sheetItems = sheet.items?.length ? cleanItems(sheet.items, invited) : cleanItems(line.items);
+      sheetItems = sheet.items?.length ? cleanItems(sheet.items, invited || sheet.look === "gift") : cleanItems(line.items);
       label = sheet.label ?? styleById(sheet.look)?.name ?? deckLook(sheet.look)?.name ?? "Sheet";
       // a party-template sheet prints with its trim
       sheetFrame ??= (await sheetExtras(sheet.id).catch(() => null))?.frame ?? null;
