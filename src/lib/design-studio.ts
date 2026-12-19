@@ -23,6 +23,7 @@ function ensure() {
         hidden BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       .then(() => sql`CREATE INDEX IF NOT EXISTS ds_gens_project ON ds_gens (project_id)`)
       .then(() => sql`ALTER TABLE ds_projects ADD COLUMN IF NOT EXISTS ideas JSONB NOT NULL DEFAULT '[]'::jsonb`)
+      .then(() => sql`ALTER TABLE ds_projects ADD COLUMN IF NOT EXISTS frame TEXT`)
       .catch((e) => {
         ready = null;
         throw e;
@@ -38,6 +39,8 @@ export interface DsProject {
   layout: string | null; sheetUrl: string | null; items: unknown[] | null; final: boolean; printed: number; createdAt: string; updatedAt: string;
   /** the idea list being worked on: text, and whether it's ticked for the next Generate */
   ideas: { text: string; on: boolean }[];
+  /** a trim printed around the sheet (a full-sheet PNG), for designed sheets */
+  frame: string | null;
 }
 export interface DsGen { id: number; projectId: number; photoIds: number[]; style: string; idea: string | null; url: string | null; status: "pending" | "done" | "failed"; error: string | null; starred: boolean; createdAt: string }
 
@@ -45,7 +48,7 @@ const proj = (r: Record<string, unknown>): DsProject => ({
   id: Number(r.id), name: String(r.name), brief: (r.brief as string) ?? null, style: (r.style as string) ?? null,
   photoIds: ((r.photo_ids as number[]) ?? []).map(Number), picks: ((r.picks as number[]) ?? []).map(Number), layout: (r.layout as string) ?? null,
   sheetUrl: (r.sheet_url as string) ?? null, items: (r.items as unknown[]) ?? null, final: !!r.final, printed: Number(r.printed) || 0,
-  createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!, ideas: (r.ideas as DsProject["ideas"]) ?? [],
+  createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!, ideas: (r.ideas as DsProject["ideas"]) ?? [], frame: (r.frame as string) ?? null,
 });
 const gen = (r: Record<string, unknown>): DsGen => ({
   id: Number(r.id), projectId: Number(r.project_id), photoIds: ((r.photo_ids as number[]) ?? []).map(Number), style: String(r.style),
@@ -111,8 +114,8 @@ export async function updateProject(id: number, p: { name?: string; brief?: stri
     final = ${sheetChanged ? false : cur.final}, sheet_url = ${sheetChanged ? null : cur.sheetUrl}, items = ${sheetChanged ? null : JSON.stringify(cur.items)}::jsonb,
     updated_at = NOW() WHERE id = ${id}`;
 }
-export async function setProjectSheet(id: number, sheetUrl: string, items: unknown[] | null, final: boolean) {
-  await getDb()`UPDATE ds_projects SET sheet_url = ${sheetUrl}, items = ${items ? JSON.stringify(items) : null}::jsonb, final = ${final}, updated_at = NOW() WHERE id = ${id}`;
+export async function setProjectSheet(id: number, sheetUrl: string, items: unknown[] | null, final: boolean, frame: string | null = null) {
+  await getDb()`UPDATE ds_projects SET sheet_url = ${sheetUrl}, items = ${items ? JSON.stringify(items) : null}::jsonb, final = ${final}, frame = ${frame}, updated_at = NOW() WHERE id = ${id}`;
 }
 export async function markPrinted(id: number, copies: number) {
   await getDb()`UPDATE ds_projects SET printed = printed + ${copies}, updated_at = NOW() WHERE id = ${id}`;
