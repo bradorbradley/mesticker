@@ -51,6 +51,9 @@ export function extrasProvider(): ImageProvider {
 const geminiKey = () =>
   process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GOOGLE_AI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY;
 
+/** a Google key is set (art like sheet titles may use it even when photo stickers stay on OpenAI) */
+export const hasGemini = () => !!geminiKey();
+
 export function hasKey(p: ImageProvider) {
   if (p === "openai") return !!process.env.OPENAI_API_KEY;
   // OpenAI only: Google is off unless BOOTH_USE_GEMINI=1 turns it back on

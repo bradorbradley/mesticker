@@ -14,7 +14,8 @@ import sharp from "sharp";
 import { borderSticker } from "@/lib/sheet-render";
 import { DPI, SHEET_H, SHEET_W } from "@/lib/sheet-layouts";
 import { cutoutWhiteBackground } from "@/lib/cutout";
-import { generateScene, hasKey } from "@/lib/image-providers";
+import { generateScene, hasGemini, hasKey } from "@/lib/image-providers";
+import { drawIllustration } from "@/lib/generation";
 import { TAG_TEXT_MASK } from "@/lib/party-sheet-tag";
 import { decorIdeas, partyTheme, type PartyTheme, type RGB } from "@/lib/party-themes";
 
@@ -87,13 +88,19 @@ export async function partyTag(theme: PartyTheme): Promise<Buffer> {
 const ART_MODEL = "gemini-3-pro-image";
 
 async function drawArt(prompt: string, aspect: string): Promise<Buffer> {
-  let img: string;
-  try {
-    img = await generateScene(prompt, [], aspect, ART_MODEL);
-  } catch (e) {
-    console.warn("[party-sheet] art model failed, trying the default one:", e instanceof Error ? e.message : e);
-    img = await generateScene(prompt, [], aspect);
+  // Gemini draws the nicest lettering; OpenAI is the fallback (and the only one when Google is out of credit)
+  let img: string | null = null;
+  if (hasGemini()) {
+    for (const model of [ART_MODEL, undefined]) {
+      try {
+        img = await generateScene(prompt, [], aspect, model);
+        break;
+      } catch (e) {
+        console.warn(`[party-sheet] Gemini ${model ?? "default"} failed:`, e instanceof Error ? e.message : e);
+      }
+    }
   }
+  if (!img) img = await drawIllustration(prompt, aspect !== "1:1");
   const cut = await cutoutWhiteBackground(img);
   return sharp(Buffer.from(cut.split(",")[1], "base64")).ensureAlpha().trim({ threshold: 10 }).png().toBuffer();
 }
@@ -115,7 +122,7 @@ export function decorPrompt(idea: string, theme: PartyTheme) {
 export const titleArtKey = (title: string, theme: PartyTheme) => JSON.stringify([title, theme.id]);
 export const decorArtKey = (decor: [string, string], theme: PartyTheme) => JSON.stringify([decor, theme.id]);
 
-export const artOn = () => hasKey("gemini");
+export const artOn = () => hasGemini() || hasKey("openai");
 
 /**
  * Draw the title logo and/or the decor stickers (transparent PNGs, unbordered). Pieces that fail
