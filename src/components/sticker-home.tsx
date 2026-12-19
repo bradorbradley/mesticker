@@ -784,7 +784,7 @@ function Confetti() {
 function BigCartoon({ src }: { src: string }) {
   return (
     <section className="pt-3" aria-label="Your cartoon">
-      <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 200, damping: 18 }} className="mx-auto aspect-square w-full max-w-[360px] overflow-hidden rounded-[28px] border-[5px] border-white bg-[#FFF1F6] shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
+      <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 200, damping: 18 }} className="mx-auto aspect-square w-full max-w-[360px] overflow-hidden rounded-[28px] border-[5px] border-white bg-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
         <img src={src} alt="Your cartoon" className="h-full w-full object-contain p-3" />
       </motion.div>
     </section>
@@ -829,7 +829,7 @@ function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero:
           animate={{ scale: 1, rotate: 0, opacity: 1 }}
           transition={{ type: "spring", stiffness: 170, damping: 15 }}
         >
-          <ImageRevealSlider beforeSrc={photo} afterSrc={hero} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFF1F6" className="!rounded-[28px] border-[5px] border-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+          <ImageRevealSlider beforeSrc={photo} afterSrc={hero} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFFFFF" className="!rounded-[28px] border-[5px] border-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
         </motion.div>
       )}
       {big && <p className="mt-2 text-center text-[13px] font-semibold text-[#6B6580]">Your sticker sheet is coming together below ↓</p>}
@@ -1101,7 +1101,7 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount }: {
             transition={{ delay: Math.min(i, 10) * 0.03 }}
             className="group relative overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-1 ring-black/5 active:scale-[0.98]"
           >
-            <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-[#FFF1F6] object-contain p-2" />
+            <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-white object-contain p-2" />
             {x.sheet && <img src={x.sheet} alt="" className="absolute bottom-9 right-2 w-[30%] rotate-3 rounded-md bg-white shadow-md ring-2 ring-white" />}
             <span className="block truncate px-2.5 py-2 text-[13px] font-bold">{x.label}</span>
           </motion.button>
@@ -1234,9 +1234,7 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
         <button onClick={shoot} disabled={busy || !ready || count !== null || left <= 0} className="flex h-[74px] w-[74px] items-center justify-center rounded-full bg-white p-1.5 shadow-[0_8px_24px_rgba(194,24,91,0.35)] ring-4 ring-[#C2185B] disabled:opacity-50" aria-label="Take the photo">
           <span className="h-full w-full rounded-full bg-[#C2185B]" />
         </button>
-        <button onClick={onDesign} disabled={busy} className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#C2185B] shadow-sm ring-1 ring-black/5 disabled:opacity-50" aria-label="Design your own">
-          <Mic size={20} />
-        </button>
+        <span className="h-12 w-12" aria-hidden="true" />
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
 
