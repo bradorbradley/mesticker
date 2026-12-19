@@ -495,7 +495,7 @@ export default function StickerHome(p: Props) {
             ) : image ? (
               <div className="relative mx-auto w-full max-w-[340px]">
                 <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
-                  <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="mx-auto aspect-[1170/2010] max-h-[calc(100svh-330px)] w-auto max-w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+                  <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="mx-auto aspect-[1170/2010] max-h-[calc(100svh-420px)] w-auto max-w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
                 </button>
                 {p.gift?.videoUrl && cur?.id === p.gift.sheetId && (
                   <button onClick={() => setOverlay("video")} className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-[#1E1B2E]/85 px-3 py-1.5 text-[13px] font-bold text-white">
