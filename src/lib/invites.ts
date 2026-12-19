@@ -18,6 +18,14 @@ import { perSheet } from "@/lib/studio-price";
 export interface InviteInput { projectId: number; name: string; from?: string | null; free: boolean; videoUrl?: string | null }
 export interface Invite { url: string; caption: string; code: string | null; reused: boolean; sheetId: number }
 
+/** The sheet's stickers (not the title or the corner decor in the top band, not the tag), in order. */
+function sheetStickers(raw: unknown[]): string[] {
+  const items = raw as { url?: string; brand?: boolean; y?: number }[];
+  const urls = (min: number) => [...new Set(items.filter((it) => !it.brand && typeof it.url === "string" && Number(it.y ?? 1) >= min).map((it) => it.url as string))];
+  const big = urls(0.95);
+  return big.length ? big : urls(-1);
+}
+
 /** A video link we can play in the page: https only, nothing odd. */
 export function cleanVideoUrl(u: unknown): string | null {
   if (typeof u !== "string" || !u.trim()) return null;
@@ -50,8 +58,7 @@ export async function makeInvite(input: InviteInput): Promise<Invite> {
   const p = await getProject(input.projectId);
   if (!p) throw new Error("No such project");
   if (!p.final || !p.sheetUrl || !p.items?.length) throw new Error("Finalize the sheet first");
-  const items = p.items as { url?: string; brand?: boolean }[];
-  const stickers = [...new Set(items.filter((it) => !it.brand && typeof it.url === "string").map((it) => it.url as string))];
+  const stickers = sheetStickers(p.items);
   if (!stickers.length) throw new Error("The sheet has no stickers");
   const name = input.name.trim().slice(0, 40) || p.name.slice(0, 40);
   const from = input.from?.trim().slice(0, 40) || null;
@@ -100,8 +107,7 @@ export async function giveToGuest(o: { projectId: number; to: string; label?: st
   const orderId = orderFromKey(key) ?? key;
   const creation = await getCreation(orderId);
   if (!creation) throw new Error("No page for that link");
-  const items = p.items as { url?: string; brand?: boolean }[];
-  const stickers = [...new Set(items.filter((it) => !it.brand && typeof it.url === "string").map((it) => it.url as string))];
+  const stickers = sheetStickers(p.items);
   if (!stickers.length) throw new Error("The sheet has no stickers");
   const [photo] = await photosById(p.photoIds.slice(0, 1));
   const label = (o.label?.trim() || p.opts.title?.trim() || p.name).slice(0, 80);

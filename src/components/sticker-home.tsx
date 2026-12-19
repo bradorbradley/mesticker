@@ -436,7 +436,7 @@ export default function StickerHome(p: Props) {
           )}
 
           {/* the reveal: their photo → their cartoon */}
-          {shown?.hero && activePhoto && (
+          {shown?.hero && activePhoto && shown.look !== "gift" && (
             <RevealCard key={`${shown.id}-${shown.hero}`} photo={activePhoto} hero={shown.hero} big={shown.id === fresh} name={first(name)} onPlayed={revealed} />
           )}
 
