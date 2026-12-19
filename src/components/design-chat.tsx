@@ -275,7 +275,7 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
   const out = chat ? chat.turnsLeft <= 0 : false;
 
   return (
-    <motion.div className="fixed inset-0 z-40 flex flex-col bg-[#FFF7EC] text-[#1E1B2E]" initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 24, opacity: 0 }} role="dialog" aria-label="Design with me">
+    <motion.div className="fixed inset-0 z-40 flex flex-col bg-[#FFF7EC] text-[#1E1B2E]" initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 24, opacity: 0 }} role="dialog" aria-label="Design with me" data-busy={busy || filling.size > 0 ? "true" : "false"}>
       <header className="border-b border-black/[0.05] bg-[#FFF7EC]/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-md items-center justify-between px-3">
           <button onClick={close} className="flex h-10 items-center gap-0.5 rounded-full pl-1 pr-3 text-[15px] font-bold" aria-label="Back to my sheet">
