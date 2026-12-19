@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, Check, ChevronLeft, Gift, ImagePlus, Images, Instagram, LoaderCircle, Mic, Minus, PartyPopper, Play, Plus, ShoppingBag, Sparkles, X } from "lucide-react";
+import { Camera, Check, ChevronLeft, Gift, Guitar, Heart as HeartIcon, ImagePlus, Images, Instagram, LoaderCircle, Mic, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, X, Zap, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import SheetCheckout from "@/components/sheet-checkout";
 import DesignChat, { type DesignOpen } from "@/components/design-chat";
@@ -31,6 +31,8 @@ interface Props {
   paid: boolean;
   start: boolean;
   gift: { from: string | null; free: boolean; sheetId: number | null; videoUrl: string | null } | null;
+  /** a booth link: open on the sheet they got at the party */
+  landParty?: string | null;
 }
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
@@ -43,6 +45,14 @@ interface Pay { clientSecret: string; paymentIntentId: string; amount: number; s
 const PHONE = process.env.NEXT_PUBLIC_PHONE_ACCOUNTS === "1";
 const BRAND = ["#C2185B", "#7C5CFC", "#FF9F43", "#45C4FF", "#FECA57", "#2ED573"];
 const FREDOKA = "font-['Fredoka',system-ui]";
+/** style tiles without anyone's face: until they've made a sheet in a style, its tile is a colour + icon */
+const TILE_ART: Record<string, { bg: string; fg: string; Icon: LucideIcon }> = {
+  default: { bg: "linear-gradient(135deg,#FDE8EF,#F7C6D9)", fg: "#C2185B", Icon: Sparkles },
+  chibi: { bg: "linear-gradient(135deg,#F1E9FF,#D9C8FF)", fg: "#7C5CFC", Icon: HeartIcon },
+  yellow: { bg: "linear-gradient(135deg,#FFF6C7,#FFE066)", fg: "#B7791F", Icon: SmileIcon },
+  retro: { bg: "linear-gradient(135deg,#FFE3C7,#FFB067)", fg: "#C05621", Icon: Guitar },
+  comic: { bg: "linear-gradient(135deg,#DCEBFF,#8DB8FF)", fg: "#2B5FD9", Icon: Zap },
+};
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -103,6 +113,7 @@ export default function StickerHome(p: Props) {
   const finished = sheets.filter((s) => s.sheetUrl);
   const [current, setCurrent] = useState<Current>(() => {
     if (p.gift?.sheetId && p.sheets.some((s) => s.id === p.gift!.sheetId && s.sheetUrl)) return { kind: "sheet", id: p.gift.sheetId };
+    if (p.landParty && p.party.some((x) => x.orderId === p.landParty)) return { kind: "party", orderId: p.landParty };
     const s = p.sheets.find((x) => x.sheetUrl);
     if (s) return { kind: "sheet", id: s.id };
     if (p.party[0]) return { kind: "party", orderId: p.party[0].orderId };
@@ -520,9 +531,11 @@ export default function StickerHome(p: Props) {
                 </span>
                 <span className="text-center text-[11px] font-bold leading-tight">Design your own</span>
               </button>
-              {STICKER_STYLES.map((t) => (
-                <Tile key={t.id} label={t.name} img={t.tile} active={shown?.look === t.id} disabled={!!making} onClick={() => pick({ look: t.id, style: t.id, label: t.name, preview: t.tile })} />
-              ))}
+              {STICKER_STYLES.map((t) => {
+                // their own drawing in this style, from this photo (never a demo face)
+                const own = sheets.find((s) => s.look === t.id && s.hero && s.photoUrl === activePhoto)?.hero ?? null;
+                return <Tile key={t.id} label={t.name} img={own} art={TILE_ART[t.id]} active={shown?.look === t.id} disabled={!!making} onClick={() => pick({ look: t.id, style: t.id, label: t.name, preview: own })} />;
+              })}
               {styles.map((s) => (
                 <Tile key={s.id} label={s.name} img={s.preview} active={shown?.look === `style:${s.id}`} disabled={!!making} onClick={() => pick({ look: `style:${s.id}`, styleId: s.id, label: s.name, preview: s.preview })} />
               ))}
@@ -890,11 +903,12 @@ function NameWatcher({ name, onSettled }: { name: string; onSettled: (n: string)
   return null;
 }
 
-function Tile({ label, img, active, disabled, onClick }: { label: string; img: string | null; active: boolean; disabled?: boolean; onClick: () => void }) {
+function Tile({ label, img, art, active, disabled, onClick }: { label: string; img: string | null; art?: { bg: string; fg: string; Icon: LucideIcon }; active: boolean; disabled?: boolean; onClick: () => void }) {
+  const Icon = art?.Icon ?? Sparkles;
   return (
     <button onClick={onClick} disabled={disabled} className="flex w-[76px] shrink-0 flex-col items-center gap-1 disabled:opacity-50" aria-pressed={active}>
-      <span className={cn("flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-2xl bg-white ring-2", active ? "ring-[3px] ring-[#C2185B]" : "ring-[#E2DCEB]")}>
-        {img ? <img src={img} alt="" className="h-full w-full object-cover" /> : <Sparkles className="text-[#C2185B]" size={26} />}
+      <span className={cn("flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-2xl bg-white ring-2", active ? "ring-[3px] ring-[#C2185B]" : "ring-[#E2DCEB]")} style={!img && art ? { background: art.bg } : undefined}>
+        {img ? <img src={img} alt="" className="h-full w-full object-contain" /> : <Icon style={{ color: art?.fg ?? "#C2185B" }} size={30} strokeWidth={2.2} />}
       </span>
       <span className="line-clamp-2 text-center text-[11px] font-bold leading-tight">{label}</span>
     </button>

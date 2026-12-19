@@ -8,7 +8,7 @@ import { borderSticker, loadImageBuffer, renderSheet } from "@/lib/sheet-render"
 import { slotPlacement } from "@/lib/booth-print";
 import { enqueue, type QueueItem } from "@/lib/booth-queue";
 import type { LayoutId } from "@/lib/sheet-layouts";
-import { inviteCaption, makeInvite } from "@/lib/invites";
+import { giveToGuest, inviteCaption, makeInvite } from "@/lib/invites";
 import { giftForProject, giftStillFree } from "@/lib/gifts";
 import { meKey } from "@/lib/me-link";
 import { artOn, decorArtKey, titleArtKey, composePartySheet, drawPartyArt } from "@/lib/party-sheet";
@@ -119,6 +119,7 @@ async function compose(projectId: number, withItems: boolean) {
  *  state {projectId?} · photo {image, label?} · deletePhoto {id} · newProject {name} · saveProject {projectId, ...fields}
  *  suggest {brief} · star {id, starred} · hide {id} · preview {projectId} · finalize {projectId} · print {projectId, copies}
  *  invite {projectId, name, from?, free, videoUrl?} → {url, caption, code} · inviteInfo {projectId} → the invite already made, if any
+ *  giveToGuest {projectId, to (their /me link or order id), label?} → {sheetId, created, url}: the sheet on their page, to order
  *  redrawArt {projectId}: forget the party sheet's title + decor art so the next preview draws it fresh
  */
 export async function POST(req: NextRequest) {
@@ -189,6 +190,9 @@ export async function POST(req: NextRequest) {
       case "invite":
         // the friend's link for this finished sheet (same link every time; refreshes the sheet, video and free code)
         return NextResponse.json(await makeInvite({ projectId: pid, name: String(b.name ?? ""), from: typeof b.from === "string" ? b.from : null, free: !!b.free, videoUrl: typeof b.videoUrl === "string" ? b.videoUrl : null }));
+      case "giveToGuest":
+        // put this finished sheet on someone's existing page (their /me link or booth order id)
+        return NextResponse.json(await giveToGuest({ projectId: pid, to: String(b.to ?? ""), label: typeof b.label === "string" ? b.label : null }));
       case "inviteInfo": {
         const g = await giftForProject(pid);
         if (!g) return NextResponse.json({ invite: null });

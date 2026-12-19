@@ -34,6 +34,7 @@ function ensure() {
       .then(() => sql`ALTER TABLE studio_orders ADD COLUMN IF NOT EXISTS lines JSONB`)
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS items JSONB`)
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS prompt_idea TEXT`)
+      .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS project_id INT`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_guest_photos (
         id BIGSERIAL PRIMARY KEY, guest_id TEXT NOT NULL, url TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (guest_id, url))`)
       .then(() => sql`CREATE TABLE IF NOT EXISTS studio_photos (order_id TEXT PRIMARY KEY, url TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
@@ -204,7 +205,8 @@ export async function getStudioSheet(id: number, ownerId: string, orderId = ""):
 export async function sheetsLeft(guestId: string): Promise<{ used: number; allowed: number }> {
   await ensure();
   const sql = getDb();
-  const [u] = await sql`SELECT COUNT(*)::int AS n FROM studio_sheets WHERE guest_id = ${guestId} AND NOT bonus`;
+  // sheets made for them (gifts, studio sheets) don't use up their free ones
+  const [u] = await sql`SELECT COUNT(*)::int AS n FROM studio_sheets WHERE guest_id = ${guestId} AND NOT bonus AND look <> 'gift'`;
   const [p] = await sql`SELECT COUNT(*)::int AS n FROM studio_orders WHERE guest_id = ${guestId} AND status <> 'pending'`;
   return { used: Number(u.n), allowed: SHEET_LIMIT + SHEETS_PER_ORDER * Number(p.n) };
 }
@@ -235,6 +237,24 @@ export async function insertMadeSheet(o: { ownerId: string; orderId: string; lab
     VALUES (${o.ownerId}, ${o.orderId}, 'gift', ${o.label}, ${o.photoUrl}, ${o.people}, ${o.hero}, ${JSON.stringify(o.poses)}::jsonb, ${JSON.stringify(o.poses.map(() => "gift"))}::jsonb, FALSE)
     RETURNING id`;
   return Number(r.id);
+}
+
+/**
+ * Owner: put a finished design-studio sheet on a guest's page (idempotent per project + guest):
+ * the same picture and print layout, so ordering it prints exactly that sheet. Returns its id.
+ */
+export async function upsertProjectSheet(o: { ownerId: string; orderId: string; projectId: number; label: string; photoUrl: string; hero: string; poses: string[]; sheetUrl: string; items: unknown[] }): Promise<{ id: number; created: boolean }> {
+  await ensure();
+  const sql = getDb();
+  const [had] = await sql`SELECT id FROM studio_sheets WHERE guest_id = ${o.ownerId} AND project_id = ${o.projectId} LIMIT 1`;
+  if (had) {
+    await sql`UPDATE studio_sheets SET label = ${o.label}, hero = ${o.hero}, poses = ${JSON.stringify(o.poses)}::jsonb, sheet_url = ${o.sheetUrl}, items = ${JSON.stringify(o.items)}::jsonb WHERE id = ${had.id}`;
+    return { id: Number(had.id), created: false };
+  }
+  const [r] = await sql`INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, bonus, sheet_url, items, project_id)
+    VALUES (${o.ownerId}, ${o.orderId}, 'gift', ${o.label}, ${o.photoUrl}, 1, ${o.hero}, ${JSON.stringify(o.poses)}::jsonb, ${JSON.stringify(o.poses.map(() => "gift"))}::jsonb, FALSE, ${o.sheetUrl}, ${JSON.stringify(o.items)}::jsonb, ${o.projectId})
+    RETURNING id`;
+  return { id: Number(r.id), created: true };
 }
 
 /** Keep the reworded idea a sheet was drawn from, so its poses use it too. */

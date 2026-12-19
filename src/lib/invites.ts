@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { getProject, photosById } from "@/lib/design-studio";
-import { claimCreation, fillCreation } from "@/lib/guests";
-import { insertMadeSheet, setSheetFinal } from "@/lib/studio";
+import { claimCreation, fillCreation, getCreation } from "@/lib/guests";
+import { orderFromKey } from "@/lib/me-link";
+import { setSheetExtras } from "@/lib/me-account";
+import { insertMadeSheet, setSheetFinal, upsertProjectSheet } from "@/lib/studio";
 import { createFreeSheetCode, giftForProject, giftStillFree, saveGift } from "@/lib/gifts";
 import { meKey } from "@/lib/me-link";
 import { perSheet } from "@/lib/studio-price";
@@ -82,4 +84,29 @@ export async function makeInvite(input: InviteInput): Promise<Invite> {
   await saveGift({ orderId, name, from, promoId, code, projectId: p.id, sheetId, frame: p.frame, videoUrl });
   const url = `https://mesticker.fun/me/${meKey(orderId)}`;
   return { url, caption: inviteCaption({ name, url, free: !!code, video: !!videoUrl }), code, reused: !!had?.sheetId, sheetId };
+}
+
+/**
+ * Owner: give a finished design-studio sheet to someone who already has a page (a booth guest, say):
+ * it shows in their My stickers with its own order box, and ordering it prints that exact sheet
+ * (picture, layout and trim). Same project + same person again just refreshes it.
+ * `to` is their /me link (or its key) or their booth order id.
+ */
+export async function giveToGuest(o: { projectId: number; to: string; label?: string | null }): Promise<{ sheetId: number; created: boolean; url: string }> {
+  const p = await getProject(o.projectId);
+  if (!p) throw new Error("No such project");
+  if (!p.final || !p.sheetUrl || !p.items?.length) throw new Error("Finalize the sheet first");
+  const key = o.to.trim().replace(/^https?:\/\/[^/]+\/me\//, "").replace(/[?#].*$/, "");
+  const orderId = orderFromKey(key) ?? key;
+  const creation = await getCreation(orderId);
+  if (!creation) throw new Error("No page for that link");
+  const items = p.items as { url?: string; brand?: boolean }[];
+  const stickers = [...new Set(items.filter((it) => !it.brand && typeof it.url === "string").map((it) => it.url as string))];
+  if (!stickers.length) throw new Error("The sheet has no stickers");
+  const [photo] = await photosById(p.photoIds.slice(0, 1));
+  const label = (o.label?.trim() || p.opts.title?.trim() || p.name).slice(0, 80);
+  const r = await upsertProjectSheet({ ownerId: creation.guestId ?? `order:${orderId}`, orderId, projectId: p.id, label, photoUrl: photo?.url ?? stickers[0], hero: stickers[0], poses: stickers.slice(1), sheetUrl: p.sheetUrl, items: p.items });
+  // its trim prints with it; no theme, so the page never re-letters the owner's title
+  await setSheetExtras(r.id, { frame: p.frame ?? null, title: p.opts.title?.trim() || null });
+  return { sheetId: r.id, created: r.created, url: `https://mesticker.fun/me/${meKey(orderId)}` };
 }
