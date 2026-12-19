@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { auth } from "@/lib/auth";
 import { orderFromKey } from "@/lib/me-link";
 import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
@@ -66,6 +67,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       paid={paidOk}
       start={!sheets.length && !party.length}
       tab={sp.tab ?? null}
+      google={(await auth().catch(() => null))?.user?.email ?? null}
       landParty={creation.event !== "web" && creation.event !== "gift" && party.some((c) => c.orderId === orderId) ? orderId : null}
       gift={gift ? { from: gift.from, free: giftFree, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
     />

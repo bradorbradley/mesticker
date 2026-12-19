@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Camera, Check, ChevronLeft, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
+import GoogleButton from "@/components/google-button";
 import SheetCheckout from "@/components/sheet-checkout";
 import DesignChat, { type DesignOpen } from "@/components/design-chat";
 import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, OFFERED_STYLES, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
@@ -37,6 +38,8 @@ interface Props {
   landParty?: string | null;
   /** open on this tab (e.g. "create" when a logged-in visitor taps Try it) */
   tab?: string | null;
+  /** the Google account they're signed in with, if any */
+  google?: string | null;
 }
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
@@ -529,11 +532,14 @@ export default function StickerHome(p: Props) {
             <div className="space-y-1 text-[15px]">
               <p><span className="text-[#6B6580]">Name</span> <b className="ml-1">{name || "—"}</b></p>
               <p className="truncate"><span className="text-[#6B6580]">{PHONE ? "Phone" : "Email"}</span> <b className="ml-1">{p.email ?? "saved"}</b></p>
+              {p.google && <p className="truncate text-[13px] text-[#2E7D4F]">Signed in with Google ({p.google})</p>}
               <p className="pt-1 text-[13px] text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left · every order unlocks 5 more</p>
             </div>
           ) : (
             <>
-              <p className="text-[15px] text-[#4A4560]">Add your {PHONE ? "number" : "email"} so you never lose your stickers.</p>
+              <p className="text-[15px] text-[#4A4560]">Save your stickers so you never lose them.</p>
+              <GoogleButton k={p.k} className="mt-3" />
+              <div className="my-2 text-center text-[12px] font-semibold text-[#6B6580]">or</div>
               <ContactForm k={p.k} name={name} setName={setName} onSaved={(nm) => onContactSaved(nm)} cta="Save my stickers" />
             </>
           )}
@@ -946,6 +952,8 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
           <section className="mt-5 rounded-[26px] bg-white/95 p-4 shadow-[0_10px_30px_rgba(30,27,46,0.08)]">
             <h2 className={cn(FREDOKA, "text-[19px] font-semibold")}>{mustSave ? (ready ? "Add your name and email to see it" : "While we draw you: who's it for?") : "Add your name to put it on your sheet"}</h2>
             <p className="text-[13px] text-[#6B6580]">{mustSave ? "Your name goes on top of your sheet, and your email keeps your stickers saved." : "And your email so we can save your stickers and send your order."}</p>
+            <GoogleButton k={k} className="mt-3" />
+            <div className="my-2 text-center text-[12px] font-semibold text-[#6B6580]">or type it in</div>
             <ContactForm k={k} name={name} setName={setName} cta={mustSave ? (ready ? "Show me my stickers" : "Save and reveal when ready") : "Save my stickers"} onSaved={(nm) => { setSaved(true); onSaved(nm); }} />
           </section>
         ) : (
