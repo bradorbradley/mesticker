@@ -204,7 +204,7 @@ export async function describeWithoutNames(idea: string): Promise<string> {
         {
           role: "system",
           content:
-            "Rewrite the user's sticker idea so it names no brand, franchise, character, celebrity or trademark: describe the look instead (colors, costume, props, pose). Keep it short, fun and family-friendly. Reply with only the rewritten idea.",
+            "Rewrite the user's sticker idea so it names no brand, franchise, character, celebrity or trademark, while keeping it unmistakably that look: describe the character's signature costume in precise visual detail (exact colors, emblem shape, headpiece, accessories, signature props and moves) so the drawing matches it, not a generic hero. Keep the people and pose from the idea. Family-friendly. Reply with only the rewritten idea.",
         },
         { role: "user", content: idea.slice(0, 240) },
       ],
