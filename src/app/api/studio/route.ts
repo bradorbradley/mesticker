@@ -40,7 +40,7 @@ async function composeParty(p: DsProject, withItems: boolean) {
   const need = { title: !!title && !kept.title, decor: [!kept.decor[0], !kept.decor[1]] as [boolean, boolean] };
   const warnings: string[] = [];
   if (need.title || need.decor.some(Boolean)) {
-    if (!artOn()) warnings.push("No Gemini key: the sheet has no title or decor art");
+    if (!artOn()) warnings.push("No image key: the sheet has no title or decor art");
     else {
       const drawn = await drawPartyArt({ title, theme, decorText: p.opts.decor, need });
       const [t, d0, d1] = await Promise.all([drawn.title ? png(drawn.title) : null, drawn.decor[0] ? png(drawn.decor[0]) : null, drawn.decor[1] ? png(drawn.decor[1]) : null]);
