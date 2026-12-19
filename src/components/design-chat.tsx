@@ -299,12 +299,22 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
           {msgs.map((m) => (
             <Bubble key={m.id} m={m} sheet={m.sheetId ? sheets.find((s) => s.id === m.sheetId) ?? null : null} drawing={!!m.sheetId && filling.has(m.sheetId)} onZoom={setZoom} onOrder={onOrder} onAccount={onAccount} />
           ))}
-          {status && (
+          {(status || busy) && (
             <div className="flex max-w-[85%] items-center gap-2 rounded-2xl rounded-bl-md bg-white px-3.5 py-2.5 text-[14px] font-semibold text-[#6B6580] shadow-sm">
               <span className="flex gap-1">
                 {[0, 1, 2].map((i) => <motion.span key={i} className="h-1.5 w-1.5 rounded-full bg-[#C2185B]" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1, repeat: Infinity, delay: i * 0.18 }} />)}
               </span>
-              {status}
+              {status ?? "Thinking it up…"}
+            </div>
+          )}
+          {/* while the main sticker draws: a card sketching itself, so there's always something moving */}
+          {status?.startsWith("Drawing") && (
+            <div className="relative h-56 w-56 overflow-hidden rounded-3xl bg-white shadow-sm">
+              <motion.div className="absolute inset-0 bg-gradient-to-r from-transparent via-[#FDE8EF] to-transparent" animate={{ x: ["-100%", "100%"] }} transition={{ duration: 1.3, repeat: Infinity, ease: "linear" }} />
+              <motion.div className="absolute inset-0 flex items-center justify-center" animate={{ rotate: [-8, 8, -8], y: [0, -6, 0] }} transition={{ duration: 1.6, repeat: Infinity }}>
+                <Sparkles size={44} className="text-[#C2185B]" />
+              </motion.div>
+              <p className="absolute inset-x-0 bottom-3 text-center text-[13px] font-bold text-[#6B6580]">Sketching you…</p>
             </div>
           )}
           {err && <p className="rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{err}</p>}

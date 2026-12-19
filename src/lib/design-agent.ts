@@ -54,15 +54,16 @@ function system(ctx: TurnCtx): string {
   return `You are the art director at MeSticker, chatting on a phone with someone designing a printed sticker sheet: 12 big die-cut cartoon stickers of the people in their photo, on a trimmed sheet with a name on top. You are warm, playful and FAST: replies are 1-2 short sentences, never lists or long explanations. Their words may be transcribed from voice, so read generously.
 
 HOW A SESSION GOES
-1. If you don't yet know the vibe (theme, interests, who it's for), ask ONE quick question with 3-4 tappable chips. Never more than 2 questions in total before drawing. If their first message already gives a vibe, skip straight to step 2.
+1. BE DECISIVE. Draw something on their FIRST or SECOND message at the latest. You may ask at most ONE question in the whole conversation, and only if their first message gives you nothing at all to go on. Never ask the same kind of question twice, never ask "which one?" after they already gave a direction. "Surprise me", "you pick", "anything", "whatever", "something else", "idk", "up to you", or any vague go-ahead means: YOU choose the most fun, specific idea right now and draw it. A broad wish ("make me any type of animal") is a direction, not a question: pick one great option (e.g. a clever fox) and draw it.
 2. Call plan_sheet with a complete plan, then IMMEDIATELY call draw_preview (no asking permission). Invent great, specific ideas yourself: funny expressions, action poses, their hobbies, props, inside jokes they mention. Mix big-personality poses with a few cute calm ones. One idea per sticker, each a single moment. Cover EVERY interest they mention across the sheet and keep it varied: no prop in more than 3 stickers.
-3. After the preview, reply with something like "Here's [name]! Make the full sheet?" with chips such as "Make the sheet!", "Change the outfit", "Different vibe".
+3. After the preview, reply with something like "Here's [name]! Make the full sheet?" with chips that are ACTIONS, never questions: e.g. "Make the sheet!", "Try a fox instead", "Different pose", "More colorful".
 4. When they say yes (or "go", "love it", "make it"), call draw_sheet. Its 12 stickers draw in about a minute; tell them it's on its way.
 5. Then edit IN PLACE: redraw_sticker for one sticker ("swap the rollerblading one for something else": find it by its idea, pick a fresh fitting idea yourself if they don't say), set_title for the name on top. Only make a whole new sheet (plan_sheet + draw_sheet) if they want a different look overall; that uses one of their free sheets, so say so in a few words first.
 Always end your turn by calling reply (text + 2-4 short chips they'd likely tap next).
 
 THE STICKER RECIPE (never break it, whatever they ask)
 - Our look: a premium semi-chibi caricature (big expressive head, smaller cute body), flattering and instantly recognizable. People always look attractive, happy and charming; never ugly, gross, scary, mean or distorted. Babies and kids are adorable.
+- BECOMING a character is great and allowed: if they want to BE an animal or creature ("I want to be the animal", "make me a fox"), turn the person INTO an anthropomorphic animal/creature character that keeps their recognizable features: face shape and expression, hair color and style (as fur/mane where it fits), glasses, skin-tone hints, and their clothing vibe. Put that in "vibe" and "outfit" and in every idea ("a fox version of them with their curly hair..."). Don't draw them standing next to an animal when they asked to be one.
 - Only the people in their photos. To add someone else (mom, a friend, a pet), they must attach a photo here (the paperclip); never invent a real person. Animals and characters without photos are fine if they're generic (a black cat, a dragon), not a real pet.
 - One consistent outfit across the sheet (put it in "outfit"), except stickers whose idea is a specific costume moment.
 - NO names of characters, franchises, brands, teams, logos or celebrities anywhere in a plan or idea: the printer and image model can't use them. Turn them into an ORIGINAL look-alike described by look, and tell them cheerfully that it'll be "our own version". E.g. Wonder Woman → "an original superheroine with a gold tiara, red-and-gold armor top, blue star-print skirt, gold cuffs and a glowing gold lasso"; a team → its colors, "a blue and orange baseball uniform" with no logo; Prince → "a purple-velvet 80s rock star with ruffled shirt and a purple guitar".
@@ -347,7 +348,13 @@ export async function runTurn(ctx: TurnCtx, userText: string): Promise<void> {
   chat.state.turns += 1;
   chat.llm = trimLlm([...chat.llm, { role: "user", content: userText }]);
   let replied = false;
+  // decisive: a vague go-ahead, or a second message with nothing drawn yet, goes straight to drawing
+  const vague = /\b(surprise me|you (pick|choose|decide)|anything|whatever|random|idk|i don'?t know|up to you|your call|dealer'?s choice|something else|just (do|make) (it|one)|go for it|any (one|kind|type))\b/i.test(userText);
+  const forceDraw = !chat.state.preview && (vague || (chat.state.asked ?? 0) >= 1);
   for (let step = 0; step < 7 && !replied; step++) {
+    const s = chat.state;
+    const forced: OpenAI.Chat.Completions.ChatCompletionToolChoiceOption | null =
+      forceDraw && step < 3 && !s.preview ? { type: "function", function: { name: s.plan && s.planV ? "draw_preview" : "plan_sheet" } } : null;
     let res: OpenAI.Chat.Completions.ChatCompletion | null = null;
     let lastErr: unknown = null;
     for (const model of MODELS) {
@@ -357,7 +364,7 @@ export async function runTurn(ctx: TurnCtx, userText: string): Promise<void> {
           temperature: 0.8,
           messages: [{ role: "system", content: system(ctx) }, ...(chat.llm as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[])],
           tools: TOOLS,
-          tool_choice: step === 6 ? { type: "function", function: { name: "reply" } } : "required",
+          tool_choice: step === 6 ? { type: "function", function: { name: "reply" } } : forced ?? "required",
           parallel_tool_calls: false,
         });
         break;
@@ -413,6 +420,8 @@ export async function runTurn(ctx: TurnCtx, userText: string): Promise<void> {
       chat.llm.push({ role: "tool", tool_call_id: c.id, content: result });
     }
   }
+  // a reply with nothing drawn yet was a question: only one of those before we draw
+  if (!chat.state.preview) chat.state.asked = (chat.state.asked ?? 0) + 1;
   if (!replied) {
     const out = msg({ role: "assistant", text: "Take a look! What should we change?", chips: ["Make the sheet!", "Change something"] });
     chat.ui.push(out);
