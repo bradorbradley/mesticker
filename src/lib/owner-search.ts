@@ -3,6 +3,7 @@ import { meKey } from "@/lib/me-link";
 import { getPartyEvent } from "@/lib/party-events";
 import { ensureAccountTables } from "@/lib/me-account";
 import { hasEmail } from "@/lib/guests";
+import { STICKER_STYLES } from "@/lib/sticker-styles";
 
 /**
  * Owner-only, read-only lookups for the MCP server (an agent like Muse finding someone's
@@ -27,6 +28,7 @@ const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const like = (q: string) => `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
 const eventName = (slug: unknown) => getPartyEvent(slug)?.name ?? (typeof slug === "string" ? slug : null);
 const first = (name: unknown) => (typeof name === "string" && name.trim() ? name.trim().split(/\s+/)[0] : null);
+const styleName = (look: string) => STICKER_STYLES.find((st) => st.id === look)?.name ?? look;
 const looksLikeEmail = (q: string) => q.includes("@");
 
 /** The sticker images on a laid-out sheet, in reading order (no brand tag, no title/decor art when the sheet has a sticker band). */
@@ -101,7 +103,7 @@ export async function findPeople(query: string, limit = 20): Promise<PersonHit[]
       });
     }
   }
-  return out;
+  return out.sort((a, b) => b.party_sheets + b.page_sheets - (a.party_sheets + a.page_sheets));
 }
 
 export interface SheetHit {
@@ -114,6 +116,8 @@ export interface SheetHit {
   sheet_image: string | null;
   main_sticker: string | null;
   page: string | null;
+  /** how the query matched: in the title/name (strong) or only in the sticker ideas (weak) */
+  match?: "title" | "ideas";
 }
 
 /** Owner ids (studio_sheets.guest_id values) and order ids for a person id (guest id or "order:<id>"). */
@@ -200,9 +204,12 @@ export async function listSheets(o: { person?: string | null; query?: string | n
           AND (${pat}::text IS NULL OR label ILIKE ${pat} OR title ILIKE ${pat} OR look ILIKE ${pat} OR theme ILIKE ${pat} OR prompt_idea ILIKE ${pat} OR ideas::text ILIKE ${pat})
           ORDER BY created_at DESC LIMIT ${limit}`;
     for (const r of rows) {
+      const title = (r.label as string) || (r.title as string) || styleName(String(r.look));
+      const strong = !q || [r.label, r.title, r.look, r.theme].some((t) => typeof t === "string" && t.toLowerCase().includes(q.toLowerCase()));
       hits.push({
         id: `sheet:${r.id}`,
-        title: (r.label as string) || (r.title as string) || null,
+        title,
+        ...(q ? { match: strong ? ("title" as const) : ("ideas" as const) } : {}),
         kind: "page",
         person: names.get(String(r.guest_id)) ?? null,
         event: null,
@@ -227,9 +234,11 @@ export async function listSheets(o: { person?: string | null; query?: string | n
       const opts = (r.opts as { title?: string }) ?? {};
       const stickers = stickersOf(r.items);
       const pages = await sql`SELECT DISTINCT order_id FROM studio_sheets WHERE project_id = ${Number(r.id)} AND NOT hidden`;
+      const strong = !q || [r.name, opts.title, r.brief].some((t) => typeof t === "string" && t.toLowerCase().includes(q.toLowerCase()));
       hits.push({
         id: `project:${r.id}`,
         title: opts.title?.trim() || String(r.name),
+        ...(q ? { match: strong ? ("title" as const) : ("ideas" as const) } : {}),
         kind: "studio_project",
         person: null,
         event: null,
@@ -239,6 +248,11 @@ export async function listSheets(o: { person?: string | null; query?: string | n
         page: page(pages[0] ? String(pages[0].order_id) : null),
       });
     }
+  }
+  // a text search: title/name matches first; sticker-idea-only matches only when nothing matched by title
+  if (q) {
+    const strong = hits.filter((h) => h.match !== "ideas");
+    return (strong.length ? strong : hits).slice(0, limit);
   }
   return hits.slice(0, limit);
 }
