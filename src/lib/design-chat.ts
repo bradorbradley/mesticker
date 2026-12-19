@@ -38,6 +38,8 @@ export interface DesignState {
   styleId: number | null;
   turns: number;
   previews: number;
+  /** questions asked before the first drawing (we allow one) */
+  asked?: number;
   redraws: number;
 }
 export interface UiMessage {

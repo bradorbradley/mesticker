@@ -167,6 +167,8 @@ export default function StickerHome(p: Props) {
   const [design, setDesign] = useState<DesignOpen | null>(null);
   const [buying, setBuying] = useState(false);
   const [added, setAdded] = useState(false);
+  // Order tapped while the sheet was being put together: pay as soon as it's laid out
+  const [wantOrder, setWantOrder] = useState(false);
   // Library: rename / delete
   const [editing, setEditing] = useState<{ kind: "sheet" | "party"; id: string; label: string; mode: "menu" | "rename" | "delete" } | null>(null);
   const [editLabel, setEditLabel] = useState("");
@@ -359,6 +361,15 @@ export default function StickerHome(p: Props) {
       setError((e as Error).message);
     }
   };
+
+  // the sheet they tapped Order on is laid out now: carry on to payment
+  useEffect(() => {
+    if (wantOrder && image && !making) {
+      setWantOrder(false);
+      buy();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantOrder, image, making]);
 
   const changeQty = (n: number) => {
     setQty(Math.max(1, Math.min(MAX_SHEETS, n)));
@@ -690,12 +701,12 @@ export default function StickerHome(p: Props) {
                 {added ? <><Check size={17} /> Added</> : <><Plus size={17} /> Add to bag</>}
               </button>
               <button
-                onClick={() => buy()}
-                disabled={buying || !image}
+                onClick={() => (image ? buy() : setWantOrder(true))}
+                disabled={buying || wantOrder || (!image && making?.phase !== "finishing")}
                 className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#C2185B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.35)] active:scale-[0.99] disabled:opacity-60 disabled:shadow-none"
               >
                 {buying && !bagOpen ? <LoaderCircle className="animate-spin" size={17} /> : <ShoppingBag size={17} />}
-                {!image ? "Finishing…" : freeGift && qty === 1 ? "Get it free" : "Order this sheet"}
+                {wantOrder ? "Getting it ready…" : !image ? (making?.phase === "finishing" ? "Order this sheet" : "Drawing…") : freeGift && qty === 1 ? "Get it free" : "Order this sheet"}
               </button>
             </div>
             {error && !needInfo && !pay && !bagOpen && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
@@ -1429,7 +1440,16 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
   const [sel, setSel] = useState(picks[0].id);
   const chosen = picks.find((x) => x.id === sel) ?? picks[0];
 
+  // ask nicely before the phone's own camera prompt (unless they already said yes before)
+  const [camOn, setCamOn] = useState(false);
   useEffect(() => {
+    try {
+      if (localStorage.getItem("ms-cam-ok") === "1") setCamOn(true);
+    } catch {}
+    navigator.permissions?.query({ name: "camera" as PermissionName }).then((r) => r.state === "granted" && setCamOn(true)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!camOn) return;
     let stream: MediaStream | null = null;
     let cancelled = false;
     const md = navigator.mediaDevices;
@@ -1441,6 +1461,9 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
       .then((st) => {
         if (cancelled) return st.getTracks().forEach((t) => t.stop());
         stream = st;
+        try {
+          localStorage.setItem("ms-cam-ok", "1");
+        } catch {}
         const v = videoRef.current;
         if (v) {
           v.srcObject = st;
@@ -1452,7 +1475,7 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
       cancelled = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [camOn]);
 
   const capture = () => {
     const v = videoRef.current;
@@ -1506,7 +1529,16 @@ function Create({ left, sheets, styles, busy, onShot, onDesign }: {
             <button onClick={() => fileRef.current?.click()} className="h-11 rounded-2xl bg-white px-5 font-bold text-[#1E1B2E]">Upload a photo</button>
           </div>
         )}
-        {!camErr && !ready && <div className="absolute inset-0 flex items-center justify-center text-white/80"><LoaderCircle className="animate-spin" size={30} /></div>}
+        {!camErr && !camOn && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#2B1E4A] to-[#1E1B2E] p-6 text-center text-white">
+            <Camera size={38} />
+            <p className={cn(FREDOKA, "text-[22px] font-semibold leading-tight")}>Allow your camera to snap a selfie</p>
+            <p className="text-[14px] text-white/75">Your phone will ask next. Tap Allow.</p>
+            <button onClick={() => setCamOn(true)} className="h-12 rounded-2xl bg-white px-6 text-[16px] font-bold text-[#1E1B2E]">Turn on camera</button>
+            <button onClick={() => fileRef.current?.click()} className="text-[14px] font-bold text-white/85 underline underline-offset-2">Upload a photo instead</button>
+          </div>
+        )}
+        {!camErr && camOn && !ready && <div className="absolute inset-0 flex items-center justify-center text-white/80"><LoaderCircle className="animate-spin" size={30} /></div>}
         <AnimatePresence>
           {count !== null && (
             <motion.div key={count} initial={{ scale: 1.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }} className={cn(FREDOKA, "absolute inset-0 flex items-center justify-center text-[120px] font-bold text-white [text-shadow:0_6px_30px_rgba(0,0,0,0.45)]")}>
