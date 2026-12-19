@@ -38,7 +38,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
   });
   const party: PartySheetCard[] = all
     .filter((c) => c.event !== "web" && c.event !== "gift" && c.sheets[0])
-    .map((c) => ({ orderId: c.orderId, url: c.sheets[0], event: getPartyEvent(c.event)?.name ?? "Party sheet" }));
+    .map((c) => ({ orderId: c.orderId, url: c.sheets[0], event: getPartyEvent(c.event)?.name ?? "Party sheet", photo: c.photoUrl ?? null, hero: c.stickerUrl ?? null }));
   const photos = on ? (await Promise.all(ownerIds.map((id) => guestPhotos(id).catch(() => [])))).flat() : [];
   const styles = on ? await stylesOf(ownerIds).catch(() => []) : [];
   const left = on ? await sheetsLeft(ownerId).catch(() => null) : null;
