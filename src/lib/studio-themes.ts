@@ -153,3 +153,28 @@ export const customPosePrompt = (idea: string, p: string, people: number) =>
   `${customPrompt(idea)} Pose and expression for this sticker: ${p}${people > 1 ? ` Draw all ${people} people from the photo together in this pose.` : " Same person, same hairstyle, fully recognizable."} No text, captions or letters anywhere.`;
 export const customPoses = (idea: string) =>
   ["big thumbs up with a huge grin", "laughing out loud, eyes squeezed shut", "jumping for joy, arms up", "too cool in sunglasses, arms crossed", "heart eyes, hands clasped", "dancing mid-groove, one arm up", "peace sign with a wink"].map((p) => pose(`${p}, in the theme: ${idea}`));
+
+// ---------------------------------------------------------------- the owner's design studio (/studio)
+
+/** Style chips for the design studio: the deck looks plus a few more. */
+export const STUDIO_STYLES: { id: string; name: string; prompt?: string }[] = [
+  ...DECK.map((d) => ({ id: d.id, name: d.name })),
+  { id: "caricature", name: "Caricature", prompt: "premium semi-realistic caricature, painted like a high-end digital caricature illustration: larger head, expressive features, big warm smile, painterly finish, clearly an illustration" },
+  { id: "3d", name: "3D movie", prompt: "a 3D animated movie character: smooth stylized skin, big expressive eyes, warm cinematic lighting on the character, polished family-film look" },
+  { id: "anime", name: "Anime", prompt: "a clean modern anime illustration: crisp line art, cel shading, bright expressive eyes, vibrant colors" },
+  { id: "watercolor", name: "Watercolor", prompt: "a delicate watercolor illustration with soft washes, gentle ink outlines and a warm, giftable feel" },
+  { id: "vintage", name: "Vintage poster", prompt: "a vintage travel-poster illustration: bold flat shapes, limited retro color palette, subtle print grain on the character" },
+];
+
+/**
+ * One sticker for the design studio: the chosen style (a deck look or free text) and the scene,
+ * idea or place this sticker shows.
+ */
+export function studioStickerPrompt(style: string, idea: string, people: number): string {
+  const deck = DECK.find((d) => d.id === style);
+  const scene = idea.trim() ? ` This sticker shows: ${idea.trim()}.` : "";
+  const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable.` : "";
+  if (deck) return `${deck.prompt}${scene}${crowd} No text, captions or letters anywhere.`;
+  const preset = STUDIO_STYLES.find((s) => s.id === style)?.prompt;
+  return `Transform this photo into a sticker of this exact person (or people) in this style: ${preset ?? style}.${LIKENESS}${CROWD}${scene}${crowd} Full body or three-quarter body, the scene's props and setting worked in around the character.${DIE_CUT}`;
+}
