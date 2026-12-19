@@ -8,6 +8,7 @@ import { getStudioSheet, recordStudioOrder, studioOn } from "@/lib/studio";
 import { linkOwner } from "@/lib/studio-guest";
 import { deckLook } from "@/lib/studio-themes";
 import { getStripe } from "@/lib/stripe";
+import { getGift, giftStillFree } from "@/lib/gifts";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 
 const okUrl = (u: unknown): u is string => {
@@ -91,8 +92,12 @@ export async function POST(req: NextRequest) {
   const amount = sheetTotal(sheets);
   const queueId = randomUUID();
   const key = meKey(o.orderId);
+  // a gift page's first sheet is free: its single-use code applies itself while it's unused
+  const gift = await getGift(o.orderId).catch(() => null);
+  const free = gift && (await giftStillFree(gift)) ? gift.promoId : null;
   const session = await getStripe().checkout.sessions.create({
     mode: "payment",
+    ...(free ? { discounts: [{ promotion_code: free }] } : { allow_promotion_codes: true }),
     ...(o.email ? { customer_email: o.email } : {}),
     line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: amount, product_data: { name: `MeSticker · ${sheets} sticker sheet${sheets === 1 ? "" : "s"}`, description: lines.map((l) => `${l.qty}× ${l.label}`).join(", ") + " · printed by us, mailed free in the US" } } }],
     shipping_address_collection: { allowed_countries: ["US"] },

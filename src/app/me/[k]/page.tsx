@@ -5,6 +5,7 @@ import { getPartyEvent } from "@/lib/party-events";
 import { SHEET_LIMIT, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { confirmStudioOrder } from "@/lib/studio-notify";
 import MeStudio from "@/components/me-studio";
+import { getGift, giftStillFree } from "@/lib/gifts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your stickers · MeSticker", robots: { index: false, follow: false } };
@@ -23,10 +24,13 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const sheets = on ? await studioSheets(guest?.id ?? `order:${orderId}`, orderId).catch(() => []) : [];
   const photos = on && guest ? await guestPhotos(guest.id).catch(() => []) : [];
   const left = on && guest ? await sheetsLeft(guest.id).catch(() => null) : null;
+  const gift = on ? await getGift(orderId).catch(() => null) : null;
+  const giftFree = gift ? await giftStillFree(gift) : false;
   return (
     <MeStudio
+      gift={gift ? { from: gift.from, free: giftFree, name: gift.name } : null}
       k={k}
-      name={guest?.name?.split(" ")[0] ?? null}
+      name={guest?.name?.split(" ")[0] ?? gift?.name ?? null}
       hasAccount={!!guest && hasEmail(guest.email)}
       photoUrl={(on ? await studioPhoto(orderId).catch(() => null) : null) ?? creation.photoUrl}
       events={all.map((c) => ({

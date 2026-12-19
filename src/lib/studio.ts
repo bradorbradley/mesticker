@@ -211,7 +211,7 @@ export async function reserveSheet(o: { guestId: string; orderId: string; look: 
   const rows = await getDb()`
     INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, ideas, poses)
     SELECT ${o.guestId}, ${o.orderId}, ${o.look}, ${o.label}, ${o.photoUrl}, ${o.people}, ${JSON.stringify(o.ideas)}::jsonb, ${JSON.stringify(o.ideas.map(() => null))}::jsonb
-    WHERE (SELECT COUNT(*) FROM studio_sheets WHERE guest_id = ${o.guestId} AND NOT bonus) < ${allowed}
+    WHERE (SELECT COUNT(*) FROM studio_sheets WHERE guest_id = ${o.guestId} AND NOT bonus AND look <> 'gift') < ${allowed}
     RETURNING id`;
   return rows.length ? Number(rows[0].id) : null;
 }
@@ -225,6 +225,15 @@ export async function dropSheet(id: number) {
 export async function setSheetPose(id: number, i: number, url: string) {
   await getDb()`UPDATE studio_sheets SET poses = jsonb_set(poses, ${`{${i}}`}::text[], to_jsonb(${url}::text)) WHERE id = ${id}`;
 }
+/** A finished sheet made outside the studio flow (e.g. a gift), owned by this guest, not counted against them. */
+export async function insertMadeSheet(o: { ownerId: string; orderId: string; label: string; photoUrl: string; people: number; hero: string; poses: string[] }): Promise<number> {
+  await ensure();
+  const [r] = await getDb()`INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, bonus)
+    VALUES (${o.ownerId}, ${o.orderId}, 'gift', ${o.label}, ${o.photoUrl}, ${o.people}, ${o.hero}, ${JSON.stringify(o.poses)}::jsonb, ${JSON.stringify(o.poses.map(() => "gift"))}::jsonb, FALSE)
+    RETURNING id`;
+  return Number(r.id);
+}
+
 /** Keep the reworded idea a sheet was drawn from, so its poses use it too. */
 export async function setSheetLabelPrompt(id: number, idea: string) {
   await getDb()`UPDATE studio_sheets SET prompt_idea = ${idea} WHERE id = ${id}`;

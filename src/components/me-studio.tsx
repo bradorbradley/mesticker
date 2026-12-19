@@ -20,6 +20,8 @@ interface Props {
   photos: string[];
   left: number;
   paid: boolean;
+  /** a gift page: who it's from, and whether the first sheet is still free */
+  gift?: { from: string | null; free: boolean; name: string | null } | null;
 }
 
 const GRAD = "bg-gradient-to-br from-[#7C5CFC] to-[#FF6B9D]";
@@ -67,7 +69,7 @@ type Card =
  * A guest's page: one scrolling feed of full-size sheets (their party sheet, then the sheets we
  * made of them in other styles), one bag, one checkout. "+ New sheet" makes another from any photo.
  */
-export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl, events, sheets: initialSheets, photos: savedPhotos, left: initialLeft, paid }: Props) {
+export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl, events, sheets: initialSheets, photos: savedPhotos, left: initialLeft, paid, gift }: Props) {
   const [account, setAccount] = useState(initialAccount);
   const [left, setLeft] = useState(initialLeft);
   const [error, setError] = useState<string | null>(null);
@@ -232,8 +234,16 @@ export default function MeStudio({ k, name, hasAccount: initialAccount, photoUrl
         <div className="px-5 pb-4 pt-1">
           <h1 className="font-display text-[27px] font-bold leading-[1.08]">{name ? `${name}, your stickers 🎉` : "Your stickers 🎉"}</h1>
           <p className="mt-1.5 text-[14px] leading-snug text-[#7d7591]">
-            {party[0] ? `From ${party[0].event.replace(/^The /, "")}` : "Your sheets"}, plus {DECK.length} new sheets we made of you. Scroll down ↓
+            {party[0] ? `From ${party[0].event.replace(/^The /, "")}` : "Your sheet"}, plus {DECK.length} new sheets we made of you. Scroll down ↓
           </p>
+          {gift?.free && (
+            <div className="mt-3 flex items-center gap-2.5 rounded-2xl bg-gradient-to-br from-[#efe9ff] to-[#ffe9f1] px-3.5 py-3 text-[14px] ring-1 ring-[#e4dcff]">
+              <span className="text-[22px]">🎁</span>
+              <span>
+                <b>Your first sheet is on {gift.from || "us"}!</b> Add one to your bag. It&apos;s free at checkout, shipping included.
+              </span>
+            </div>
+          )}
           {paid && (
             <div className="mt-3 flex items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2.5 text-[13.5px] text-emerald-900 ring-1 ring-emerald-200">
               <Truck size={16} className="shrink-0" /> <b>Order received!</b> We&apos;ll print and mail it in 3–5 days.
