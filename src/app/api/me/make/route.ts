@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { pageOwner } from "@/lib/studio-guest";
-import { addGuestPhoto, dropSheet, getStudioSheet, guestPhotos, joinVersions, reserveSheet, setSheetHero, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
+import { addGuestPhoto, dropSheet, getStudioSheet, setSheetPose, guestPhotos, joinVersions, reserveSheet, setSheetHero, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { DEFAULT_STYLE_ID, customLook, styleById, type CustomStyle } from "@/lib/sticker-styles";
 import { PARTY_THEMES } from "@/lib/party-themes";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
-import { getStyle, saveStyle, setSheetExtras, setStylePreview, sheetExtras } from "@/lib/me-account";
+import { getStyle, markPrefetch, prefetchFailed, saveStyle, setSheetExtras, setStylePreview, sheetExtras } from "@/lib/me-account";
+import { drawPose, outfitLock } from "@/lib/sheet-poses";
 import { warmDecor, warmTitle } from "@/lib/party-studio";
 import { moderatePrompt } from "@/lib/moderation";
 import { uploadImage } from "@/lib/storage";
@@ -100,7 +101,13 @@ export async function POST(req: NextRequest) {
   const source = await studioSource(o.orderId, photoUrl).catch(() => null);
   if (!source) return NextResponse.json({ error: "Couldn't read that photo, try another" }, { status: 400 });
 
-  const people = await countPeople(source).catch(() => 1);
+  // in parallel (they're quick): how many people, and what they're wearing in the photo, so the main
+  // sticker and all 11 poses can start together and still match (styles with their own costume skip it)
+  const keepsClothes = !!preset && ["default", "chibi", "yellow"].includes(preset.id) && !preset.prompt.includes("Outfit: a ");
+  const [people, photoOutfit] = await Promise.all([
+    countPeople(source).catch(() => 1),
+    keepsClothes ? Promise.race([describeOutfit(source), new Promise<null>((r) => setTimeout(() => r(null), 6000))]) : Promise.resolve(null),
+  ]);
   const look = preset ? preset.prompt : customLook(custom!);
   const poses = preset ? preset.poses : custom!.poses.map((p) => `${p}. Full body, just the character and their props.`);
   const theme = preset ? preset.theme : custom!.partyTheme;
@@ -109,18 +116,31 @@ export async function POST(req: NextRequest) {
   const title = (typeof b.title === "string" ? b.title.trim() : guest?.name?.split(" ")[0] ?? "").slice(0, 24) || null;
   const id = await reserveSheet({ guestId: o.ownerId, orderId: o.orderId, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, ideas: poses });
   if (id === null) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
-  await setSheetExtras(id, { theme, decor, title, styleId: custom?.id ?? null });
+  await setSheetExtras(id, { theme, decor, title, styleId: custom?.id ?? null, ...(photoOutfit ? { outfit: photoOutfit } : {}) });
   if (base) await joinVersions(id, base.id, feedback);
+  // the 11 poses start NOW, alongside the main sticker (like the booth): each lands in the sheet as it's drawn,
+  // and the page's pose calls just pick them up
+  const reserved = await getStudioSheet(id, o.ownerId, o.orderId).catch(() => null);
+  let posesRun: Promise<unknown> | null = null;
+  if (reserved) {
+    await markPrefetch(id).catch(() => {});
+    posesRun = Promise.all(
+      reserved.ideas.map((_, i) =>
+        drawPose(reserved, i, source, { outfit: photoOutfit })
+          .then((url) => setSheetPose(id, i, url))
+          .catch((e) => (console.warn("[me/make] pose", i, e instanceof Error ? e.message : e), prefetchFailed(id, i).catch(() => {})))
+      )
+    );
+  }
   // the corner decor and the title logo get drawn while the stickers are
   after(() => Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {}));
 
   try {
     const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable. Never leave anyone out.` : "";
-    const hero = await drawSticker(source, look + (preset ? preset.hero : " The main sticker: waving hello with a big happy smile, showing off the outfit.") + crowd + change);
+    const hero = await drawSticker(source, look + (preset ? preset.hero : " The main sticker: waving hello with a big happy smile, showing off the outfit.") + crowd + outfitLock(photoOutfit) + change);
     await setSheetHero(id, hero);
-    // what the main sticker wears, head to toe: every pose wears exactly that (no jeans in one, black pants in the next)
-    const outfit = await Promise.race([describeOutfit(hero), new Promise<null>((r) => setTimeout(() => r(null), 8000))]);
-    if (outfit) await setSheetExtras(id, { outfit }).catch(() => {});
+    // the poses keep drawing after we answer (the page picks each one up as it lands)
+    if (posesRun) after(() => posesRun);
     if (custom && !custom.preview) {
       await setStylePreview(custom.id, hero).catch(() => {});
       custom = { ...custom, preview: hero };
