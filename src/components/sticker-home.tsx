@@ -920,7 +920,7 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
 }
 
 /** Their photo in a spinning rainbow ring, with cartoon characters (invented people, our style previews) dancing around it like the booth's hosts, and sticker shapes in between. */
-const DANCERS = ["/styles/preview-default.webp", "/styles/preview-chibi.webp", "/styles/preview-yellow.webp", "/styles/preview-retro.webp"];
+const DANCERS = ["/styles/dancer-default.webp", "/styles/dancer-chibi.webp", "/styles/dancer-yellow.webp", "/styles/dancer-retro.webp"];
 function Orbit({ photo }: { photo: string | null }) {
   const shapes = [Star, Heart, Sparkle, Note];
   const ring: ({ kind: "dancer"; src: string } | { kind: "shape"; S: typeof Star })[] = DANCERS.flatMap((src, i) => [{ kind: "dancer" as const, src }, { kind: "shape" as const, S: shapes[i] }]);
