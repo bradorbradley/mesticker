@@ -77,3 +77,14 @@ npm run lint         # ESLint
 ## Codebase Patterns
 
 (This section gets updated as the codebase evolves)
+
+### Party sheet (the default studio sheet template) — `src/lib/party-sheet.ts`, themes in `src/lib/party-themes.ts`
+- 1170x2010 px (3.9x6.7" at 300 dpi). Rounded trim frame in the theme's colours with a dotted band; the frame is a full-sheet PNG passed as `frame` to the print queue.
+- Title logo top centre = the person's/people's NAME(S) by default (prefilled from the project name, editable); an empty title means no title. Two small themed decor stickers in the top corners.
+- 12 big stickers, 3 per row, 4 rows (cells 353x372 at x 55/408/761, y from 300, 6px gap); fewer picks repeat.
+- Every piece gets the white die-cut outline with a thin grey cut line (`borderSticker`).
+- A small on-theme "@mesticker.fun" pill tag at the bottom (Fredoka Bold, baked as a mask in `party-sheet-tag.ts`, so no font is needed on the server).
+- Print-queue items are in inches (px/300); the tag item has `brand: true`.
+- Title + decor art: Gemini image on a white background, cut out with the white flood fill, kept on the project (`ds_projects.art`) so re-making doesn't redraw it.
+- Only ONE person per sticker unless the photo has several people; everyone in the photo appears in every sticker. Several studio photos of the same person: the project's "One person" switch (`opts.samePerson`) makes the extra photos likeness references only.
+- Studio default drawing style: "Chibi cartoon" (`DEFAULT_STUDIO_STYLE`), which never forces an outfit.

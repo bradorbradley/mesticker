@@ -1,18 +1,74 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { designAuthorized } from "@/lib/design-studio-auth";
-import { addPhoto, createProject, deletePhoto, designOn, dsState, gensById, getProject, markPrinted, setGen, setProjectSheet, updateProject } from "@/lib/design-studio";
+import { addPhoto, createProject, deletePhoto, designOn, dsState, gensById, getProject, markPrinted, setGen, setProjectArt, setProjectSheet, updateProject, type DsArt, type DsOpts, type DsProject } from "@/lib/design-studio";
 import { suggestStickerIdeas } from "@/lib/vision";
 import { uploadImage } from "@/lib/storage";
 import { borderSticker, loadImageBuffer, renderSheet } from "@/lib/sheet-render";
 import { slotPlacement } from "@/lib/booth-print";
 import { enqueue, type QueueItem } from "@/lib/booth-queue";
 import type { LayoutId } from "@/lib/sheet-layouts";
+import { artOn, decorArtKey, titleArtKey, composePartySheet, drawPartyArt } from "@/lib/party-sheet";
+import { decorIdeas, defaultTitle, partyTheme, PARTY_THEMES } from "@/lib/party-themes";
 
-export const maxDuration = 120;
+export const maxDuration = 180;
 
 const PILL = "https://mesticker.fun/brand/handle-pill.png";
-const LAYOUTS = ["auto", "kit8", "pack13", "pack12", "big1"] as const;
+const LAYOUTS = ["party", "auto", "kit8", "pack13", "pack12", "big1"] as const;
+/** the party sheet is the default: a project with no layout picked gets one */
+const isParty = (choice: string | null) => !choice || choice === "party";
+const png = (b: Buffer) => uploadImage(`data:image/png;base64,${b.toString("base64")}`);
+const jpegPreview = async (sheet: Buffer) => uploadImage(`data:image/jpeg;base64,${(await sharp(sheet).flatten({ background: "#ffffff" }).resize({ width: 1000 }).jpeg({ quality: 88 }).toBuffer()).toString("base64")}`);
+
+/**
+ * The party sheet (the default): title logo of the names, two decor stickers, 12 stickers, the tag,
+ * the themed trim. The title + decor art is drawn once per title/theme/decor and kept on the project.
+ */
+async function composeParty(p: DsProject, withItems: boolean) {
+  const gens = (await gensById(p.picks)).filter((g) => g.url);
+  if (!gens.length) throw new Error("Pick some stickers first");
+  const theme = partyTheme(p.opts.theme);
+  const title = (p.opts.title ?? defaultTitle(p.name)).trim() || null;
+  const titleKey = titleArtKey(title ?? "", theme);
+  const decorKey = decorArtKey(decorIdeas(theme, p.opts.decor), theme);
+  // the art: reuse what's kept for this title/theme and these decor ideas, draw what's missing
+  const kept: DsArt = {
+    titleKey, decorKey,
+    title: p.art?.titleKey === titleKey ? p.art.title : null,
+    decor: p.art?.decorKey === decorKey ? p.art.decor : [null, null],
+  };
+  const need = { title: !!title && !kept.title, decor: [!kept.decor[0], !kept.decor[1]] as [boolean, boolean] };
+  const warnings: string[] = [];
+  if (need.title || need.decor.some(Boolean)) {
+    if (!artOn()) warnings.push("No Gemini key: the sheet has no title or decor art");
+    else {
+      const drawn = await drawPartyArt({ title, theme, decorText: p.opts.decor, need });
+      const [t, d0, d1] = await Promise.all([drawn.title ? png(drawn.title) : null, drawn.decor[0] ? png(drawn.decor[0]) : null, drawn.decor[1] ? png(drawn.decor[1]) : null]);
+      const next: DsArt = { titleKey, decorKey, title: t ?? kept.title, decor: [d0 ?? kept.decor[0], d1 ?? kept.decor[1]] };
+      if ((title && !next.title) || next.decor.some((d) => !d)) warnings.push("Some of the title/decor art didn't draw; making the sheet again retries it");
+      await setProjectArt(p.id, next);
+      Object.assign(kept, next);
+    }
+  }
+  const load = (u: string | null) => (u ? loadImageBuffer(u) : Promise.resolve(null));
+  const [stickers, titleArt, decorArt] = await Promise.all([
+    Promise.all(gens.map((g) => loadImageBuffer(g.url!))),
+    title ? load(kept.title) : Promise.resolve(null),
+    Promise.all(kept.decor.map(load)),
+  ]);
+  const sheet = await composePartySheet({ stickers, theme, art: { title: titleArt, decor: decorArt } });
+  const sheetUrl = await jpegPreview(sheet.sheetPng);
+  let items: QueueItem[] | null = null;
+  let frame: string | null = null;
+  if (withItems) {
+    // each distinct piece uploaded once (a repeated sticker is the same buffer)
+    const urlOf = new Map<Buffer, Promise<string>>();
+    const urlFor = (b: Buffer) => urlOf.get(b) ?? (urlOf.set(b, png(b)), urlOf.get(b)!);
+    [frame, items] = await Promise.all([png(sheet.framePng), Promise.all(sheet.pieces.map(async (pc, i) => ({ ...sheet.items[i], url: await urlFor(pc.png) })))]);
+  }
+  await setProjectSheet(p.id, sheetUrl, items, withItems, frame);
+  return { sheetUrl, layout: "party", warnings };
+}
 
 /** The layout a sheet uses: the one picked, or one that suits how many stickers there are. */
 function layoutFor(choice: string | null, n: number): LayoutId {
@@ -25,6 +81,7 @@ const slotCount = (l: LayoutId) => ({ big1: 1, kit8: 8, pack12: 12, pack13: 13 }
 async function compose(projectId: number, withItems: boolean) {
   const p = await getProject(projectId);
   if (!p) throw new Error("No such project");
+  if (isParty(p.layout)) return composeParty(p, withItems);
   const gens = (await gensById(p.picks)).filter((g) => g.url);
   if (!gens.length) throw new Error("Pick some stickers first");
   const layout = layoutFor(p.layout, gens.length);
@@ -58,6 +115,7 @@ async function compose(projectId: number, withItems: boolean) {
  * The owner's design studio. POST { k, action, ... }:
  *  state {projectId?} · photo {image, label?} · deletePhoto {id} · newProject {name} · saveProject {projectId, ...fields}
  *  suggest {brief} · star {id, starred} · hide {id} · preview {projectId} · finalize {projectId} · print {projectId, copies}
+ *  redrawArt {projectId}: forget the party sheet's title + decor art so the next preview draws it fresh
  */
 export async function POST(req: NextRequest) {
   if (!designOn()) return NextResponse.json({ error: "Database not configured" }, { status: 503 });
@@ -88,6 +146,7 @@ export async function POST(req: NextRequest) {
           ...(Array.isArray(b.picks) ? { picks: b.picks.map(Number).slice(0, 16) } : {}),
           ...(b.layout !== undefined ? { layout: String(b.layout) } : {}),
           ...(b.archived !== undefined ? { archived: !!b.archived } : {}),
+          ...(b.opts && typeof b.opts === "object" ? { opts: cleanOpts(b.opts as Record<string, unknown>) } : {}),
           ...(Array.isArray(b.ideas) ? { ideas: (b.ideas as { text?: unknown; on?: unknown }[]).slice(0, 40).map((i) => ({ text: String(i.text ?? "").slice(0, 300), on: !!i.on })) } : {}),
         });
         return NextResponse.json({ ok: true });
@@ -107,6 +166,9 @@ export async function POST(req: NextRequest) {
         await setProjectSheet(pid, String(b.sheetUrl), items.map((it, i) => ({ n: i + 1, url: it.url, x: Number(it.x), y: Number(it.y), w: Number(it.w), h: Number(it.h), ...(it.brand ? { brand: true } : {}) })), true, okUrl(b.frame) ? String(b.frame) : null);
         return NextResponse.json({ ok: true });
       }
+      case "redrawArt":
+        await setProjectArt(pid, null);
+        return NextResponse.json({ ok: true });
       case "preview":
         return NextResponse.json(await compose(pid, false));
       case "finalize":
@@ -127,4 +189,14 @@ export async function POST(req: NextRequest) {
     console.error("[studio]", b.action, e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 });
   }
+}
+
+/** Only the known party-sheet / drawing settings, trimmed. */
+function cleanOpts(o: Record<string, unknown>): DsOpts {
+  const out: DsOpts = {};
+  if (typeof o.title === "string") out.title = o.title.replace(/\s+/g, " ").slice(0, 40);
+  if (typeof o.theme === "string" && PARTY_THEMES.some((t) => t.id === o.theme)) out.theme = o.theme;
+  if (typeof o.decor === "string") out.decor = o.decor.slice(0, 200);
+  if (typeof o.samePerson === "boolean") out.samePerson = o.samePerson;
+  return out;
 }

@@ -65,6 +65,8 @@ const LIKENESS =
 const CROWD = " If there are several people in the photo, draw every one of them together, each recognizable.";
 /** don't copy the photo's scene (tables, food, chairs): the person, freshly posed */
 const FRESH = " Ignore the photo's background, furniture, food and other objects: draw only the person, freshly posed.";
+/** one person in the photo = one person in the sticker */
+const ONLY_THEM = " Draw only the people from the photo(s), each exactly once: never add anyone or draw anyone twice.";
 /** premium semi-realistic caricature: the look guests liked best */
 const caricature = (theme: string) =>
   `Transform this photo into a premium semi-realistic caricature sticker of this exact person (or people), painted like a high-end digital caricature illustration by a top caricature artist: a noticeably larger head on a smaller body, gently exaggerated expressive features and a big warm genuine smile, painterly illustrated finish with soft brushwork and rich color. Clearly an illustration, never a photo.${LIKENESS}${CROWD} Full body or three-quarter body. Theme, outfit and props: ${theme}.${FRESH}${DIE_CUT}`;
@@ -156,8 +158,20 @@ export const customPoses = (idea: string) =>
 
 // ---------------------------------------------------------------- the owner's design studio (/studio)
 
-/** Style chips for the design studio: the deck looks plus a few more. */
+/**
+ * The studio's default drawing style: chibi without a forced outfit (the "chibi" deck look puts
+ * everyone in the same lilac hoodie; here each sticker wears what its scene describes).
+ */
+export const DEFAULT_STUDIO_STYLE = "cartoon";
+
+/** Style chips for the design studio: the default, the deck looks, and a few more. */
 export const STUDIO_STYLES: { id: string; name: string; prompt?: string }[] = [
+  {
+    id: DEFAULT_STUDIO_STYLE,
+    name: "Chibi cartoon",
+    prompt:
+      "a cute chibi cartoon caricature sticker: big head, small body, bold black outlines, bright saturated flat colors with glossy cel shading, flattering and instantly recognizable. Outfits exactly as the scene describes, nothing else",
+  },
   ...DECK.map((d) => ({ id: d.id, name: d.name })),
   { id: "caricature", name: "Caricature", prompt: "premium semi-realistic caricature, painted like a high-end digital caricature illustration: larger head, expressive features, big warm smile, painterly finish, clearly an illustration" },
   { id: "3d", name: "3D movie", prompt: "a 3D animated movie character: smooth stylized skin, big expressive eyes, warm cinematic lighting on the character, polished family-film look" },
@@ -176,5 +190,20 @@ export function studioStickerPrompt(style: string, idea: string, people: number)
   const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable.` : "";
   if (deck) return `${deck.prompt}${scene}${crowd} No text, captions or letters anywhere.`;
   const preset = STUDIO_STYLES.find((s) => s.id === style)?.prompt;
-  return `Transform this photo into a sticker of this exact person (or people) in this style: ${preset ?? style}.${LIKENESS}${CROWD}${scene}${crowd} Full body or three-quarter body, the scene's props and setting worked in around the character.${DIE_CUT}`;
+  return `Transform this photo into a sticker of this exact person (or people) in this style: ${preset ?? style}.${LIKENESS}${CROWD}${ONLY_THEM}${scene}${crowd} Full body or three-quarter body, the scene's props and setting worked in around the character.${DIE_CUT}`;
 }
+
+/**
+ * Several photos picked in the studio: are they one person (extra angles for the likeness) or
+ * different people drawn together? The owner's switch wins; unset, they're one person when every
+ * photo carries the same label.
+ */
+export function photosAreSamePerson(samePerson: boolean | undefined, labels: (string | null)[]): boolean {
+  if (samePerson !== undefined) return samePerson;
+  const l = labels.map((x) => (x ?? "").trim().toLowerCase());
+  return l.length > 1 && !!l[0] && l.every((x) => x === l[0]);
+}
+
+/** The extra direction when several photos are the same person. */
+export const SAME_PERSON =
+  " All of these photos show the SAME one person from different angles or days: use them only to get their likeness right and draw this person exactly ONCE. Never draw two copies of them.";

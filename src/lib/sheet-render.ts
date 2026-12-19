@@ -46,8 +46,8 @@ function colourLayer(mask: Buffer, width: number, height: number, [r, g, b]: [nu
 export type BorderWeight = "thin" | "normal" | "thick";
 const BORDER_FRACTION: Record<BorderWeight, number> = { thin: 0.022, normal: 0.035, thick: 0.055 };
 
-/** Trim to the character, then add the white die-cut border. Returns a PNG. */
-export async function borderSticker(input: Buffer, weight: BorderWeight = "normal"): Promise<Buffer> {
+/** Trim to the character, then add the white die-cut border (a weight, or a fraction of its longest side). Returns a PNG. */
+export async function borderSticker(input: Buffer, weight: BorderWeight | number = "normal"): Promise<Buffer> {
   let trimmed = input;
   try {
     trimmed = await sharp(input).ensureAlpha().trim({ threshold: 10 }).png().toBuffer();
@@ -55,7 +55,7 @@ export async function borderSticker(input: Buffer, weight: BorderWeight = "norma
     /* nothing to trim */
   }
   const meta = await sharp(trimmed).metadata();
-  const radius = Math.round(Math.max(meta.width ?? 512, meta.height ?? 512) * BORDER_FRACTION[weight]);
+  const radius = Math.round(Math.max(meta.width ?? 512, meta.height ?? 512) * (typeof weight === "number" ? weight : BORDER_FRACTION[weight]));
   const pad = radius + 10;
   const padded = await sharp(trimmed)
     .ensureAlpha()
