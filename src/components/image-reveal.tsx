@@ -69,6 +69,8 @@ interface ImageRevealSliderProps {
   afterBg?: string;
   /** the big reveal: start on the photo and wipe slowly across to the cartoon */
   sweep?: boolean;
+  /** both pictures are loaded (the reveal starts now) */
+  onLoaded?: () => void;
 }
 
 export default function ImageRevealSlider({
@@ -83,6 +85,7 @@ export default function ImageRevealSlider({
   noHint = false,
   afterBg,
   sweep = false,
+  onLoaded,
 }: ImageRevealSliderProps) {
   const [position, setPosition] = useState(initial);
 
@@ -98,6 +101,15 @@ export default function ImageRevealSlider({
   const rafRef = useRef<number>(null);
 
   const allImagesLoaded = imagesLoaded.before && imagesLoaded.after;
+  const loadedFn = useRef(onLoaded);
+  loadedFn.current = onLoaded;
+  const toldLoaded = useRef(false);
+  useEffect(() => {
+    if (allImagesLoaded && !toldLoaded.current) {
+      toldLoaded.current = true;
+      loadedFn.current?.();
+    }
+  }, [allImagesLoaded]);
 
   // position = how much of the after image (left side) shows; 100 = all sticker
   const revealedRef = useRef(false);
