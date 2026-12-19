@@ -856,13 +856,13 @@ function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => void; ba
 
 // ---------------------------------------------------------------- the countdown while we draw them
 
-const LINES = ["Sketching your smile…", "Finding your best angle…", "Mixing the colors…", "Adding the sparkle…", "Drawing you twelve ways…", "Almost time for the big reveal…"];
+const LINES = ["The crew is warming up…", "Sketching your smile…", "Finding your best angle…", "Drawing you twelve ways at once…", "Mixing the colors…", "Adding the sparkle…", "The crew wants to meet you…", "Almost time for the big reveal…"];
 
 function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack, onRetry }: {
   k: string; making: Making; account: boolean; mustSave?: boolean; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; onBack: () => void; onRetry?: () => void;
 }) {
   const ready = !!making.sheet && making.phase !== "error";
-  const [n, setN] = useState(25);
+  const [n, setN] = useState(20);
   const [line, setLine] = useState(0);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
@@ -926,23 +926,38 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
   );
 }
 
-/** Their photo in a spinning rainbow ring, with sticker shapes dancing around it. */
+/** Their photo in a spinning rainbow ring, with cartoon characters (invented people, our style previews) dancing around it like the booth's hosts, and sticker shapes in between. */
+const DANCERS = ["/styles/preview-default.webp", "/styles/preview-chibi.webp", "/styles/preview-yellow.webp", "/styles/preview-retro.webp"];
 function Orbit({ photo }: { photo: string | null }) {
-  const shapes = [Star, Heart, Bolt, Sparkle, Smile, Note];
+  const shapes = [Star, Heart, Sparkle, Note];
+  const ring: ({ kind: "dancer"; src: string } | { kind: "shape"; S: typeof Star })[] = DANCERS.flatMap((src, i) => [{ kind: "dancer" as const, src }, { kind: "shape" as const, S: shapes[i] }]);
   return (
-    <div className="relative mx-auto mt-2 flex aspect-square w-[min(78vw,300px)] items-center justify-center">
-      <motion.div className="absolute inset-0" animate={{ rotate: 360 }} transition={{ duration: 16, repeat: Infinity, ease: "linear" }}>
-        {shapes.map((S, i) => {
-          const ang = (i / shapes.length) * Math.PI * 2;
+    <div className="relative mx-auto mt-2 flex aspect-square w-[min(86vw,340px)] items-center justify-center">
+      <motion.div className="absolute inset-0" animate={{ rotate: 360 }} transition={{ duration: 18, repeat: Infinity, ease: "linear" }}>
+        {ring.map((r, i) => {
+          const ang = (i / ring.length) * Math.PI * 2 - Math.PI / 2;
+          const w = r.kind === "dancer" ? 27 : 15;
           return (
             <motion.div
               key={i}
-              className="absolute w-[22%]"
-              style={{ left: `${(50 + Math.cos(ang) * 42 - 11).toFixed(2)}%`, top: `${(50 + Math.sin(ang) * 42 - 11).toFixed(2)}%` }}
-              animate={{ rotate: -360, y: [0, -10, 0], scale: [1, 1.08, 1] }}
-              transition={{ rotate: { duration: 16, repeat: Infinity, ease: "linear" }, y: { duration: 0.8 + i * 0.12, repeat: Infinity }, scale: { duration: 1.2 + i * 0.1, repeat: Infinity } }}
+              className="absolute"
+              style={{ width: `${w}%`, left: `${(50 + Math.cos(ang) * 40 - w / 2).toFixed(2)}%`, top: `${(50 + Math.sin(ang) * 40 - w / 2).toFixed(2)}%` }}
+              animate={r.kind === "dancer" ? { rotate: [-360 - 8, -360 + 8, -360 - 8], y: [0, -14, 0], scaleY: [1, 0.94, 1] } : { rotate: -360, y: [0, -8, 0], scale: [1, 1.1, 1] }}
+              transition={
+                r.kind === "dancer"
+                  ? { rotate: { duration: 0.9 + (i % 3) * 0.15, repeat: Infinity, ease: "easeInOut" }, y: { duration: 0.45 + (i % 3) * 0.08, repeat: Infinity, ease: "easeOut" }, scaleY: { duration: 0.45 + (i % 3) * 0.08, repeat: Infinity } }
+                  : { rotate: { duration: 18, repeat: Infinity, ease: "linear" }, y: { duration: 0.8 + i * 0.1, repeat: Infinity }, scale: { duration: 1.2 + i * 0.1, repeat: Infinity } }
+              }
             >
-              <S color={BRAND[i % BRAND.length]} />
+              {r.kind === "dancer" ? (
+                // the ring spins one way and each dancer counter-spins, so they stay upright and bop
+                <motion.div animate={{ rotate: -360 }} transition={{ duration: 18, repeat: Infinity, ease: "linear" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={r.src} alt="" className="h-auto w-full drop-shadow-[0_6px_8px_rgba(30,27,46,0.28)]" />
+                </motion.div>
+              ) : (
+                <r.S color={BRAND[i % BRAND.length]} />
+              )}
             </motion.div>
           );
         })}
