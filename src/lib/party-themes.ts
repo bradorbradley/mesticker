@@ -68,6 +68,15 @@ export const PARTY_THEMES: PartyTheme[] = [
     decor: ["a shiny red heart with a gold outline", "a pink love-letter envelope with a heart seal"],
   },
   {
+    id: "comic",
+    name: "Comic hero",
+    frame: { outer: [214, 40, 40], inner: [255, 204, 0], light: [255, 240, 200], dot: [255, 255, 255] },
+    tag: { fill: [24, 52, 150], rim: [255, 204, 0], text: [255, 255, 255] },
+    logo: "bold comic-book title logo in chunky italic yellow letters with a thick red outline, a dark blue drop shadow and a burst of action lines behind",
+    palette: "bold red, bright yellow and royal blue",
+    decor: ["a comic-book action burst shape in red and yellow, no letters", "a gold star with a lightning bolt"],
+  },
+  {
     id: "holiday",
     name: "Holiday",
     frame: { outer: [196, 40, 48], inner: [40, 120, 70], light: [244, 226, 210], dot: [255, 255, 255] },

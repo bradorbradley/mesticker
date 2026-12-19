@@ -183,7 +183,6 @@ export default function Home() {
   const [cartoonUrl, setCartoonUrl] = useState<string | null>(null);
 
   useEffect(() => { getSessionId(); }, []);
-  useEffect(() => { try { if (localStorage.getItem(SEEN_LANDING_KEY) === "true") setShowLanding(false); } catch {} }, []);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -240,9 +239,10 @@ export default function Home() {
     }
   }, []);
 
+  // "Try it" goes to the new flow: snap a selfie, our look is picked for you (/make)
   const handleLandingStart = useCallback(() => {
-    setShowLanding(false);
     try { localStorage.setItem(SEEN_LANDING_KEY, "true"); } catch {}
+    window.location.href = "/make";
   }, []);
 
   const handleStyleSelect = useCallback(

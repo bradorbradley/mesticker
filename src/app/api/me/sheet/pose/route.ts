@@ -1,12 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { linkOwner } from "@/lib/studio-guest";
-import { getStudioSheet, setSheetPose, studioOn } from "@/lib/studio";
+import { getStudioSheet, setSheetPose, studioOn, type StudioSheet } from "@/lib/studio";
 import { SAFE_POSES, customPosePrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
+import { customLook, posePrompt, styleById } from "@/lib/sticker-styles";
+import { sheetExtras, styleByIdAny } from "@/lib/me-account";
 import { drawSticker, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
 
 export const maxDuration = 120;
 
-/** One of a sheet's pose stickers (drawn once, then reused). POST { k, sheet, i } → { url } */
+/** The prompt for pose i of a sheet, and a safe stand-in if that one is refused. */
+async function prompts(sheet: StudioSheet, i: number): Promise<[string, string]> {
+  const safeP = SAFE_POSES[i % SAFE_POSES.length];
+  const preset = styleById(sheet.look);
+  if (preset) return [posePrompt(preset.prompt, sheet.ideas[i], sheet.people), posePrompt(preset.prompt, safeP, sheet.people)];
+  const m = sheet.look.match(/^style:(\d+)$/);
+  const custom = m ? await styleByIdAny(Number(m[1])) : null;
+  if (custom) {
+    const look = customLook(custom);
+    return [posePrompt(look, sheet.ideas[i], sheet.people), posePrompt(look, safeP, sheet.people)];
+  }
+  const look = deckLook(sheet.look);
+  const idea = sheet.promptIdea ?? sheet.label ?? "a fun party";
+  return look
+    ? [deckPosePrompt(look, sheet.ideas[i], sheet.people), deckPosePrompt(look, safeP, sheet.people)]
+    : [customPosePrompt(idea, sheet.label ? sheet.ideas[i].split(sheet.label).join(idea) : sheet.ideas[i], sheet.people), customPosePrompt(idea, safeP, sheet.people)];
+}
+
+/**
+ * One of a sheet's pose stickers (drawn once, then reused). POST { k, sheet, i } → { url, sheetUrl }
+ * Party-template sheets (the guest page's) are laid out by /api/me/finish once all are drawn;
+ * older sheets lay themselves out here when the last pose comes in.
+ */
 export async function POST(req: NextRequest) {
   if (!studioOn()) return NextResponse.json({ error: "Not available right now" }, { status: 503 });
   const { k, sheet: sheetId, i: rawI } = (await req.json().catch(() => ({}))) as { k?: string; sheet?: number; i?: number };
@@ -15,25 +39,31 @@ export async function POST(req: NextRequest) {
   const sheet = await getStudioSheet(Number(sheetId), o.ownerId, o.orderId);
   const i = Math.floor(Number(rawI));
   if (!sheet?.hero || !(i >= 0 && i < sheet.ideas.length)) return NextResponse.json({ error: "No such sticker" }, { status: 404 });
-  if (sheet.poses[i]) return NextResponse.json({ url: sheet.poses[i], sheetUrl: sheet.sheetUrl ?? (await finishSheet(sheet.id).catch(() => null)) });
+  const party = !!(await sheetExtras(sheet.id).catch(() => null))?.theme;
+  const finish = () => (party ? Promise.resolve(null) : finishSheet(sheet.id).catch((e) => (console.error("[me/sheet/finish]", e), null)));
+  if (sheet.poses[i]) return NextResponse.json({ url: sheet.poses[i], sheetUrl: sheet.sheetUrl ?? (await finish()) });
   try {
     const source = (await studioSource(o.orderId, sheet.photoUrl))!;
-    const look = deckLook(sheet.look);
-    const idea = sheet.promptIdea ?? sheet.label ?? "a fun party";
-    const prompt = look ? deckPosePrompt(look, sheet.ideas[i], sheet.people) : customPosePrompt(idea, sheet.label ? sheet.ideas[i].split(sheet.label).join(idea) : sheet.ideas[i], sheet.people);
-    const safe = look ? deckPosePrompt(look, SAFE_POSES[i % SAFE_POSES.length], sheet.people) : customPosePrompt(idea, SAFE_POSES[i % SAFE_POSES.length], sheet.people);
+    const [prompt, safe] = await prompts(sheet, i);
     // a pose the image model refuses is swapped for a safe one, so the sheet still fills up
     const url = await drawSticker(source, prompt).catch(() => drawSticker(source, safe));
     await setSheetPose(sheet.id, i, url);
-    // the last sticker in: lay out the finished sheet
-    const sheetUrl = await finishSheet(sheet.id).catch((e) => (console.error("[me/sheet/finish]", e), null));
-    return NextResponse.json({ url, sheetUrl });
+    return NextResponse.json({ url, sheetUrl: await finish() });
   } catch (e) {
     console.error("[me/sheet/pose]", e);
-    // refused even after the fallbacks: reuse one of the sheet's other poses here
-    const filled = await fillRefusedPose(sheet.id, i).catch(() => null);
+    // refused even after the fallbacks: reuse one of the sheet's other stickers here
     const again = await getStudioSheet(sheet.id, o.ownerId, o.orderId).catch(() => null);
-    if (again?.poses[i]) return NextResponse.json({ url: again.poses[i], sheetUrl: filled });
+    if (party && again) {
+      const drawn = [again.hero, ...again.poses].filter((p): p is string => !!p);
+      if (drawn.length >= 4 && !again.poses[i]) {
+        await setSheetPose(sheet.id, i, drawn[i % drawn.length]);
+        return NextResponse.json({ url: drawn[i % drawn.length], sheetUrl: null });
+      }
+    } else if (again) {
+      const filled = await fillRefusedPose(sheet.id, i).catch(() => null);
+      const after = await getStudioSheet(sheet.id, o.ownerId, o.orderId).catch(() => null);
+      if (after?.poses[i]) return NextResponse.json({ url: after.poses[i], sheetUrl: filled });
+    }
     return NextResponse.json({ error: "Couldn't draw that one" }, { status: 502 });
   }
 }
