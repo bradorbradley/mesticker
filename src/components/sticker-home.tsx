@@ -35,7 +35,7 @@ interface Props {
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
 type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null };
-interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
+interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "info" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
 type View = "home" | "mine" | "thanks";
 interface Pay { clientSecret: string; paymentIntentId: string; amount: number; sheets: number }
 
@@ -121,6 +121,15 @@ export default function StickerHome(p: Props) {
   const pending = useRef<MakeOpts | null>(null);
   const titleRef = useRef(name);
   titleRef.current = name;
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  // the sheet waits for their name and email before it's laid out (the reveal doesn't)
+  const infoWait = useRef<(() => void) | null>(null);
+  const infoDone = useCallback(() => {
+    const go = infoWait.current;
+    infoWait.current = null;
+    go?.();
+  }, []);
   const sheetRef = useRef<HTMLDivElement>(null);
   const orderRef = useRef<HTMLDivElement>(null);
   const stylesRef = useRef<HTMLDivElement>(null);
@@ -173,6 +182,10 @@ export default function StickerHome(p: Props) {
       await pool(todo, 6, drawOne);
       const still = s.poses.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
       if (still.length) await pool(still, 6, drawOne);
+      if (!accountRef.current || !first(titleRef.current)) {
+        setMaking((m) => (m ? { ...m, phase: "info", sheet: s } : m));
+        await new Promise<void>((r) => (infoWait.current = r));
+      }
       setMaking((m) => (m ? { ...m, phase: "finishing", sheet: s } : m));
       try {
         const title = first(titleRef.current) || null;
@@ -284,7 +297,12 @@ export default function StickerHome(p: Props) {
 
   const onContactSaved = (nm: string | null) => {
     setAccount(true);
-    if (nm) setName(nm);
+    accountRef.current = true;
+    if (nm) {
+      setName(nm);
+      titleRef.current = nm;
+    }
+    if (first(titleRef.current)) infoDone();
     setOverlay(null);
     const next = pending.current;
     pending.current = null;
@@ -313,7 +331,11 @@ export default function StickerHome(p: Props) {
         setName={setName}
         onSaved={(nm) => {
           setAccount(true);
-          if (nm) setName(nm);
+          accountRef.current = true;
+          if (nm) {
+            setName(nm);
+            titleRef.current = nm;
+          }
         }}
         onBack={() => setMaking(null)}
       />
@@ -409,7 +431,20 @@ export default function StickerHome(p: Props) {
           {/* the sheet: filling in, then the real one */}
           <section ref={sheetRef} className="scroll-mt-[64px] pt-4" aria-label="Your sticker sheet">
             {building ? (
-              <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
+              <>
+                <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
+                {making!.phase === "info" && (
+                  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mx-auto mt-4 max-w-[340px] rounded-[26px] bg-white p-4 shadow-[0_10px_30px_rgba(30,27,46,0.1)] ring-2 ring-[#C2185B]/20">
+                    <h2 className={cn(FREDOKA, "text-[20px] font-semibold")}>All 12 are drawn! One last thing</h2>
+                    <p className="text-[14px] text-[#4A4560]">Add your name to put it on your sheet{account ? "." : ", and your email so we can save your stickers."}</p>
+                    {account ? (
+                      <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; infoDone(); }} />
+                    ) : (
+                      <ContactForm k={p.k} name={name} setName={setName} cta="Finish my sheet" onSaved={onContactSaved} />
+                    )}
+                  </motion.div>
+                )}
+              </>
             ) : image ? (
               <div className="relative mx-auto w-full max-w-[340px]">
                 <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
@@ -596,8 +631,8 @@ function Waiting({ k, making, account, name, setName, onSaved, onBack }: {
           </div>
         ) : !account && !saved ? (
           <section className="mt-5 rounded-[26px] bg-white/95 p-4 shadow-[0_10px_30px_rgba(30,27,46,0.08)]">
-            <h2 className={cn(FREDOKA, "text-[19px] font-semibold")}>While we draw you…</h2>
-            <p className="text-[13px] text-[#6B6580]">Your name goes on top of your sheet.</p>
+            <h2 className={cn(FREDOKA, "text-[19px] font-semibold")}>Add your name to put it on your sheet</h2>
+            <p className="text-[13px] text-[#6B6580]">And your email so we can save your stickers. Your sheet finishes as soon as you do.</p>
             <ContactForm k={k} name={name} setName={setName} cta="Save my stickers" onSaved={(nm) => { setSaved(true); onSaved(nm); }} />
           </section>
         ) : (
@@ -765,9 +800,9 @@ function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeShee
         ) : (
           <>
             <div className="mx-auto h-2 w-48 overflow-hidden rounded-full bg-[#EDE7F5]">
-              <motion.div className="h-full rounded-full bg-[#C2185B]" animate={{ width: `${phase === "finishing" ? 100 : Math.round((done / 12) * 92)}%` }} transition={{ duration: 0.6 }} />
+              <motion.div className="h-full rounded-full bg-[#C2185B]" animate={{ width: `${phase === "finishing" || phase === "info" ? 100 : Math.round((done / 12) * 92)}%` }} transition={{ duration: 0.6 }} />
             </div>
-            <p className="mt-1.5 text-[13px] font-bold text-[#6B6580]">{phase === "finishing" ? "Putting your sheet together…" : `Drawing sticker ${Math.min(12, done + 1)} of 12…`}</p>
+            <p className="mt-1.5 text-[13px] font-bold text-[#6B6580]">{phase === "finishing" ? "Putting your sheet together…" : phase === "info" ? "All drawn! Add your name below to finish ↓" : `Drawing sticker ${Math.min(12, done + 1)} of 12…`}</p>
           </>
         )}
       </div>
@@ -865,6 +900,19 @@ function Tile({ label, img, active, disabled, onClick }: { label: string; img: s
   );
 }
 
+/** Just the name (they already saved their email). */
+function NameOnly({ name, setName, onDone }: { name: string; setName: (s: string) => void; onDone: (name: string) => void }) {
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) onDone(name.trim()); }} className="mt-3 space-y-2.5">
+      <label className="block text-[13px] font-bold">
+        First name
+        <input className="mt-1 h-12 w-full rounded-xl border-2 border-[#E2DCEB] bg-white px-3 text-[16px] outline-none focus:border-[#C2185B]" autoComplete="given-name" placeholder="Your name" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <button disabled={!name.trim()} className="h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-50">Finish my sheet</button>
+    </form>
+  );
+}
+
 // ---------------------------------------------------------------- contact (name + email; phone once texting is on)
 
 function ContactForm({ k, name, setName, onSaved, cta }: { k: string; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; cta: string }) {
@@ -915,7 +963,7 @@ function ContactForm({ k, name, setName, onSaved, cta }: { k: string; name: stri
         )}
       </label>
       {err && <p className="text-[13px] font-semibold text-[#A3124B]">{err}</p>}
-      <button disabled={busy || !contact.trim()} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-50">
+      <button disabled={busy || !contact.trim() || !name.trim()} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-50">
         {busy && <LoaderCircle className="animate-spin" size={18} />} {cta}
       </button>
     </form>
