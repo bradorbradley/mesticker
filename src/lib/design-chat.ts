@@ -38,6 +38,8 @@ export interface DesignState {
   styleId: number | null;
   turns: number;
   previews: number;
+  /** a chat opened from one of their sheets: whatever it makes becomes a new version of that sheet */
+  baseSheetId?: number | null;
   /** questions asked before the first drawing (we allow one) */
   asked?: number;
   redraws: number;

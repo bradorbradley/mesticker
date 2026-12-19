@@ -172,7 +172,6 @@ export default function StickerHome(p: Props) {
   // Library: rename / delete
   const [editing, setEditing] = useState<{ kind: "sheet" | "party"; id: string; label: string; mode: "menu" | "rename" | "delete" } | null>(null);
   const [editLabel, setEditLabel] = useState("");
-  const [feedback, setFeedback] = useState("");
   const pendingBuy = useRef<BagLine[] | null>(null);
   const paidBag = useRef(false);
   const pending = useRef<MakeOpts | null>(null);
@@ -652,28 +651,6 @@ export default function StickerHome(p: Props) {
             )}
           </section>
 
-          {/* not quite right? a new version from the same photo, with their note */}
-          {cur?.sheetUrl && !building && cur.look !== "gift" && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!feedback.trim()) return;
-                const f = feedback.trim();
-                setFeedback("");
-                make({ versionOf: cur.id, feedback: f, label: cur.label ?? "Your sheet", preview: cur.hero });
-              }}
-              className="mx-auto mt-4 max-w-[360px] rounded-[22px] bg-white p-3 shadow-sm ring-1 ring-black/5"
-            >
-              <label className="block text-[14px] font-bold">
-                Not quite right? Tell us what to change
-                <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} maxLength={300} rows={2} placeholder="e.g. make my hair longer, add a cowboy hat" className="mt-1.5 w-full resize-none rounded-xl border-2 border-[#E2DCEB] bg-white px-3 py-2 text-[16px] font-normal outline-none focus:border-[#C2185B]" />
-              </label>
-              <button disabled={!feedback.trim() || !!making} className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl bg-[#1E1B2E] text-[15px] font-bold text-white disabled:opacity-40">
-                <Sparkles size={16} /> Make a new version
-              </button>
-              <p className="mt-1.5 text-center text-[12px] text-[#6B6580]">Uses 1 of your {left} free sheets · your other versions stay saved</p>
-            </form>
-          )}
         </main>
           )}
         </motion.div>
@@ -795,7 +772,12 @@ export default function StickerHome(p: Props) {
             k={p.k}
             open={design}
             sheets={sheets}
-            onSheet={upsert}
+            onSheet={(sh) => {
+              // a sheet the chat made from one of theirs is its newest version: the others step back
+              if (sh.groupId && sh.groupId !== sh.id) setSheets((all) => all.map((x) => ((x.groupId ?? x.id) === sh.groupId ? { ...x, active: false } : x)));
+              upsert(sh);
+              if (sh.groupId && sh.groupId !== sh.id) setCurrent({ kind: "sheet", id: sh.id });
+            }}
             onOrder={(id) => {
               if (window.history.state?.design) window.history.back();
               setDesign(null);

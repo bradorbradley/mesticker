@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { MAX_PREVIEWS, MAX_REDRAWS, MAX_TURNS, resetSticker, setSheetRefs, unfinishSheet, type DesignChat, type Idea, type LlmMessage, type Plan, type UiMessage } from "@/lib/design-chat";
 import { customLook, styleById } from "@/lib/sticker-styles";
 import { PARTY_THEMES } from "@/lib/party-themes";
-import { reserveSheet, setSheetHero, sheetById, sheetsLeft } from "@/lib/studio";
+import { cloneAsVersion, joinVersions, reserveSheet, setSheetHero, sheetById, sheetsLeft } from "@/lib/studio";
 import { saveStyle, setSheetExtras, setStylePreview, sheetExtras, styleByIdAny } from "@/lib/me-account";
 import { drawWithRefs, studioSource } from "@/lib/studio-draw";
 import { warmDecor, warmTitle } from "@/lib/party-studio";
@@ -146,7 +146,35 @@ async function homeSheet(id: number) {
   const s = await sheetById(id);
   const x = await sheetExtras(id);
   if (!s) return null;
-  return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x.title, theme: x.theme, styleId: x.styleId, createdAt: s.createdAt };
+  return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x.title, theme: x.theme, styleId: x.styleId, createdAt: s.createdAt, groupId: s.groupId, active: s.active, feedback: s.feedback ?? null };
+}
+
+/**
+ * A chat opened from one of their sheets never changes that sheet: the first change makes a copy
+ * as its newest version (one of their free sheets), and later changes in the chat edit that copy.
+ * Returns an error for the agent, or null when st.sheetId is ready to edit.
+ */
+async function ensureVersion(ctx: TurnCtx): Promise<string | null> {
+  const st = ctx.chat.state;
+  if (!st.baseSheetId || st.sheetId !== st.baseSheetId) return null;
+  const left = await sheetsLeft(ctx.ownerId);
+  if (left.used >= 1 && !ctx.hasContact) {
+    ctx.emit({ type: "message", message: msg({ role: "assistant", text: "Add your email so your stickers are saved, then I'll make the new version.", action: "account" }) });
+    return "NEED_ACCOUNT: they must add their email first (a button is shown). Tell them in a few words and stop.";
+  }
+  if (left.used >= left.allowed) {
+    ctx.emit({ type: "message", message: msg({ role: "assistant", text: "You've used your free sheets. Order one to unlock 5 more!", action: "limit" }) });
+    return "LIMIT: out of free sheets (a button to order is shown). Tell them kindly and stop.";
+  }
+  const id = await cloneAsVersion(st.baseSheetId, "Changed in the chat");
+  if (!id) return "ERROR: couldn't start a new version, try again.";
+  st.sheetId = id;
+  const sheet = await homeSheet(id);
+  if (sheet) ctx.emit({ type: "sheet", sheet });
+  ctx.emit({ type: "message", message: msg({ role: "assistant", sheetId: id }) });
+  const after = await sheetsLeft(ctx.ownerId);
+  ctx.emit({ type: "budget", left: Math.max(0, after.allowed - after.used), redrawsLeft: Math.max(0, MAX_REDRAWS - st.redraws), turnsLeft: Math.max(0, MAX_TURNS - st.turns) });
+  return null;
 }
 
 type ToolResult = string;
@@ -246,6 +274,8 @@ async function runTool(ctx: TurnCtx, name: string, args: Record<string, unknown>
         await dropSheet(id).catch(() => {});
         return "ERROR: couldn't draw the main sticker (it didn't count). Try draw_sheet again.";
       }
+      // made from a chat on one of their sheets: it's a new version of that sheet
+      if (st.baseSheetId) await joinVersions(id, st.baseSheetId, "Redesigned in the chat").catch(() => {});
       st.sheetId = id;
       const sheet = await homeSheet(id);
       if (sheet) ctx.emit({ type: "sheet", sheet });
@@ -262,6 +292,8 @@ async function runTool(ctx: TurnCtx, name: string, args: Record<string, unknown>
       const o = (args.idea ?? {}) as { text?: unknown; with?: unknown };
       const text = clean(o.text, 160);
       if (!(n >= 1 && n <= 12) || !text) return "ERROR: give a sticker number 1-12 and an idea.";
+      const nv = await ensureVersion(ctx);
+      if (nv) return nv;
       const named = nameIn(text);
       if (named) return `ERROR: the idea names "${named}". Describe an original look-alike instead and call redraw_sticker again.`;
       if (!(await moderatePrompt(text)).allowed) return "ERROR: not sticker-friendly, pick another idea.";
@@ -302,6 +334,8 @@ async function runTool(ctx: TurnCtx, name: string, args: Record<string, unknown>
       const t = clean(args.title, 24).replace(/[^\p{L}\p{N} '&.!-]/gu, "");
       if (st.plan) st.plan.title = t || null;
       if (!st.sheetId) return `Title set to "${t || "(none)"}" on the plan.`;
+      const nv = await ensureVersion(ctx);
+      if (nv) return nv;
       await setSheetExtras(st.sheetId, { title: t || null });
       await unfinishSheet(st.sheetId);
       const x = await sheetExtras(st.sheetId);
