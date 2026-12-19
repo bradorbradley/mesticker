@@ -35,7 +35,7 @@ interface Props {
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
 type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null };
-interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "info" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
+interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
 type View = "home" | "mine" | "thanks";
 interface Pay { clientSecret: string; paymentIntentId: string; amount: number; sheets: number }
 
@@ -123,13 +123,8 @@ export default function StickerHome(p: Props) {
   titleRef.current = name;
   const accountRef = useRef(account);
   accountRef.current = account;
-  // the sheet waits for their name and email before it's laid out (the reveal doesn't)
-  const infoWait = useRef<(() => void) | null>(null);
-  const infoDone = useCallback(() => {
-    const go = infoWait.current;
-    infoWait.current = null;
-    go?.();
-  }, []);
+  // checkout waits for their name and email (the reveal and the sheet never do)
+  const [needInfo, setNeedInfo] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
   const orderRef = useRef<HTMLDivElement>(null);
   const stylesRef = useRef<HTMLDivElement>(null);
@@ -182,10 +177,6 @@ export default function StickerHome(p: Props) {
       await pool(todo, 6, drawOne);
       const still = s.poses.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
       if (still.length) await pool(still, 6, drawOne);
-      if (!accountRef.current || !first(titleRef.current)) {
-        setMaking((m) => (m ? { ...m, phase: "info", sheet: s } : m));
-        await new Promise<void>((r) => (infoWait.current = r));
-      }
       setMaking((m) => (m ? { ...m, phase: "finishing", sheet: s } : m));
       try {
         const title = first(titleRef.current) || null;
@@ -273,11 +264,21 @@ export default function StickerHome(p: Props) {
     setPay(null); // the amount changed: Buy again makes a fresh checkout
   };
 
-  const buy = async () => {
+  const buy = async (skipInfo = false) => {
     if (!image) return;
+    if (!skipInfo && (!accountRef.current || !first(titleRef.current))) {
+      setNeedInfo(true);
+      return setTimeout(() => orderRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+    }
     setBuying(true);
     setError(null);
     try {
+      // their name goes on the sheet before they pay for it
+      const t = first(titleRef.current);
+      if (cur?.theme && t && cur.title !== t) {
+        const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: cur.id, title: t });
+        if (r.sheetUrl) upsert({ ...cur, sheetUrl: r.sheetUrl, title: r.title ?? t });
+      }
       const cart = cur ? [{ sheet: cur.id, qty }] : [{ party: curParty!.orderId, qty }];
       const r = await post<Pay & { checkout?: boolean }>("/api/me/pay", { k: p.k, cart });
       if (r.checkout) {
@@ -302,7 +303,7 @@ export default function StickerHome(p: Props) {
       setName(nm);
       titleRef.current = nm;
     }
-    if (first(titleRef.current)) infoDone();
+
     setOverlay(null);
     const next = pending.current;
     pending.current = null;
@@ -433,17 +434,6 @@ export default function StickerHome(p: Props) {
             {building ? (
               <>
                 <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
-                {making!.phase === "info" && (
-                  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mx-auto mt-4 max-w-[340px] rounded-[26px] bg-white p-4 shadow-[0_10px_30px_rgba(30,27,46,0.1)] ring-2 ring-[#C2185B]/20">
-                    <h2 className={cn(FREDOKA, "text-[20px] font-semibold")}>All 12 are drawn! One last thing</h2>
-                    <p className="text-[14px] text-[#4A4560]">Add your name to put it on your sheet{account ? "." : ", and your email so we can save your stickers."}</p>
-                    {account ? (
-                      <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; infoDone(); }} />
-                    ) : (
-                      <ContactForm k={p.k} name={name} setName={setName} cta="Finish my sheet" onSaved={onContactSaved} />
-                    )}
-                  </motion.div>
-                )}
               </>
             ) : image ? (
               <div className="relative mx-auto w-full max-w-[340px]">
@@ -486,9 +476,20 @@ export default function StickerHome(p: Props) {
                   </div>
                   <div className={cn(FREDOKA, "text-[30px] font-bold leading-none")}>{freeGift && qty === 1 ? "Free" : dollars(price)}</div>
                 </div>
-                {!pay && (
+                {!pay && needInfo && (
+                  <div className="mt-3 rounded-2xl bg-[#FFF7EC] p-3">
+                    <p className={cn(FREDOKA, "text-[17px] font-semibold")}>Who&apos;s it for?</p>
+                    <p className="text-[13px] text-[#4A4560]">Your name goes on top of the sheet{account ? "." : ", and we'll email your order updates."}</p>
+                    {account ? (
+                      <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; setName(nm); setNeedInfo(false); buy(true); }} />
+                    ) : (
+                      <ContactForm k={p.k} name={name} setName={setName} cta="Continue to payment" onSaved={(nm) => { onContactSaved(nm); setNeedInfo(false); buy(true); }} />
+                    )}
+                  </div>
+                )}
+                {!pay && !needInfo && (
                   <button
-                    onClick={buy}
+                    onClick={() => buy()}
                     disabled={buying || !image}
                     className="mt-4 flex h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[18px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.35)] transition-transform active:scale-[0.99] disabled:opacity-60 disabled:shadow-none"
                   >
@@ -632,7 +633,7 @@ function Waiting({ k, making, account, name, setName, onSaved, onBack }: {
         ) : !account && !saved ? (
           <section className="mt-5 rounded-[26px] bg-white/95 p-4 shadow-[0_10px_30px_rgba(30,27,46,0.08)]">
             <h2 className={cn(FREDOKA, "text-[19px] font-semibold")}>Add your name to put it on your sheet</h2>
-            <p className="text-[13px] text-[#6B6580]">And your email so we can save your stickers. Your sheet finishes as soon as you do.</p>
+            <p className="text-[13px] text-[#6B6580]">And your email so we can save your stickers and send your order.</p>
             <ContactForm k={k} name={name} setName={setName} cta="Save my stickers" onSaved={(nm) => { setSaved(true); onSaved(nm); }} />
           </section>
         ) : (
@@ -800,9 +801,9 @@ function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeShee
         ) : (
           <>
             <div className="mx-auto h-2 w-48 overflow-hidden rounded-full bg-[#EDE7F5]">
-              <motion.div className="h-full rounded-full bg-[#C2185B]" animate={{ width: `${phase === "finishing" || phase === "info" ? 100 : Math.round((done / 12) * 92)}%` }} transition={{ duration: 0.6 }} />
+              <motion.div className="h-full rounded-full bg-[#C2185B]" animate={{ width: `${phase === "finishing" ? 100 : Math.round((done / 12) * 92)}%` }} transition={{ duration: 0.6 }} />
             </div>
-            <p className="mt-1.5 text-[13px] font-bold text-[#6B6580]">{phase === "finishing" ? "Putting your sheet together…" : phase === "info" ? "All drawn! Add your name below to finish ↓" : `Drawing sticker ${Math.min(12, done + 1)} of 12…`}</p>
+            <p className="mt-1.5 text-[13px] font-bold text-[#6B6580]">{phase === "finishing" ? "Putting your sheet together…" : `Drawing sticker ${Math.min(12, done + 1)} of 12…`}</p>
           </>
         )}
       </div>
@@ -908,7 +909,7 @@ function NameOnly({ name, setName, onDone }: { name: string; setName: (s: string
         First name
         <input className="mt-1 h-12 w-full rounded-xl border-2 border-[#E2DCEB] bg-white px-3 text-[16px] outline-none focus:border-[#C2185B]" autoComplete="given-name" placeholder="Your name" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />
       </label>
-      <button disabled={!name.trim()} className="h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-50">Finish my sheet</button>
+      <button disabled={!name.trim()} className="h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-50">Continue to payment</button>
     </form>
   );
 }

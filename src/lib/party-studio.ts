@@ -70,7 +70,8 @@ export async function finishPartySheet(id: number, title?: string | null): Promi
     art(decorKey(decor[0], theme), decorPrompt(decor[0], theme), "1:1"),
     art(decorKey(decor[1], theme), decorPrompt(decor[1], theme), "1:1"),
   ]);
-  const sheet = await composePartySheet({ stickers, theme, art: { title: titleArt, decor: [d0, d1] } });
+  // guest sheets keep the decor in the corners even before they add a name (the title drops in later)
+  const sheet = await composePartySheet({ stickers, theme, art: { title: titleArt, decor: [d0, d1] }, decorInCorners: true });
 
   let frame = await cachedArt(frameKey(theme)).catch(() => null);
   if (!frame) {
