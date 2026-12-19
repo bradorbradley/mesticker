@@ -39,12 +39,16 @@ export async function POST(req: NextRequest) {
   const sheet = await getStudioSheet(Number(sheetId), o.ownerId, o.orderId);
   const i = Math.floor(Number(rawI));
   if (!sheet?.hero || !(i >= 0 && i < sheet.ideas.length)) return NextResponse.json({ error: "No such sticker" }, { status: 404 });
-  const party = !!(await sheetExtras(sheet.id).catch(() => null))?.theme;
+  const extras = await sheetExtras(sheet.id).catch(() => null);
+  const party = !!extras?.theme;
   const finish = () => (party ? Promise.resolve(null) : finishSheet(sheet.id).catch((e) => (console.error("[me/sheet/finish]", e), null)));
   if (sheet.poses[i]) return NextResponse.json({ url: sheet.poses[i], sheetUrl: sheet.sheetUrl ?? (await finish()) });
   try {
     const source = (await studioSource(o.orderId, sheet.photoUrl))!;
-    const [prompt, safe] = await prompts(sheet, i);
+    const [p0, s0] = await prompts(sheet, i);
+    // the same clothes as the main sticker in every pose (unless the pose itself is a costume)
+    const lock = extras?.outfit ? ` OUTFIT LOCK: wear exactly the same outfit as the main sticker: ${extras.outfit}. Same colors, same pants, same shoes, same accessories, unless this pose explicitly calls for a costume.` : "";
+    const [prompt, safe] = [p0 + lock, s0 + lock];
     // a pose the image model refuses is swapped for a safe one, so the sheet still fills up
     const url = await drawSticker(source, prompt).catch(() => drawSticker(source, safe));
     await setSheetPose(sheet.id, i, url);

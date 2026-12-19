@@ -27,7 +27,7 @@ export function ensureAccountTables() {
         phone TEXT PRIMARY KEY, code_hash TEXT NOT NULL, tries INT NOT NULL DEFAULT 0, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
       // a sheet on the party template: its title, trim theme, corner decor and (custom) style
       .then(() => sql`ALTER TABLE studio_sheets ADD COLUMN IF NOT EXISTS title TEXT, ADD COLUMN IF NOT EXISTS theme TEXT, ADD COLUMN IF NOT EXISTS frame TEXT,
-        ADD COLUMN IF NOT EXISTS decor JSONB, ADD COLUMN IF NOT EXISTS style_id BIGINT`)
+        ADD COLUMN IF NOT EXISTS decor JSONB, ADD COLUMN IF NOT EXISTS style_id BIGINT, ADD COLUMN IF NOT EXISTS outfit TEXT`)
       // their Instagram handle on the order, so the sticker video they DM us for can be matched to it
       .then(() => sql`ALTER TABLE studio_orders ADD COLUMN IF NOT EXISTS instagram TEXT`)
       .catch((e) => {
@@ -205,7 +205,7 @@ export async function setStylePreview(id: number, url: string) {
 
 // ---------------------------------------------------------------- sheet extras + art cache
 
-export interface SheetExtras { title: string | null; theme: string | null; frame: string | null; decor: [string, string] | null; styleId: number | null }
+export interface SheetExtras { title: string | null; theme: string | null; frame: string | null; decor: [string, string] | null; styleId: number | null; outfit?: string | null }
 export async function setSheetExtras(id: number, x: Partial<SheetExtras>) {
   await ensureAccountTables();
   const sql = getDb();
@@ -214,11 +214,12 @@ export async function setSheetExtras(id: number, x: Partial<SheetExtras>) {
   if (x.frame !== undefined) await sql`UPDATE studio_sheets SET frame = ${x.frame} WHERE id = ${id}`;
   if (x.decor !== undefined) await sql`UPDATE studio_sheets SET decor = ${JSON.stringify(x.decor)}::jsonb WHERE id = ${id}`;
   if (x.styleId !== undefined) await sql`UPDATE studio_sheets SET style_id = ${x.styleId} WHERE id = ${id}`;
+  if (x.outfit !== undefined) await sql`UPDATE studio_sheets SET outfit = ${x.outfit} WHERE id = ${id}`;
 }
 export async function sheetExtras(id: number): Promise<SheetExtras> {
   await ensureAccountTables();
-  const [r] = await getDb()`SELECT title, theme, frame, decor, style_id FROM studio_sheets WHERE id = ${id}`;
-  return { title: (r?.title as string) ?? null, theme: (r?.theme as string) ?? null, frame: (r?.frame as string) ?? null, decor: (r?.decor as [string, string]) ?? null, styleId: r?.style_id == null ? null : Number(r.style_id) };
+  const [r] = await getDb()`SELECT title, theme, frame, decor, style_id, outfit FROM studio_sheets WHERE id = ${id}`;
+  return { title: (r?.title as string) ?? null, theme: (r?.theme as string) ?? null, frame: (r?.frame as string) ?? null, decor: (r?.decor as [string, string]) ?? null, styleId: r?.style_id == null ? null : Number(r.style_id), outfit: (r?.outfit as string) ?? null };
 }
 /** Extras for many sheets at once (the page). */
 export async function sheetsExtras(ids: number[]): Promise<Map<number, SheetExtras>> {

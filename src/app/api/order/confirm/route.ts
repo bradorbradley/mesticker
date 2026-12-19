@@ -1,3 +1,4 @@
+import { confirmStudioOrder } from "@/lib/studio-notify";
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { getStripe } from "@/lib/stripe";
@@ -111,6 +112,11 @@ export async function POST(request: NextRequest) {
       const paymentIntent = event.data.object;
       const meta = paymentIntent.metadata;
 
+      // A guest page's in-page mail order: mark it paid in the owner's mail queue (and tell them once)
+      if (meta?.kind === "studio" && String(paymentIntent.id).startsWith("pi_")) {
+        await confirmStudioOrder(paymentIntent.id).catch((e) => console.error("[webhook] studio confirm", e));
+        return NextResponse.json({ received: true });
+      }
       // Booth sales print on-site; nothing to fulfill here.
       if (meta?.source === "booth") {
         return NextResponse.json({ received: true });
