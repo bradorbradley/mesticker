@@ -16,9 +16,11 @@ export const metadata = { title: "Your stickers · MeSticker", robots: { index: 
  * Booth links open on their party sheet, invite links on the sheet made for them, and links from
  * mesticker.fun/make start drawing their first sheet right away.
  */
-export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string }> }) {
+export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string }> }) {
   const { k } = await params;
-  const { paid } = await searchParams;
+  const sp = await searchParams;
+  // ?paid=cs_… after Stripe Checkout; ?paid=pi_…&payment_intent=pi_… after an in-page payment that needed a bank check
+  const paid = sp.payment_intent ?? sp.paid;
   const orderId = orderFromKey(k);
   const creation = orderId ? await getCreation(orderId) : null;
   if (!orderId || !creation) notFound();
@@ -27,7 +29,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const on = studioOn();
   const ownerId = guest?.id ?? `order:${orderId}`;
   const ownerIds = Array.from(new Set([ownerId, `order:${orderId}`]));
-  const paidOk = paid ? await confirmStudioOrder(paid) : false;
+  const paidOk = paid ? await confirmStudioOrder(paid, orderId) : false;
   const raw = on ? await studioSheets(ownerId, orderId).catch(() => []) : [];
   const extras = on ? await sheetsExtras(raw.map((s) => s.id)).catch(() => new Map()) : new Map();
   const sheets: HomeSheet[] = raw.map((s) => {
@@ -49,6 +51,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       k={k}
       name={guest?.name?.split(" ")[0] ?? gift?.name ?? null}
       hasAccount={!!(contact?.phone || contact?.email)}
+      email={contact?.email ?? null}
       instagram={contact?.instagram ?? null}
       linkPhoto={linkPhoto}
       sheets={sheets}

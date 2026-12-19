@@ -300,6 +300,32 @@ export async function photoOptions(photoUrl: string): Promise<string[]> {
   }
 }
 
+/**
+ * The main sticker's outfit, head to toe, so every pose on the sheet wears exactly the same thing
+ * (a selfie shows only the top half: whatever the main sticker drew below becomes the rule).
+ */
+export async function describeOutfit(stickerUrl: string): Promise<string | null> {
+  try {
+    const r = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_tokens: 90,
+      temperature: 0.2,
+      messages: [
+        {
+          role: "system",
+          content: `Describe the cartoon character's complete outfit head to toe in one line under 40 words: headwear, glasses, top (color, style), bottoms (color, style: e.g. blue jeans, black pants, shorts, skirt), shoes (color, style), and accessories. If several people, describe each briefly. If a part isn't visible, choose the most natural match for what is visible and state it plainly. No names, no preamble.`,
+        },
+        { role: "user", content: [{ type: "image_url", image_url: { url: stickerUrl, detail: "low" } }] },
+      ],
+    });
+    const t = r.choices[0]?.message?.content?.trim().replace(/\s+/g, " ") ?? "";
+    return t ? t.slice(0, 300) : null;
+  } catch (e) {
+    console.error("[vision] describeOutfit failed:", e);
+    return null;
+  }
+}
+
 /** Speech → text for the talk button (webm from Chrome/Android, mp4 from iPhone). */
 export async function transcribe(audio: Buffer, type: string): Promise<string> {
   const { toFile } = await import("openai");

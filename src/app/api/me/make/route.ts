@@ -9,7 +9,7 @@ import { warmDecor, warmTitle } from "@/lib/party-studio";
 import { moderatePrompt } from "@/lib/moderation";
 import { uploadImage } from "@/lib/storage";
 import { getGuest } from "@/lib/guests";
-import { countPeople, styleRecipe } from "@/lib/vision";
+import { countPeople, describeOutfit, styleRecipe } from "@/lib/vision";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 
 export const maxDuration = 120;
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
 
   const left0 = await sheetsLeft(o.ownerId);
-  if (left0.used >= 1 && !o.hasContact) return NextResponse.json({ error: "Add your number to save your stickers and make more", needAccount: true }, { status: 403 });
+  if (left0.used >= 1 && !o.hasContact) return NextResponse.json({ error: "Add your email to save your stickers and make more", needAccount: true }, { status: 403 });
   if (left0.used >= left0.allowed) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
 
   // the look: a preset, one of their saved styles, or their own words (made into a saved style)
@@ -94,6 +94,9 @@ export async function POST(req: NextRequest) {
     const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable. Never leave anyone out.` : "";
     const hero = await drawSticker(source, look + (preset ? preset.hero : " The main sticker: waving hello with a big happy smile, showing off the outfit.") + crowd);
     await setSheetHero(id, hero);
+    // what the main sticker wears, head to toe: every pose wears exactly that (no jeans in one, black pants in the next)
+    const outfit = await Promise.race([describeOutfit(hero), new Promise<null>((r) => setTimeout(() => r(null), 8000))]);
+    if (outfit) await setSheetExtras(id, { outfit }).catch(() => {});
     if (custom && !custom.preview) {
       await setStylePreview(custom.id, hero).catch(() => {});
       custom = { ...custom, preview: hero };

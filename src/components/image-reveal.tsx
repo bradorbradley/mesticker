@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 function useSliderHint(
   allImagesLoaded: boolean,
   isDragging: boolean,
-  setPosition: (p: number) => void
+  setPosition: (p: number, ms?: number) => void,
+  sweep = false
 ) {
   const hasInteracted = useRef(false);
   const [showHint, setShowHint] = useState(true);
@@ -22,26 +23,32 @@ function useSliderHint(
   useEffect(() => {
     if (!allImagesLoaded || hasInteracted.current) return;
 
-    // Start fully showing sticker, then nudge to show comparison
-    const steps = [
-      { pos: 40, delay: 800 },
-      { pos: 15, delay: 1400 },
-      { pos: 50, delay: 2000 },
-    ];
+    // Start fully showing sticker, then nudge to show comparison; "sweep": a slow wipe from the
+    // photo all the way to the cartoon (the big reveal), then settle in the middle
+    const steps: { pos: number; delay: number; ms?: number }[] = sweep
+      ? [
+          { pos: 99, delay: 700, ms: 1400 },
+          { pos: 55, delay: 2900, ms: 700 },
+        ]
+      : [
+          { pos: 40, delay: 800 },
+          { pos: 15, delay: 1400 },
+          { pos: 50, delay: 2000 },
+        ];
 
-    const timeouts = steps.map(({ pos, delay }) =>
+    const timeouts = steps.map(({ pos, delay, ms }) =>
       setTimeout(() => {
-        if (!hasInteracted.current) setPosition(pos);
+        if (!hasInteracted.current) setPosition(pos, ms);
       }, delay)
     );
 
-    const hideHint = setTimeout(() => setShowHint(false), 3500);
+    const hideHint = setTimeout(() => setShowHint(false), sweep ? 5200 : 3500);
 
     return () => {
       timeouts.forEach(clearTimeout);
       clearTimeout(hideHint);
     };
-  }, [allImagesLoaded, setPosition]);
+  }, [allImagesLoaded, setPosition, sweep]);
 
   return showHint;
 }
@@ -60,6 +67,8 @@ interface ImageRevealSliderProps {
   noHint?: boolean;
   /** a transparent sticker as the "after": show all of it on this backdrop (the photo doesn't show through) */
   afterBg?: string;
+  /** the big reveal: start on the photo and wipe slowly across to the cartoon */
+  sweep?: boolean;
 }
 
 export default function ImageRevealSlider({
@@ -73,11 +82,13 @@ export default function ImageRevealSlider({
   onRevealed,
   noHint = false,
   afterBg,
+  sweep = false,
 }: ImageRevealSliderProps) {
   const [position, setPosition] = useState(initial);
 
   const [isDragging, setIsDragging] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [animMs, setAnimMs] = useState(300);
   const [imagesLoaded, setImagesLoaded] = useState({
     before: false,
     after: false,
@@ -130,6 +141,7 @@ export default function ImageRevealSlider({
   );
 
   const animateToPosition = useCallback((target: number) => {
+    setAnimMs(300);
     setIsAnimating(true);
     setPosition(Math.max(1, Math.min(99, target)));
     setTimeout(() => setIsAnimating(false), 300);
@@ -224,11 +236,12 @@ export default function ImageRevealSlider({
     };
   }, []);
 
-  const showHint = useSliderHint(allImagesLoaded && !noHint, isDragging, (p) => {
+  const showHint = useSliderHint(allImagesLoaded && !noHint, isDragging, (p, ms = 300) => {
+    setAnimMs(ms);
     setIsAnimating(true);
     setPosition(p);
-    setTimeout(() => setIsAnimating(false), 300);
-  });
+    setTimeout(() => setIsAnimating(false), ms);
+  }, sweep);
 
   if (!afterSrc) {
     return (
@@ -282,11 +295,12 @@ export default function ImageRevealSlider({
         className={cn(
           "absolute inset-0 w-full h-full transition-all",
           afterBg ? "object-contain p-[3%]" : "object-cover",
-          isAnimating ? "duration-300 ease-in-out" : "duration-0",
+          isAnimating ? "ease-in-out" : "duration-0",
           !allImagesLoaded && "opacity-0"
         )}
         style={{
           clipPath: getClipPath(),
+          ...(isAnimating ? { transitionDuration: `${animMs}ms` } : {}),
           transform: isDragging ? "translateZ(0)" : "none",
           ...(afterBg ? { background: afterBg } : {}),
         }}
@@ -317,6 +331,7 @@ export default function ImageRevealSlider({
             style={{
               left: `${position}%`,
               transform: "translateX(-50%)",
+              ...(isAnimating ? { transitionDuration: `${animMs}ms` } : {}),
             }}
           />
 
@@ -331,7 +346,7 @@ export default function ImageRevealSlider({
             aria-label="Image comparison slider"
             className={cn(
               "absolute w-12 h-12 rounded-full bg-white border-3 border-primary shadow-xl flex items-center justify-center cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all",
-              isAnimating ? "duration-300 ease-in-out" : "duration-0",
+              isAnimating ? "ease-in-out" : "duration-0",
               isDragging && "scale-110 shadow-2xl",
               showHint && "animate-pulse"
             )}
@@ -339,6 +354,7 @@ export default function ImageRevealSlider({
               left: `${position}%`,
               top: "50%",
               transform: "translate(-50%, -50%)",
+              ...(isAnimating ? { transitionDuration: `${animMs}ms` } : {}),
             }}
           >
             {/* Left/right arrows */}
