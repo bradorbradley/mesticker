@@ -115,9 +115,11 @@ export async function updateProject(id: number, p: { name?: string; brief?: stri
     updated_at = NOW() WHERE id = ${id}`;
 }
 export async function setProjectSheet(id: number, sheetUrl: string, items: unknown[] | null, final: boolean, frame: string | null = null) {
+  await ensure();
   await getDb()`UPDATE ds_projects SET sheet_url = ${sheetUrl}, items = ${items ? JSON.stringify(items) : null}::jsonb, final = ${final}, frame = ${frame}, updated_at = NOW() WHERE id = ${id}`;
 }
 export async function markPrinted(id: number, copies: number) {
+  await ensure();
   await getDb()`UPDATE ds_projects SET printed = printed + ${copies}, updated_at = NOW() WHERE id = ${id}`;
 }
 
@@ -128,9 +130,11 @@ export async function startGen(projectId: number, photoIds: number[], style: str
   return Number(r.id);
 }
 export async function finishGen(id: number, url: string) {
+  await ensure();
   await getDb()`UPDATE ds_gens SET url = ${url}, status = 'done', error = NULL WHERE id = ${id}`;
 }
 export async function failGen(id: number, error: string) {
+  await ensure();
   await getDb()`UPDATE ds_gens SET status = 'failed', error = ${error.slice(0, 300)} WHERE id = ${id}`;
 }
 export async function setGen(id: number, p: { starred?: boolean; hidden?: boolean }) {
