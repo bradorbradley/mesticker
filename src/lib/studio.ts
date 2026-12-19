@@ -248,7 +248,7 @@ export async function upsertProjectSheet(o: { ownerId: string; orderId: string; 
   const sql = getDb();
   const [had] = await sql`SELECT id FROM studio_sheets WHERE guest_id = ${o.ownerId} AND project_id = ${o.projectId} LIMIT 1`;
   if (had) {
-    await sql`UPDATE studio_sheets SET label = ${o.label}, hero = ${o.hero}, poses = ${JSON.stringify(o.poses)}::jsonb, sheet_url = ${o.sheetUrl}, items = ${JSON.stringify(o.items)}::jsonb WHERE id = ${had.id}`;
+    await sql`UPDATE studio_sheets SET label = ${o.label}, photo_url = ${o.photoUrl}, hero = ${o.hero}, poses = ${JSON.stringify(o.poses)}::jsonb, sheet_url = ${o.sheetUrl}, items = ${JSON.stringify(o.items)}::jsonb WHERE id = ${had.id}`;
     return { id: Number(had.id), created: false };
   }
   const [r] = await sql`INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, bonus, sheet_url, items, project_id)
