@@ -8,6 +8,7 @@ import ImageRevealSlider from "@/components/image-reveal";
 import SheetCheckout from "@/components/sheet-checkout";
 import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
 import { SHEET_H, SHEET_W, DPI } from "@/lib/sheet-layouts";
+import { deckLook } from "@/lib/studio-themes";
 import type { SheetLayers } from "@/lib/sheet-layers";
 import { MAX_SHEETS, dollars, sheetTotal } from "@/lib/studio-price";
 import { cn } from "@/lib/utils";
@@ -97,6 +98,8 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
     while (q.length) await fn(q.shift()!);
   }));
 }
+/** what a sheet is called: its own name, else its style's */
+const sheetName = (s: HomeSheet) => s.label ?? styleById(s.look)?.name ?? deckLook(s.look)?.name ?? "Sheet";
 const first = (s: string) => s.trim().split(/\s+/)[0] ?? "";
 /** load an image into the browser cache (gives up after 10 s) */
 const preload = (url: string) =>
@@ -1138,7 +1141,7 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onRen
 }) {
   const [editing, setEditing] = useState<HomeSheet | null>(null);
   const cards = [
-    ...sheets.map((s) => ({ key: `s${s.id}`, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl, own: s })),
+    ...sheets.map((s) => ({ key: `s${s.id}`, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: sheetName(s), sheet: s.sheetUrl, own: s })),
     ...party.map((x) => ({ key: `p${x.orderId}`, c: { kind: "party" as const, orderId: x.orderId }, photo: x.hero || x.url, label: x.event, sheet: x.url, own: null })),
   ];
   return (
@@ -1186,7 +1189,7 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onRen
 
 /** Rename a sheet, or delete it (asks once more, right there in the panel). */
 function EditSheet({ sheet, onClose, onRename, onRemove }: { sheet: HomeSheet; onClose: () => void; onRename: (id: number, label: string) => Promise<void>; onRemove: (id: number) => Promise<void> }) {
-  const [label, setLabel] = useState(sheet.label ?? styleById(sheet.look)?.name ?? "");
+  const [label, setLabel] = useState(sheetName(sheet));
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

@@ -97,6 +97,9 @@ export async function finishPartySheet(id: number, title?: string | null): Promi
  */
 export const isStandard = (look: string, x: { theme: string | null; frame: string | null }) => !!x.theme || (look === "gift" && !!x.frame);
 
+/** The old ready-made style sheets (studio-themes deck looks) → the trim colours that suit them. */
+const DECK_THEMES: Record<string, string> = { holiday: "holiday", chibi: "hearts", simpsons: "classic", glam: "classic", "t-christmas": "holiday", "t-girlsnight": "hearts" };
+
 /**
  * Put an older sheet (the 13-up layout, or a hand-made gift without a trim) on the standard
  * template, in its style's theme, keeping its stickers. `title` is used when it has none yet.
@@ -111,7 +114,7 @@ export async function standardizeSheet(id: number, title: string | null): Promis
   const m = /^style:(\d+)$/.exec(s.look);
   const custom = m ? await styleByIdAny(Number(m[1])).catch(() => null) : null;
   const preset = styleById(s.look);
-  const theme = partyTheme(preset?.theme ?? custom?.partyTheme ?? "classic");
+  const theme = partyTheme(preset?.theme ?? custom?.partyTheme ?? DECK_THEMES[s.look] ?? "classic");
   await setSheetExtras(id, { theme: theme.id, decor: preset?.decor ?? custom?.decor ?? theme.decor });
   return finishPartySheet(id, x.title ?? title);
 }
