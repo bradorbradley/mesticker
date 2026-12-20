@@ -402,3 +402,50 @@ export async function captionPhoto(photoUrl: string): Promise<{ caption: string;
     return { caption: "a photo", kind: "person", people: 1 };
   }
 }
+
+/** What each sticker shows, in a few words (so an edit like "the motorcycle one" finds its slot). */
+export async function stickerCaptions(urls: string[]): Promise<string[]> {
+  return Promise.all(
+    urls.map(async (url) => {
+      try {
+        const r = await openai.chat.completions.create({
+          model: "gpt-4o-mini",
+          max_tokens: 40,
+          temperature: 0.1,
+          messages: [
+            { role: "system", content: "In under 12 words, say what the cartoon character in this sticker is doing and holding (e.g. 'playing electric guitar in a leather jacket', 'riding a motorcycle by palm trees'). No names." },
+            { role: "user", content: [{ type: "image_url", image_url: { url, detail: "low" } }] },
+          ],
+        });
+        return (r.choices[0]?.message?.content ?? "").trim().replace(/^"|"$/g, "") || "a fun pose";
+      } catch {
+        return "a fun pose";
+      }
+    })
+  );
+}
+
+/**
+ * Read a guest's change request for a 12-sticker sheet: which stickers to redraw (by position or by
+ * matching the description), a new name on top, or a whole new look. Ideas never name brands,
+ * characters or celebrities (described as original look-alikes instead).
+ */
+export async function planSheetEdit(text: string, stickers: string[], title: string | null): Promise<{ changes: { n: number; idea: string }[]; title?: string | null; restyle?: string | null; reply: string }> {
+  const r = await openai.chat.completions.create({
+    model: "gpt-4o-mini",
+    temperature: 0.3,
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content: `You edit a printed sheet of 12 cartoon stickers of a person. Stickers are numbered 1-12 in reading order (1 is the main one, top left). Turn the guest's request into JSON:
+{"changes": [{"n": <1-12>, "idea": "<the new sticker: a single moment, under 18 words>"}], "title": <new name on top as a string, or omit if unchanged; null to remove it>, "restyle": <a short description of a whole new look ONLY if they want every sticker changed, else null>, "reply": "<one short friendly sentence saying what you're changing>"}
+Find stickers by number ("sticker 6", "the 3rd one") or by matching their description against the list. "Add X" with no slot named: replace the sticker that fits least. Keep everything else. Never use names of brands, characters, teams or celebrities in ideas: describe an original look-alike. Family-friendly only.`,
+      },
+      { role: "user", content: `Current name on top: ${title ?? "(none)"}\nStickers:\n${stickers.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nRequest: ${text}` },
+    ],
+  });
+  const j = JSON.parse(r.choices[0]?.message?.content || "{}") as { changes?: { n?: number; idea?: string }[]; title?: string | null; restyle?: string | null; reply?: string };
+  const changes = (j.changes ?? []).map((c) => ({ n: Math.floor(Number(c.n)), idea: String(c.idea ?? "").trim().slice(0, 200) })).filter((c) => c.n >= 1 && c.n <= 12 && c.idea);
+  return { changes, ...(j.title !== undefined ? { title: j.title } : {}), restyle: j.restyle ? String(j.restyle).slice(0, 300) : null, reply: String(j.reply ?? "On it!").slice(0, 200) };
+}

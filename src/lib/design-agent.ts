@@ -143,7 +143,7 @@ const refsOf = (ctx: TurnCtx, w: number[]) => w.map((j) => ctx.chat.state.photos
 const crowd = (people: number) => (people > 1 ? ` There are ${people} people in the main photo: draw ALL ${people} of them together, each one recognizable.` : "");
 
 /** HomeSheet shape for the page. */
-async function homeSheet(id: number) {
+export async function homeSheet(id: number) {
   const s = await sheetById(id);
   const x = await sheetExtras(id);
   if (!s) return null;
@@ -155,7 +155,7 @@ async function homeSheet(id: number) {
  * project used (trim theme, the name on top, corner decor; the project's own title and decor art
  * are reused so nothing is redrawn), the studio's real photo as the likeness, and a drawing style.
  */
-async function prepareGiftCopy(id: number, baseId: number) {
+export async function prepareGiftCopy(id: number, baseId: number) {
   const base = await sheetById(baseId);
   if (!base || base.look !== "gift" || !base.projectId) return;
   const p = await getProject(base.projectId);
@@ -175,7 +175,8 @@ async function prepareGiftCopy(id: number, baseId: number) {
   for (let i = 0; i < 2; i++) if (decorUrls[i]) await saveArt(`decor|${theme.id}|${own(i)}`, decorUrls[i]!).catch(() => {});
   // the name's lettering: only if nobody has lettered that name in this trim yet
   if (title && titleUrl && !(await cachedArt(`title|${theme.id}|${title}`).catch(() => null))) await saveArt(`title|${theme.id}|${title}`, titleUrl).catch(() => {});
-  await setSheetExtras(id, { theme: theme.id, title, decor, frame: null });
+  // its own trim (the studio's hand-made frame), so a version looks like the sheet it came from
+  await setSheetExtras(id, { theme: theme.id, title, decor, frame: p.frame ?? null });
   const [photo] = await photosById(p.photoIds.slice(0, 1));
   await setSheetLookPhoto(id, "chibi", photo?.url ?? null);
 }
@@ -392,7 +393,7 @@ async function runTool(ctx: TurnCtx, name: string, args: Record<string, unknown>
 }
 
 /** The look prompt for an existing sheet (a preset, a saved style). */
-async function sheetLook(look: string): Promise<string> {
+export async function sheetLook(look: string): Promise<string> {
   const preset = styleById(look);
   if (preset) return preset.prompt;
   const m = look.match(/^style:(\d+)$/);
