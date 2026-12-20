@@ -1,9 +1,9 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
-import { PostgresAdapter } from "./auth-adapter";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  adapter: PostgresAdapter(),
+  // No database adapter: the users/accounts tables were never created in production, and a
+  // JWT session needs none (the Google id is the user id; guest pages are found by email).
   session: { strategy: "jwt" },
   providers: [
     Google({
