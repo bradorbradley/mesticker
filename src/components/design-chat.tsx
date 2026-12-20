@@ -283,7 +283,7 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
           </button>
           <div className="text-center">
             <p className={cn(FREDOKA, "text-[18px] font-semibold leading-tight")}>Design with me</p>
-            {chat && <p className="text-[11px] font-semibold text-[#6B6580]">{chat.left} free {chat.left === 1 ? "sheet" : "sheets"} · {chat.redrawsLeft} changes left</p>}
+            {chat && chat.left < 900 && <p className="text-[11px] font-semibold text-[#6B6580]">{chat.left} free {chat.left === 1 ? "sheet" : "sheets"} · {chat.redrawsLeft} changes left</p>}
           </div>
           <span className="w-[72px]" />
         </div>

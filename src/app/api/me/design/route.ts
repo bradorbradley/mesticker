@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pageOwner } from "@/lib/studio-guest";
-import { addGuestPhoto, getStudioSheet, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
+import { LIMITS_ON, addGuestPhoto, getStudioSheet, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { MAX_DAY_TURNS, MAX_REDRAWS, MAX_TURNS, chatForSheet, chatsOf, freshState, getChat, newChat, saveChat, turnsToday, type DesignChat, type DesignState, type UiMessage } from "@/lib/design-chat";
 import { runTurn, type DesignEvent } from "@/lib/design-agent";
 import { sheetExtras, styleByIdAny } from "@/lib/me-account";
@@ -71,7 +71,7 @@ async function seedFromSheet(o: Owner, sheetId: number): Promise<DesignChat | nu
   const hello: UiMessage = {
     id: id8(),
     role: "assistant",
-    text: "What should we change? I can swap any sticker, change the name on top, or add someone from another photo. Changes make a new version of this sheet (uses 1 of your free sheets, your other versions stay saved).",
+    text: "What should we change? I can swap any sticker, change the name on top, or add someone from another photo. Changes make a new version of this sheet${LIMITS_ON ? " (uses 1 of your free sheets, your other versions stay saved)" : " (your other versions stay saved)"}.",
     chips: ["Change the name", "Swap a sticker", "Add someone"],
   };
   return newChat(o.ownerId, o.orderId, state, [hello, { id: id8(), role: "assistant", sheetId: sheet.id }]);
