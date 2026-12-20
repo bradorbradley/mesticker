@@ -203,7 +203,7 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
           else if (e.type === "sheet") {
             const s = e.sheet as unknown as HomeSheet;
             onSheet(s);
-            fillSheet(s.id, s);
+            if (!e.hold) fillSheet(s.id, s);
           } else if (e.type === "fill") {
             const id = Number(e.sheetId);
             const s = sheetsRef.current.find((x) => x.id === id);

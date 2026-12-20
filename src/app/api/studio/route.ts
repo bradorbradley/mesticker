@@ -226,6 +226,12 @@ export async function POST(req: NextRequest) {
       case "invite":
         // the friend's link for this finished sheet (same link every time; refreshes the sheet, video and free code)
         return NextResponse.json(await makeInvite({ projectId: pid, name: String(b.name ?? ""), from: typeof b.from === "string" ? b.from : null, free: !!b.free, videoUrl: typeof b.videoUrl === "string" ? b.videoUrl : null }));
+      case "forgetArt": {
+        // drop cached party-sheet art by key (e.g. "decor|classic|a glossy pink star with little sparkles")
+        const keys = (Array.isArray(b.keys) ? b.keys : []).map(String).slice(0, 20);
+        const { forgetArt } = await import("@/lib/me-account");
+        return NextResponse.json({ forgot: await Promise.all(keys.map(async (key) => ({ key, was: await forgetArt(key) }))) });
+      }
       case "relayoutSheet": {
         // lay a guest's party-template sheet out again with the current layout (no art is redrawn)
         const url = await finishPartySheet(Number(b.sheetId), undefined, true);
