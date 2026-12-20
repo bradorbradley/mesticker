@@ -71,7 +71,7 @@ async function seedFromSheet(o: Owner, sheetId: number): Promise<DesignChat | nu
   const hello: UiMessage = {
     id: id8(),
     role: "assistant",
-    text: "What should we change? I can swap any sticker, change the name on top, or add someone from another photo. Changes make a new version of this sheet${LIMITS_ON ? " (uses 1 of your free sheets, your other versions stay saved)" : " (your other versions stay saved)"}.",
+    text: `What should we change? I can swap any sticker, change the name on top, or add someone from another photo. Changes make a new version of this sheet${LIMITS_ON ? " (uses 1 of your free sheets, your other versions stay saved)" : " (your other versions stay saved)"}.`,
     chips: ["Change the name", "Swap a sticker", "Add someone"],
   };
   return newChat(o.ownerId, o.orderId, state, [hello, { id: id8(), role: "assistant", sheetId: sheet.id }]);
