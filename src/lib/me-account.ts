@@ -303,6 +303,12 @@ export async function claimArt(key: string): Promise<"mine" | "wait" | { url: st
 export async function releaseArt(key: string) {
   await getDb()`DELETE FROM studio_art WHERE key = ${key} AND url = ''`;
 }
+/** Owner: drop a cached piece of title/decor art (it's drawn again next time it's needed). Returns what it was. */
+export async function forgetArt(key: string): Promise<string | null> {
+  await ensureAccountTables();
+  const [r] = await getDb()`DELETE FROM studio_art WHERE key = ${key} RETURNING url`;
+  return r ? String(r.url) : null;
+}
 export async function saveArt(key: string, url: string) {
   await ensureAccountTables();
   await getDb()`INSERT INTO studio_art (key, url) VALUES (${key}, ${url}) ON CONFLICT (key) DO UPDATE SET url = EXCLUDED.url`;

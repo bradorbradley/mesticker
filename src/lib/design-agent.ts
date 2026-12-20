@@ -5,7 +5,7 @@ import { customLook, styleById } from "@/lib/sticker-styles";
 import { PARTY_THEMES, partyTheme } from "@/lib/party-themes";
 import { getProject, photosById } from "@/lib/design-studio";
 import { cloneAsVersion, joinVersions, reserveSheet, setSheetHero, setSheetLookPhoto, sheetById, sheetsLeft } from "@/lib/studio";
-import { saveArt, saveStyle, setSheetExtras, setStylePreview, sheetExtras, styleByIdAny } from "@/lib/me-account";
+import { cachedArt, saveArt, saveStyle, setSheetExtras, setStylePreview, sheetExtras, styleByIdAny } from "@/lib/me-account";
 import { drawWithRefs, studioSource } from "@/lib/studio-draw";
 import { warmDecor, warmTitle } from "@/lib/party-studio";
 import { describeOutfit } from "@/lib/vision";
@@ -28,7 +28,7 @@ const MODELS = Array.from(new Set([process.env.DESIGN_CHAT_MODEL, "gpt-4o", "gpt
 export type DesignEvent =
   | { type: "status"; text: string }
   | { type: "message"; message: UiMessage }
-  | { type: "sheet"; sheet: Record<string, unknown> }
+  | { type: "sheet"; sheet: Record<string, unknown>; hold?: boolean }
   | { type: "fill"; sheetId: number; title?: string | null }
   | { type: "budget"; left: number; redrawsLeft: number; turnsLeft: number };
 
@@ -162,17 +162,22 @@ async function prepareGiftCopy(id: number, baseId: number) {
   if (!p) return;
   const theme = partyTheme(p.opts.theme ?? "classic");
   const title = (p.opts.title ?? base.label ?? "").trim().slice(0, 24) || null;
-  const decor = (p.opts.decor as [string, string] | undefined) ?? theme.decor;
+  // the studio's own lettering and corner stickers, reused through the art cache the party template reads
+  const top = ((p.items ?? []) as { url?: string; x?: number; y?: number; w?: number; brand?: boolean }[]).filter((it) => !it.brand && typeof it.url === "string" && Number(it.y ?? 9) < 0.95);
+  const widest = [...top].sort((a, b) => Number(b.w ?? 0) - Number(a.w ?? 0));
+  const titleUrl = p.art?.title ?? widest[0]?.url ?? null;
+  // corner stickers left then right, as they sit on the studio sheet
+  const corners = widest.slice(1, 3).sort((a, b) => Number(a.x ?? 0) - Number(b.x ?? 0));
+  const decorUrls = p.art?.decor?.length ? p.art.decor : corners.map((it) => it.url ?? null);
+  // the corner art gets keys of its own (never overwriting art other sheets share)
+  const own = (i: number) => `studio project ${p.id} corner ${i + 1}`;
+  const decor: [string, string] = [0, 1].map((i) => (decorUrls[i] ? own(i) : ((p.opts.decor as string[] | undefined)?.[i] ?? theme.decor[i]))) as [string, string];
+  for (let i = 0; i < 2; i++) if (decorUrls[i]) await saveArt(`decor|${theme.id}|${own(i)}`, decorUrls[i]!).catch(() => {});
+  // the name's lettering: only if nobody has lettered that name in this trim yet
+  if (title && titleUrl && !(await cachedArt(`title|${theme.id}|${title}`).catch(() => null))) await saveArt(`title|${theme.id}|${title}`, titleUrl).catch(() => {});
   await setSheetExtras(id, { theme: theme.id, title, decor, frame: null });
   const [photo] = await photosById(p.photoIds.slice(0, 1));
   await setSheetLookPhoto(id, "chibi", photo?.url ?? null);
-  // the studio's own lettering and corner stickers: the art cache keys the party template looks up
-  const top = ((p.items ?? []) as { url?: string; y?: number; w?: number; brand?: boolean }[]).filter((it) => !it.brand && typeof it.url === "string" && Number(it.y ?? 9) < 0.95);
-  const widest = [...top].sort((a, b) => Number(b.w ?? 0) - Number(a.w ?? 0));
-  const titleUrl = p.art?.title ?? widest[0]?.url ?? null;
-  const decorUrls = p.art?.decor?.length ? p.art.decor : widest.slice(1, 3).map((it) => it.url ?? null);
-  if (title && titleUrl) await saveArt(`title|${theme.id}|${title}`, titleUrl).catch(() => {});
-  for (let i = 0; i < 2; i++) if (decorUrls[i]) await saveArt(`decor|${theme.id}|${decor[i]}`, decorUrls[i]!).catch(() => {});
 }
 
 /**
@@ -198,7 +203,8 @@ async function ensureVersion(ctx: TurnCtx): Promise<string | null> {
   await prepareGiftCopy(id, st.baseSheetId).catch((e) => console.error("[design] gift copy", e));
   st.sheetId = id;
   const sheet = await homeSheet(id);
-  if (sheet) ctx.emit({ type: "sheet", sheet });
+  // shown now, but laid out only after this turn's change (the "fill" that follows), or it would race it
+  if (sheet) ctx.emit({ type: "sheet", sheet, hold: true });
   ctx.emit({ type: "message", message: msg({ role: "assistant", sheetId: id }) });
   const after = await sheetsLeft(ctx.ownerId);
   ctx.emit({ type: "budget", left: Math.max(0, after.allowed - after.used), redrawsLeft: Math.max(0, MAX_REDRAWS - st.redraws), turnsLeft: Math.max(0, MAX_TURNS - st.turns) });
