@@ -11,7 +11,8 @@ import type { LayoutId } from "@/lib/sheet-layouts";
 import { giveToGuest, inviteCaption, makeInvite } from "@/lib/invites";
 import { giftForProject, giftStillFree } from "@/lib/gifts";
 import { meKey } from "@/lib/me-link";
-import { setSheetHidden } from "@/lib/studio";
+import { setSheetHidden, sheetById } from "@/lib/studio";
+import { sheetExtras } from "@/lib/me-account";
 import { findPeople, getSheet, listSheets } from "@/lib/owner-search";
 import { getDb } from "@/lib/db";
 import { finishPartySheet } from "@/lib/party-studio";
@@ -236,6 +237,19 @@ export async function POST(req: NextRequest) {
         // lay a guest's party-template sheet out again with the current layout (no art is redrawn)
         const url = await finishPartySheet(Number(b.sheetId), undefined, true);
         return NextResponse.json({ ok: !!url, sheetUrl: url });
+      }
+      case "printSheet": {
+        // print a guest page sheet exactly as laid out (its active version, edits included), with its trim
+        const sh = await sheetById(Number(b.sheetId));
+        const raw = (sh?.items ?? []) as QueueItem[];
+        if (!sh || !raw.length) return NextResponse.json({ error: "That sheet has no layout yet" }, { status: 400 });
+        const copies = Math.max(1, Math.min(10, Math.floor(Number(b.copies) || 1)));
+        const one = raw.map(({ n, url, x, y, w, h, brand }) => ({ n, url, x, y, w, h, ...(brand ? { brand: true } : {}) }));
+        const items = Array.from({ length: copies }, (_, s) => one.map((it) => ({ ...it, sheet: s }))).flat();
+        const frame = (await sheetExtras(sh.id).catch(() => null))?.frame ?? null;
+        await enqueue({ id: `sheet-${sh.id}-${Date.now().toString(36)}`, boothId: "studio", productId: Array(copies).fill("pose").join("+"), checkoutId: null, verified: true, kitUrl: "", guideUrl: null, guides: [], items, frame });
+        if (sh.projectId) await markPrinted(sh.projectId, copies);
+        return NextResponse.json({ ok: true, copies, frame: !!frame });
       }
       case "hideSheet":
         // hide a guest's sheet from their page (hidden: false shows it again)
