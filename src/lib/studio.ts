@@ -171,6 +171,10 @@ export async function setStudioPhoto(orderId: string, url: string) {
 // ---------------------------------------------------------------- sheets made in the studio
 
 /** Free sheets per account, and how many more each paid order unlocks. */
+/** Guest generation limits (free sheets, chat budgets): off unless GEN_LIMITS=on. Moderation always applies. */
+export const LIMITS_ON = process.env.GEN_LIMITS === "on";
+/** "unlimited" as a count the page can still do arithmetic with; the page hides counts this big */
+export const UNLIMITED = 999;
 export const SHEET_LIMIT = Number(process.env.STUDIO_SHEET_LIMIT) || 5;
 export const SHEETS_PER_ORDER = 5;
 
@@ -286,6 +290,7 @@ export async function sheetsLeft(guestId: string): Promise<{ used: number; allow
   // sheets made for them (gifts, studio sheets) don't use up their free ones
   const [u] = await sql`SELECT COUNT(*)::int AS n FROM studio_sheets WHERE guest_id = ${guestId} AND NOT bonus AND look <> 'gift'`;
   const [p] = await sql`SELECT COUNT(*)::int AS n FROM studio_orders WHERE guest_id = ${guestId} AND status <> 'pending'`;
+  if (!LIMITS_ON) return { used: Number(u.n), allowed: Number(u.n) + UNLIMITED };
   return { used: Number(u.n), allowed: SHEET_LIMIT + SHEETS_PER_ORDER * Number(p.n) };
 }
 /** Start a sheet if they have one left; null when they've used them all. */

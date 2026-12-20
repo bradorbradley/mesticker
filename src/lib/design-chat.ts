@@ -61,11 +61,13 @@ export type LlmMessage = Record<string, unknown>;
 
 export interface DesignChat { id: number; ownerId: string; orderId: string; ui: UiMessage[]; llm: LlmMessage[]; state: DesignState; updatedAt: string }
 
-export const MAX_TURNS = Number(process.env.DESIGN_MAX_TURNS) || 20;
-export const MAX_REDRAWS = Number(process.env.DESIGN_MAX_REDRAWS) || 15;
-export const MAX_PREVIEWS = Number(process.env.DESIGN_MAX_PREVIEWS) || 8;
+// budgets apply only with GEN_LIMITS=on (otherwise effectively unlimited)
+const LIM = process.env.GEN_LIMITS === "on";
+export const MAX_TURNS = LIM ? Number(process.env.DESIGN_MAX_TURNS) || 20 : 999;
+export const MAX_REDRAWS = LIM ? Number(process.env.DESIGN_MAX_REDRAWS) || 15 : 999;
+export const MAX_PREVIEWS = LIM ? Number(process.env.DESIGN_MAX_PREVIEWS) || 8 : 999;
 /** across all their chats in a day (each turn costs a little) */
-export const MAX_DAY_TURNS = Number(process.env.DESIGN_MAX_DAY_TURNS) || 60;
+export const MAX_DAY_TURNS = LIM ? Number(process.env.DESIGN_MAX_DAY_TURNS) || 60 : 9999;
 
 let ready: Promise<unknown> | null = null;
 export function ensureDesignTables() {

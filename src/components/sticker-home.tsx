@@ -533,7 +533,7 @@ export default function StickerHome(p: Props) {
               <p><span className="text-[#6B6580]">Name</span> <b className="ml-1">{name || "—"}</b></p>
               <p className="truncate"><span className="text-[#6B6580]">{PHONE ? "Phone" : "Email"}</span> <b className="ml-1">{p.email ?? "saved"}</b></p>
               {p.google && <p className="truncate text-[13px] text-[#2E7D4F]">Signed in with Google ({p.google})</p>}
-              <p className="pt-1 text-[13px] text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left · every order unlocks 5 more</p>
+              {left < 900 && <p className="pt-1 text-[13px] text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left · every order unlocks 5 more</p>}
             </div>
           ) : (
             <>
@@ -1446,7 +1446,7 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
           <Camera size={26} /> New photo
         </button>
       </div>
-      <p className="mt-6 text-center text-[13px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left · every order unlocks 5 more</p>
+      {left < 900 && <p className="mt-6 text-center text-[13px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left · every order unlocks 5 more</p>}
     </main>
   );
 }
@@ -1602,7 +1602,7 @@ function Create({ left, sheets, styles, busy, onShot, onDesign, onBack }: {
 
       <div className="mt-4 flex items-baseline justify-between">
         <h2 className={cn(FREDOKA, "text-[18px] font-semibold")}>Pick a style</h2>
-        <span className="text-[12px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left</span>
+        {left < 900 && <span className="text-[12px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left</span>}
       </div>
       <div className="-mx-4 mt-2 flex justify-between gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
         {picks.map((x) => (
