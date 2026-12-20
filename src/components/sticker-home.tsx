@@ -17,8 +17,12 @@ export interface HomeSheet {
   sheetUrl: string | null; title: string | null; theme: string | null; styleId: number | null; createdAt: string;
   /** versions: the group they belong to, and whether this one is in use */
   groupId?: number; active?: boolean; feedback?: string | null;
+  /** how many times it has been printed */
+  printed?: number;
+  /** made for them in the design studio (or a version of one): its name on top stays as designed */
+  projectId?: number | null;
 }
-export interface PartySheetCard { orderId: string; url: string; event: string; photo?: string | null; hero?: string | null }
+export interface PartySheetCard { orderId: string; url: string; event: string; photo?: string | null; hero?: string | null; printed?: number }
 interface Props {
   k: string;
   name: string | null;
@@ -210,6 +214,7 @@ export default function StickerHome(p: Props) {
   const cur = current?.kind === "sheet" ? sheets.find((s) => s.id === current.id) ?? null : null;
   const curParty = current?.kind === "party" ? partyList.find((x) => x.orderId === current.orderId) ?? null : null;
   const shown = building ?? cur;
+  const groupPrinted = (x: HomeSheet) => x.printed ?? 0;
   const versions = cur ? sheets.filter((x) => (x.groupId ?? x.id) === (cur.groupId ?? cur.id) && x.sheetUrl).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : []; // the sheet on screen: the one being drawn, else the chosen one
   const image = building ? null : cur?.sheetUrl ?? curParty?.url ?? null;
   const activePhoto = shown?.photoUrl ?? p.linkPhoto;
@@ -248,10 +253,11 @@ export default function StickerHome(p: Props) {
       if (still.length) await pool(still, 6, drawOne);
       setMaking((m) => (m ? { ...m, phase: "finishing", sheet: s } : m));
       try {
-        const title = first(titleRef.current) || null;
+        // a studio-made sheet keeps the name it was designed with; their own sheets get their first name
+        const title = s.projectId ? undefined : first(titleRef.current) || null;
         const r = await post<{ sheetUrl: string | null; title?: string | null }>("/api/me/finish", { k: p.k, sheet: s.id, title });
         if (!r.sheetUrl) throw new Error("A few stickers are still drawing. Give it a minute and open the page again.");
-        const done = { ...s, sheetUrl: r.sheetUrl, title: r.title ?? title };
+        const done = { ...s, sheetUrl: r.sheetUrl, title: r.title ?? title ?? s.title };
         upsert(done);
         setCurrent({ kind: "sheet", id: done.id });
         setQty(1);
@@ -425,7 +431,7 @@ export default function StickerHome(p: Props) {
       const t = first(titleRef.current);
       for (const l of list) {
         const s0 = l.sheet ? sheets.find((x) => x.id === l.sheet) : null;
-        if (s0?.theme && t && s0.title !== t) {
+        if (s0?.theme && !s0.projectId && t && s0.title !== t) {
           const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: s0.id, title: t });
           if (r.sheetUrl) upsert({ ...s0, sheetUrl: r.sheetUrl, title: r.title ?? t });
         }
@@ -464,7 +470,7 @@ export default function StickerHome(p: Props) {
   // a new title after the sheet is laid out: lay it out again with the name on it
   const retitle = async (nm: string) => {
     const t = first(nm);
-    if (!t || !cur?.sheetUrl || cur.title === t || !cur.theme || building) return;
+    if (!t || !cur?.sheetUrl || cur.title === t || !cur.theme || cur.projectId || building) return;
     try {
       const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: cur.id, title: t });
       if (r.sheetUrl) upsert({ ...cur, sheetUrl: r.sheetUrl, title: r.title ?? t });
@@ -635,6 +641,25 @@ export default function StickerHome(p: Props) {
             </p>
           )}
 
+          {/* the sheet's name (tap the pencil to rename), and whether it's been printed */}
+          {(cur || curParty) && !building && (
+            <div className="flex items-center justify-center gap-2 pb-2 pt-1">
+              <h1 className={cn(FREDOKA, "truncate text-[24px] font-bold leading-tight")}>{cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event}</h1>
+              <button
+                onClick={() => {
+                  const label = cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event;
+                  setEditing({ kind: cur ? "sheet" : "party", id: cur ? String(cur.id) : curParty!.orderId, label, mode: "rename" });
+                  setEditLabel(label);
+                }}
+                aria-label="Rename this sheet"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#6B6580] shadow-sm ring-1 ring-black/5"
+              >
+                <Pencil size={14} />
+              </button>
+              <PrintedBadge n={(cur ? groupPrinted(cur) : curParty!.printed) ?? 0} />
+            </div>
+          )}
+
           {/* top: their photo ↔ their cartoon (or just the big cartoon when there's no real photo) */}
           {shown?.hero && (activePhoto && activePhoto !== shown.hero ? (
             <RevealCard key={`${shown.id}-${shown.hero}`} photo={activePhoto} hero={shown.hero} big={shown.id === fresh} name={first(name)} onPlayed={revealed} />
@@ -654,7 +679,7 @@ export default function StickerHome(p: Props) {
             ) : image && versions.length > 1 ? (
               <>
                 <VersionCarousel versions={versions} current={cur!.id} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={() => setOverlay("zoom")} />
-                {cur && cur.look !== "gift" && (
+                {cur && (
                   <button onClick={() => setDesign({ sheetId: cur.id })} className="mx-auto mt-3 flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-[#1E1B2E] shadow-sm ring-1 ring-black/5">
                     <Sparkles size={15} className="text-[#C2185B]" /> Change something on it
                   </button>
@@ -670,7 +695,7 @@ export default function StickerHome(p: Props) {
                     <Play size={13} fill="white" /> Your video
                   </button>
                 )}
-                {cur && cur.look !== "gift" && (
+                {cur && (
                   <button onClick={() => setDesign({ sheetId: cur.id })} className="mx-auto mt-3 flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-[#1E1B2E] shadow-sm ring-1 ring-black/5">
                     <Sparkles size={15} className="text-[#C2185B]" /> Change something on it
                   </button>
@@ -1053,6 +1078,12 @@ function Confetti() {
   );
 }
 
+/** "Printed" (×n) once a sheet has gone to the printer. */
+function PrintedBadge({ n }: { n: number }) {
+  if (!n) return null;
+  return <span className="shrink-0 rounded-full bg-[#E7F6EC] px-2 py-0.5 text-[11px] font-bold text-[#2E7D4F]">Printed{n > 1 ? ` ×${n}` : ""}</span>;
+}
+
 // ---------------------------------------------------------------- versions
 
 /** A sheet's versions, one per page like phone home screens: swipe, see which is in use, pick or delete. */
@@ -1413,8 +1444,8 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
   onOpen: (c: Current) => void; onNew: () => void; onAccount: () => void; onEdit: (t: EditTarget) => void;
 }) {
   const cards = [
-    ...sheets.map((s) => ({ key: `s${s.id}`, edit: { kind: "sheet" as const, id: String(s.id) }, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl })),
-    ...party.map((x) => ({ key: `p${x.orderId}`, edit: { kind: "party" as const, id: x.orderId }, c: { kind: "party" as const, orderId: x.orderId }, photo: x.hero || x.url, label: x.event, sheet: x.url })),
+    ...sheets.map((s) => ({ key: `s${s.id}`, printed: s.printed ?? 0, edit: { kind: "sheet" as const, id: String(s.id) }, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl })),
+    ...party.map((x) => ({ key: `p${x.orderId}`, printed: x.printed ?? 0, edit: { kind: "party" as const, id: x.orderId }, c: { kind: "party" as const, orderId: x.orderId }, photo: x.hero || x.url, label: x.event, sheet: x.url })),
   ];
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
@@ -1435,7 +1466,7 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
           >
             <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-white object-contain p-2" />
             {x.sheet && <img src={x.sheet} alt="" className="absolute bottom-9 right-2 w-[30%] rotate-3 rounded-md bg-white shadow-md ring-2 ring-white" />}
-            <span className="block truncate px-2.5 py-2 pr-9 text-[13px] font-bold">{x.label}</span>
+            <span className="flex items-center gap-1.5 truncate px-2.5 py-2 pr-9 text-[13px] font-bold"><span className="truncate">{x.label}</span><PrintedBadge n={x.printed} /></span>
           </button>
           <button onClick={() => onEdit({ ...x.edit, label: x.label, mode: "menu" })} aria-label={`Rename or delete ${x.label}`} className="absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full text-[#6B6580] active:bg-[#F4F2F7]">
             <MoreHorizontal size={18} />

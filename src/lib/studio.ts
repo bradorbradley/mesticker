@@ -190,6 +190,8 @@ export interface StudioSheet {
   active: boolean;
   /** what they asked to change for this version */
   feedback?: string | null;
+  /** a design-studio sheet given to them (giveToGuest), or a version made from one */
+  projectId?: number | null;
 }
 const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
   id: Number(r.id), look: String(r.look), label: (r.label as string) ?? null, photoUrl: String(r.photo_url), people: Number(r.people) || 1,
@@ -200,6 +202,7 @@ const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
   groupId: Number(r.group_id ?? r.id),
   active: r.active !== false,
   feedback: (r.feedback as string) ?? null,
+  projectId: r.project_id == null ? null : Number(r.project_id),
 });
 
 /**
@@ -261,12 +264,19 @@ export async function deleteVersion(id: number): Promise<boolean> {
 export async function cloneAsVersion(baseId: number, note: string | null): Promise<number | null> {
   await ensure();
   const sql = getDb();
-  const [r] = await sql`INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, bonus, prompt_idea, title, theme, decor, style_id, outfit, refs)
-    SELECT guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, FALSE, prompt_idea, title, theme, decor, style_id, outfit, refs FROM studio_sheets WHERE id = ${baseId}
+  const [r] = await sql`INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, bonus, prompt_idea, title, theme, decor, style_id, outfit, refs, project_id)
+    SELECT guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, FALSE, prompt_idea, title, theme, decor, style_id, outfit, refs, project_id FROM studio_sheets WHERE id = ${baseId}
     RETURNING id`;
   if (!r) return null;
   await joinVersions(Number(r.id), baseId, note);
   return Number(r.id);
+}
+/** A copy's drawing style and (when known) the real photo its likeness comes from. */
+export async function setSheetLookPhoto(id: number, look: string, photoUrl: string | null) {
+  await ensure();
+  const sql = getDb();
+  await sql`UPDATE studio_sheets SET look = ${look} WHERE id = ${id}`;
+  if (photoUrl) await sql`UPDATE studio_sheets SET photo_url = ${photoUrl} WHERE id = ${id}`;
 }
 /** A new sheet becomes the newest, active version of another one. */
 export async function joinVersions(newId: number, ofId: number, feedback: string | null) {
@@ -276,6 +286,18 @@ export async function joinVersions(newId: number, ofId: number, feedback: string
   const sql = getDb();
   await sql`UPDATE studio_sheets SET group_id = ${base.groupId}, feedback = ${feedback}, label = ${base.label} WHERE id = ${newId}`;
   await activateVersion(newId);
+}
+
+/** How many times each sheet picture went to the printer from their mail orders (printing or shipped). */
+export async function printedByPreview(ownerIds: string[]): Promise<Map<string, number>> {
+  await ensure();
+  const rows = await getDb()`SELECT lines, preview, sheets FROM studio_orders WHERE guest_id = ANY(${ownerIds}) AND status IN ('printing', 'shipped')`;
+  const n = new Map<string, number>();
+  for (const r of rows) {
+    const lines = (r.lines as { preview?: string | null; qty?: number }[] | null) ?? [{ preview: r.preview as string, qty: Number(r.sheets) || 1 }];
+    for (const l of lines) if (l?.preview) n.set(l.preview, (n.get(l.preview) ?? 0) + (Number(l.qty) || 1));
+  }
+  return n;
 }
 
 /** Owner: hide a sheet from a guest's page (or show it again); nothing is deleted. */

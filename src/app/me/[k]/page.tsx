@@ -3,7 +3,9 @@ import { auth } from "@/lib/auth";
 import { orderFromKey } from "@/lib/me-link";
 import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
-import { SHEET_LIMIT, guestPhotos, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
+import { SHEET_LIMIT, guestPhotos, printedByPreview, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
+import { getProject } from "@/lib/design-studio";
+import { getOrder } from "@/lib/booth-queue";
 import { confirmStudioOrder } from "@/lib/studio-notify";
 import { contactOf, guestIdsForEmail, partyPageInfo, sheetsExtras, stylesOf } from "@/lib/me-account";
 import StickerHome, { type HomeSheet, type PartySheetCard } from "@/components/sticker-home";
@@ -35,15 +37,20 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const paidOk = paid ? await confirmStudioOrder(paid, orderId) : false;
   const raw = on ? await studioSheets(ownerId, orderId).catch(() => []) : [];
   const extras = on ? await sheetsExtras(raw.map((s) => s.id)).catch(() => new Map()) : new Map();
+  // printed: their mail orders that went to the printer, plus a studio sheet's own prints
+  const printedMail = on ? await printedByPreview(ownerIds).catch(() => new Map<string, number>()) : new Map<string, number>();
+  const projIds = [...new Set(raw.map((s) => s.projectId).filter((x): x is number => !!x))];
+  const projPrinted = new Map((await Promise.all(projIds.map((id) => getProject(id).catch(() => null)))).filter(Boolean).map((p) => [p!.id, p!.printed]));
   const sheets: HomeSheet[] = raw.map((s) => {
     const x = extras.get(s.id);
-    return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x?.title ?? null, theme: x?.theme ?? null, styleId: x?.styleId ?? null, createdAt: s.createdAt, groupId: s.groupId, active: s.active, feedback: s.feedback ?? null };
+    return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x?.title ?? null, theme: x?.theme ?? null, styleId: x?.styleId ?? null, createdAt: s.createdAt, groupId: s.groupId, active: s.active, feedback: s.feedback ?? null, projectId: s.projectId ?? null, printed: (s.sheetUrl ? printedMail.get(s.sheetUrl) ?? 0 : 0) + (s.look === "gift" && s.projectId ? projPrinted.get(s.projectId) ?? 0 : 0) };
   });
   const partyAll = all.filter((c) => c.event !== "web" && c.event !== "gift" && c.sheets[0]);
+  const printedParty = new Map((await Promise.all(partyAll.map(async (c) => [c.orderId, (await getOrder(c.orderId).catch(() => null))?.status === "done" ? 1 : 0] as const))));
   const pinfo = on ? await partyPageInfo(partyAll.map((c) => c.orderId)).catch(() => new Map()) : new Map();
   const party: PartySheetCard[] = partyAll
     .filter((c) => !pinfo.get(c.orderId)?.hidden)
-    .map((c) => ({ orderId: c.orderId, url: c.sheets[0], event: pinfo.get(c.orderId)?.label ?? getPartyEvent(c.event)?.name ?? "Party sheet", photo: c.photoUrl ?? null, hero: c.stickerUrl ?? null }));
+    .map((c) => ({ orderId: c.orderId, url: c.sheets[0], event: pinfo.get(c.orderId)?.label ?? getPartyEvent(c.event)?.name ?? "Party sheet", photo: c.photoUrl ?? null, hero: c.stickerUrl ?? null, printed: printedParty.get(c.orderId) ?? 0 }));
   const photos = on ? (await Promise.all(ownerIds.map((id) => guestPhotos(id).catch(() => [])))).flat() : [];
   const styles = on ? await stylesOf(ownerIds).catch(() => []) : [];
   const left = on ? await sheetsLeft(ownerId).catch(() => null) : null;

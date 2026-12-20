@@ -10,6 +10,7 @@ import { uploadImage } from "@/lib/storage";
 import { captionPhoto, photoOptions, transcribe } from "@/lib/vision";
 import { moderatePrompt } from "@/lib/moderation";
 import { getGuest } from "@/lib/guests";
+import { gensById, getProject, photosById } from "@/lib/design-studio";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 import { randomUUID } from "node:crypto";
 
@@ -49,9 +50,21 @@ async function seedFromSheet(o: Owner, sheetId: number): Promise<DesignChat | nu
   const preset = styleById(sheet.look);
   const m = sheet.look.match(/^style:(\d+)$/);
   const custom = m ? await styleByIdAny(Number(m[1])) : null;
-  const cap = await captionPhoto(sheet.photoUrl);
+  // a design-studio sheet: its ideas are the studio drawings' ideas, its likeness the studio's real photo
+  let giftIdeas: string[] | null = null;
+  let likeness = sheet.photoUrl;
+  if (sheet.look === "gift" && sheet.projectId) {
+    const p = await getProject(sheet.projectId).catch(() => null);
+    if (p) {
+      const gens = await gensById(p.picks).catch(() => []);
+      giftIdeas = gens.map((g) => (g.idea ?? "").trim()).filter(Boolean);
+      const [ph] = await photosById(p.photoIds.slice(0, 1)).catch(() => []);
+      if (ph?.url) likeness = ph.url;
+    }
+  }
+  const cap = await captionPhoto(likeness);
   const state: DesignState = {
-    ...freshState(sheet.photoUrl, sheet.people),
+    ...freshState(likeness, sheet.people),
     plan: {
       title: x.title,
       name: preset?.name ?? custom?.name ?? sheet.label ?? "My sheet",
@@ -59,8 +72,8 @@ async function seedFromSheet(o: Owner, sheetId: number): Promise<DesignChat | nu
       outfit: x.outfit ?? custom?.outfit ?? "",
       partyTheme: x.theme ?? "classic",
       decor: x.decor ?? ["a glossy pink star with little sparkles", "a shiny purple heart with a sparkle"],
-      hero: { text: preset ? preset.hero.replace(/^ The main sticker: /, "") : "big happy wave", with: [] },
-      ideas: sheet.ideas.map((t) => ({ text: t.replace(SUFFIX, ""), with: [] })),
+      hero: { text: giftIdeas?.[0] ?? (preset ? preset.hero.replace(/^ The main sticker: /, "") : "big happy wave"), with: [] },
+      ideas: giftIdeas?.length ? Array.from({ length: 11 }, (_, i) => ({ text: giftIdeas![(i + 1) % giftIdeas!.length], with: [] })) : sheet.ideas.map((t) => ({ text: t.replace(SUFFIX, ""), with: [] })),
     },
     planV: 1,
     sheetId: sheet.id,

@@ -2,9 +2,10 @@ import OpenAI from "openai";
 import { randomUUID } from "node:crypto";
 import { MAX_PREVIEWS, MAX_REDRAWS, MAX_TURNS, resetSticker, setSheetRefs, unfinishSheet, type DesignChat, type Idea, type LlmMessage, type Plan, type UiMessage } from "@/lib/design-chat";
 import { customLook, styleById } from "@/lib/sticker-styles";
-import { PARTY_THEMES } from "@/lib/party-themes";
-import { cloneAsVersion, joinVersions, reserveSheet, setSheetHero, sheetById, sheetsLeft } from "@/lib/studio";
-import { saveStyle, setSheetExtras, setStylePreview, sheetExtras, styleByIdAny } from "@/lib/me-account";
+import { PARTY_THEMES, partyTheme } from "@/lib/party-themes";
+import { getProject, photosById } from "@/lib/design-studio";
+import { cloneAsVersion, joinVersions, reserveSheet, setSheetHero, setSheetLookPhoto, sheetById, sheetsLeft } from "@/lib/studio";
+import { saveArt, saveStyle, setSheetExtras, setStylePreview, sheetExtras, styleByIdAny } from "@/lib/me-account";
 import { drawWithRefs, studioSource } from "@/lib/studio-draw";
 import { warmDecor, warmTitle } from "@/lib/party-studio";
 import { describeOutfit } from "@/lib/vision";
@@ -146,7 +147,32 @@ async function homeSheet(id: number) {
   const s = await sheetById(id);
   const x = await sheetExtras(id);
   if (!s) return null;
-  return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x.title, theme: x.theme, styleId: x.styleId, createdAt: s.createdAt, groupId: s.groupId, active: s.active, feedback: s.feedback ?? null };
+  return { id: s.id, look: s.look, label: s.label, photoUrl: s.photoUrl, hero: s.hero, poses: s.poses, sheetUrl: s.sheetUrl, title: x.title, theme: x.theme, styleId: x.styleId, createdAt: s.createdAt, groupId: s.groupId, active: s.active, feedback: s.feedback ?? null, projectId: s.projectId ?? null };
+}
+
+/**
+ * A design-studio sheet (look "gift") copied as a version: it gets the party template its studio
+ * project used (trim theme, the name on top, corner decor; the project's own title and decor art
+ * are reused so nothing is redrawn), the studio's real photo as the likeness, and a drawing style.
+ */
+async function prepareGiftCopy(id: number, baseId: number) {
+  const base = await sheetById(baseId);
+  if (!base || base.look !== "gift" || !base.projectId) return;
+  const p = await getProject(base.projectId);
+  if (!p) return;
+  const theme = partyTheme(p.opts.theme ?? "classic");
+  const title = (p.opts.title ?? base.label ?? "").trim().slice(0, 24) || null;
+  const decor = (p.opts.decor as [string, string] | undefined) ?? theme.decor;
+  await setSheetExtras(id, { theme: theme.id, title, decor, frame: null });
+  const [photo] = await photosById(p.photoIds.slice(0, 1));
+  await setSheetLookPhoto(id, "chibi", photo?.url ?? null);
+  // the studio's own lettering and corner stickers: the art cache keys the party template looks up
+  const top = ((p.items ?? []) as { url?: string; y?: number; w?: number; brand?: boolean }[]).filter((it) => !it.brand && typeof it.url === "string" && Number(it.y ?? 9) < 0.95);
+  const widest = [...top].sort((a, b) => Number(b.w ?? 0) - Number(a.w ?? 0));
+  const titleUrl = p.art?.title ?? widest[0]?.url ?? null;
+  const decorUrls = p.art?.decor?.length ? p.art.decor : widest.slice(1, 3).map((it) => it.url ?? null);
+  if (title && titleUrl) await saveArt(`title|${theme.id}|${title}`, titleUrl).catch(() => {});
+  for (let i = 0; i < 2; i++) if (decorUrls[i]) await saveArt(`decor|${theme.id}|${decor[i]}`, decorUrls[i]!).catch(() => {});
 }
 
 /**
@@ -168,6 +194,8 @@ async function ensureVersion(ctx: TurnCtx): Promise<string | null> {
   }
   const id = await cloneAsVersion(st.baseSheetId, "Changed in the chat");
   if (!id) return "ERROR: couldn't start a new version, try again.";
+  // a sheet made for them in the design studio: give the copy the party template (its trim, name and corner art)
+  await prepareGiftCopy(id, st.baseSheetId).catch((e) => console.error("[design] gift copy", e));
   st.sheetId = id;
   const sheet = await homeSheet(id);
   if (sheet) ctx.emit({ type: "sheet", sheet });
