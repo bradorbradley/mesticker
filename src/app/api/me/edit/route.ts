@@ -51,7 +51,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Something hiccuped, try that again?" }, { status: 502 });
   }
   const restyle = plan.restyle;
-  if (!plan.changes.length && plan.title === undefined && !restyle) return NextResponse.json({ error: "Not sure what to change. Try e.g. \"swap sticker 6 for her surfing\"." }, { status: 400 });
+  const titleAsked = (typeof plan.title === "string" && plan.title.trim()) || /\b(no|remove|without|delete|drop)\b.{0,12}\b(name|title)\b/i.test(text);
+  if (!plan.changes.length && !titleAsked && !restyle) return NextResponse.json({ error: "Not sure what to change. Try e.g. \"swap sticker 6 for her surfing\"." }, { status: 400 });
 
   const id = await cloneAsVersion(base.id, text, { activate: false });
   if (!id) return NextResponse.json({ error: "Couldn't start a new version, try again" }, { status: 500 });
@@ -68,7 +69,10 @@ export async function POST(req: NextRequest) {
       const url = await drawSticker(source, (await sheetLook(copy.look)) + ` The main sticker: ${hero.idea}.`);
       await setSheetHero(id, url);
     }
-    if (plan.title !== undefined) await setSheetExtras(id, { title: plan.title ? String(plan.title).trim().slice(0, 24) || null : null });
+    // a new name only when they asked for one (the model's null means "unchanged" unless they asked to remove it)
+    const newTitle = typeof plan.title === "string" ? plan.title.trim().slice(0, 24) : "";
+    if (newTitle) await setSheetExtras(id, { title: newTitle });
+    else if (/\b(no|remove|without|delete|drop)\b.{0,12}\b(name|title)\b/i.test(text)) await setSheetExtras(id, { title: null });
     await unfinishSheet(id);
     const sheet = await homeSheet(id);
     return NextResponse.json({ sheet, reply: plan.reply });
