@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, Check, ChevronLeft, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
+import { ArrowUp, Camera, Check, ChevronLeft, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import GoogleButton from "@/components/google-button";
 import SheetCheckout from "@/components/sheet-checkout";
@@ -121,6 +121,11 @@ const preload = (url: string) =>
  */
 export default function StickerHome(p: Props) {
   const [sheets, setSheets] = useState<HomeSheet[]>(p.sheets);
+  // drafts being made right on the page (a typed change → a new version, filling in)
+  const [drafts, setDrafts] = useState<Set<number>>(new Set());
+  const [focusVersion, setFocusVersion] = useState<number | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editNote, setEditNote] = useState<string | null>(null);
   const [partyList, setPartyList] = useState<PartySheetCard[]>(p.party);
   const [styles, setStyles] = useState<CustomStyle[]>(p.styles);
   const [, setPhotos] = useState<string[]>(p.photos);
@@ -215,7 +220,7 @@ export default function StickerHome(p: Props) {
   const curParty = current?.kind === "party" ? partyList.find((x) => x.orderId === current.orderId) ?? null : null;
   const shown = building ?? cur;
   const groupPrinted = (x: HomeSheet) => x.printed ?? 0;
-  const versions = cur ? sheets.filter((x) => (x.groupId ?? x.id) === (cur.groupId ?? cur.id) && x.sheetUrl).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : []; // the sheet on screen: the one being drawn, else the chosen one
+  const versions = cur ? sheets.filter((x) => (x.groupId ?? x.id) === (cur.groupId ?? cur.id) && (x.sheetUrl || drafts.has(x.id))).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : []; // the sheet on screen: the one being drawn, else the chosen one
   const image = building ? null : cur?.sheetUrl ?? curParty?.url ?? null;
   const activePhoto = shown?.photoUrl ?? p.linkPhoto;
   const freeGift = !!p.gift?.free && cur?.id === p.gift.sheetId;
@@ -322,7 +327,13 @@ export default function StickerHome(p: Props) {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const half = p.sheets.find((s) => !s.sheetUrl && s.hero && s.theme);
+    // drafts left half-made (they closed the page mid-change): carry on filling them in the carousel
+    const open = p.sheets.filter((s) => !s.sheetUrl && s.hero && s.active === false);
+    if (open.length) {
+      setDrafts(new Set(open.map((s) => s.id)));
+      open.forEach((s) => void fillDraftRef.current(s));
+    }
+    const half = p.sheets.find((s) => !s.sheetUrl && s.hero && s.theme && s.active !== false);
     if (half) fill(half);
     else if (p.start && !p.sheets.length && !p.party.length) make({ style: DEFAULT_STYLE_ID, label: "MeSticker", preview: p.linkPhoto });
   }, [p.sheets, p.party.length, p.start, p.linkPhoto, fill, make]);
@@ -354,6 +365,65 @@ export default function StickerHome(p: Props) {
     }
   };
 
+  /** Draw a draft's cleared stickers, then lay it out (it stays a draft until they pick it). */
+  const fillDraft = async (d: HomeSheet) => {
+    let s = d;
+    const todo = s.poses.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
+    await pool(todo, 6, async (i) => {
+      for (let t = 0; t < 2; t++) {
+        try {
+          const r = await post<{ url: string }>("/api/me/sheet/pose", { k: p.k, sheet: s.id, i });
+          s = { ...s, poses: s.poses.map((x, j) => (j === i ? r.url : x)) };
+          upsert(s);
+          return;
+        } catch {
+          await new Promise((res) => setTimeout(res, 1500));
+        }
+      }
+    });
+    for (let round = 0; round < 3; round++) {
+      try {
+        const r = await post<{ sheetUrl: string | null; title?: string | null }>("/api/me/finish", { k: p.k, sheet: s.id });
+        if (r.sheetUrl) {
+          upsert({ ...s, sheetUrl: r.sheetUrl, title: r.title ?? s.title });
+          break;
+        }
+      } catch {}
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+    setDrafts((ds) => {
+      const n = new Set(ds);
+      n.delete(s.id);
+      return n;
+    });
+  };
+
+  const fillDraftRef = useRef(fillDraft);
+  fillDraftRef.current = fillDraft;
+
+  /** A typed change: a new draft version of this sheet, made right here in the carousel. */
+  const submitEdit = async (text: string) => {
+    if (!cur) return false;
+    setEditBusy(true);
+    setEditNote(null);
+    setError(null);
+    try {
+      const r = await post<{ sheet: HomeSheet; reply: string }>("/api/me/edit", { k: p.k, sheet: cur.id, text });
+      const d = { ...r.sheet, active: false, groupId: cur.groupId ?? cur.id, feedback: text };
+      setDrafts((ds) => new Set(ds).add(d.id));
+      upsert(d);
+      setFocusVersion(d.id);
+      setEditNote(r.reply);
+      void fillDraft(d);
+      return true;
+    } catch (e) {
+      setEditNote((e as Error).message);
+      return false;
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
   /** versions: use this one / delete this one */
   const versionAction = async (id: number, action: "activate" | "deleteVersion") => {
     try {
@@ -362,6 +432,7 @@ export default function StickerHome(p: Props) {
       if (action === "activate") {
         setSheets((all) => all.map((x) => ((x.groupId ?? x.id) === gid ? { ...x, active: x.id === id } : x)));
         setCurrent({ kind: "sheet", id });
+        setFocusVersion(id);
       } else {
         const rest = sheets.filter((x) => (x.groupId ?? x.id) === gid && x.id !== id && x.sheetUrl);
         const wasActive = sheets.find((x) => x.id === id)?.active !== false;
@@ -678,12 +749,7 @@ export default function StickerHome(p: Props) {
               <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
             ) : image && versions.length > 1 ? (
               <>
-                <VersionCarousel versions={versions} current={cur!.id} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={() => setOverlay("zoom")} />
-                {cur && (
-                  <button onClick={() => setDesign({ sheetId: cur.id })} className="mx-auto mt-3 flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-[#1E1B2E] shadow-sm ring-1 ring-black/5">
-                    <Sparkles size={15} className="text-[#C2185B]" /> Change something on it
-                  </button>
-                )}
+                <VersionCarousel versions={versions} current={focusVersion ?? cur!.id} drafts={drafts} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={() => setOverlay("zoom")} />
               </>
             ) : image ? (
               <div className="relative mx-auto w-full max-w-[360px]">
@@ -695,11 +761,6 @@ export default function StickerHome(p: Props) {
                     <Play size={13} fill="white" /> Your video
                   </button>
                 )}
-                {cur && (
-                  <button onClick={() => setDesign({ sheetId: cur.id })} className="mx-auto mt-3 flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-[#1E1B2E] shadow-sm ring-1 ring-black/5">
-                    <Sparkles size={15} className="text-[#C2185B]" /> Change something on it
-                  </button>
-                )}
               </div>
             ) : (
               <div className="flex flex-col items-center gap-3 py-16 text-center">
@@ -709,6 +770,8 @@ export default function StickerHome(p: Props) {
             )}
           </section>
 
+          {/* change it: type (or say) what should change; a new draft appears in the carousel */}
+          {cur?.sheetUrl && !building && <EditBox k={p.k} busy={editBusy} note={editNote} onSubmit={submitEdit} />}
         </main>
           )}
 
@@ -1087,8 +1150,8 @@ function PrintedBadge({ n }: { n: number }) {
 // ---------------------------------------------------------------- versions
 
 /** A sheet's versions, one per page like phone home screens: swipe, see which is in use, pick or delete. */
-function VersionCarousel({ versions, current, onUse, onDelete, onZoom }: {
-  versions: HomeSheet[]; current: number; onUse: (id: number) => void; onDelete: (id: number) => void; onZoom: () => void;
+function VersionCarousel({ versions, current, drafts, onUse, onDelete, onZoom }: {
+  versions: HomeSheet[]; current: number; drafts: Set<number>; onUse: (id: number) => void; onDelete: (id: number) => void; onZoom: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(() => Math.max(0, versions.findIndex((v) => v.id === current)));
@@ -1119,13 +1182,19 @@ function VersionCarousel({ versions, current, onUse, onDelete, onZoom }: {
       <div ref={box} onScroll={onScroll} className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {versions.map((v, i) => (
           <div key={v.id} className="relative w-full shrink-0 snap-center px-1">
-            <button onClick={onZoom} className="block w-full" aria-label="See the sheet bigger">
-              <img src={v.sheetUrl!} alt={`Version ${i + 1}`} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
-            </button>
+            {v.sheetUrl && !drafts.has(v.id) ? (
+              <button onClick={onZoom} className="block w-full" aria-label="See the sheet bigger">
+                <img src={v.sheetUrl} alt={`Version ${i + 1}`} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+              </button>
+            ) : (
+              <DraftCard v={v} />
+            )}
             <button onClick={() => onDelete(v.id)} aria-label={`Delete version ${i + 1}`} className="absolute right-3 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#1E1B2E]/80 text-white shadow"><X size={17} /></button>
             <div className="absolute left-3 top-2 rounded-full bg-white/95 px-3 py-1 text-[12px] font-bold shadow">Version {i + 1}</div>
             <div className="mt-2 flex justify-center">
-              {v.active !== false ? (
+              {drafts.has(v.id) || !v.sheetUrl ? (
+                <span className="flex h-10 items-center gap-1.5 rounded-full bg-[#F4F0FA] px-4 text-[14px] font-bold text-[#6B6580]"><LoaderCircle size={16} className="animate-spin" /> Drafting…</span>
+              ) : v.active !== false ? (
                 <span className="flex h-10 items-center gap-1.5 rounded-full bg-[#E7F6EC] px-4 text-[14px] font-bold text-[#2E7D4F]"><Check size={16} /> In use</span>
               ) : (
                 <button onClick={() => onUse(v.id)} className="h-10 rounded-full bg-[#1E1B2E] px-5 text-[14px] font-bold text-white">Use this one</button>
@@ -1139,6 +1208,94 @@ function VersionCarousel({ versions, current, onUse, onDelete, onZoom }: {
         {versions.map((v, i) => <span key={v.id} className={cn("h-2 rounded-full transition-all", i === page ? "w-5 bg-[#1E1B2E]" : "w-2 bg-[#CFC8DA]")} />)}
       </div>
     </div>
+  );
+}
+
+/** A draft filling in: its 12 stickers pop in as they're drawn. */
+function DraftCard({ v }: { v: HomeSheet }) {
+  const all = [v.hero, ...v.poses];
+  const done = all.filter(Boolean).length;
+  return (
+    <div className="relative aspect-[1170/2010] w-full overflow-hidden rounded-[22px] bg-white p-[5%] shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
+      <motion.div className="absolute inset-0 bg-gradient-to-r from-transparent via-[#FDE8EF]/70 to-transparent" animate={{ x: ["-100%", "100%"] }} transition={{ duration: 1.6, repeat: Infinity, ease: "linear" }} />
+      <p className={cn(FREDOKA, "relative text-center text-[18px] font-bold text-[#C2185B]")}>{done >= 12 ? "Laying it out…" : `Drawing ${done}/12…`}</p>
+      <div className="relative mt-[4%] grid grid-cols-3 grid-rows-4 gap-[3%]" style={{ height: "86%" }}>
+        {all.map((u, i) => (
+          <div key={i} className="flex items-center justify-center">
+            {u ? (
+              <motion.img src={u} alt="" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 220, damping: 14 }} className="h-full w-full object-contain" />
+            ) : (
+              <motion.div className="h-[80%] w-[80%] rounded-2xl bg-[#F4F0FA]" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity, delay: (i % 4) * 0.15 }} />
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Type (or say) what should change on this sheet. */
+function EditBox({ k, busy, note, onSubmit }: { k: string; busy: boolean; note: string | null; onSubmit: (text: string) => Promise<boolean> }) {
+  const [text, setText] = useState("");
+  const [rec, setRec] = useState<"idle" | "rec" | "busy">("idle");
+  const recRef = useRef<MediaRecorder | null>(null);
+  const send = async () => {
+    const t = text.trim();
+    if (!t || busy) return;
+    if (await onSubmit(t)) setText("");
+  };
+  const mic = async () => {
+    if (rec === "rec") return recRef.current?.stop();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      mr.ondataavailable = (e) => chunks.push(e.data);
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setRec("busy");
+        try {
+          const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+          const audio = await new Promise<string>((res) => {
+            const fr = new FileReader();
+            fr.onload = () => res(String(fr.result));
+            fr.readAsDataURL(blob);
+          });
+          const r = await post<{ said?: string }>("/api/me/talk", { k, audio });
+          if (r.said) setText((t0) => (t0 ? `${t0} ${r.said}` : r.said!));
+        } catch {}
+        setRec("idle");
+      };
+      recRef.current = mr;
+      mr.start();
+      setRec("rec");
+    } catch {
+      setRec("idle");
+    }
+  };
+  return (
+    <section className="mx-auto mt-4 max-w-[360px]" aria-label="Change this sheet">
+      <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2 rounded-[22px] bg-white p-2 shadow-sm ring-1 ring-black/5">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={2}
+          maxLength={400}
+          placeholder="What should change? e.g. swap sticker 6 for her surfing, make the title gold"
+          className="min-h-[52px] flex-1 resize-none rounded-xl bg-transparent px-2 py-1.5 text-[16px] outline-none"
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+          aria-label="What should change"
+        />
+        <button type="button" onClick={mic} disabled={busy || rec === "busy"} aria-label={rec === "rec" ? "Stop and use what I said" : "Say it"} className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full", rec === "rec" ? "animate-pulse bg-[#A3124B] text-white" : "bg-[#F4F0FA] text-[#1E1B2E]")}>
+          {rec === "busy" ? <LoaderCircle size={18} className="animate-spin" /> : <Mic size={18} />}
+        </button>
+        <button type="submit" disabled={busy || !text.trim()} aria-label="Make this change" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#C2185B] text-white disabled:opacity-40">
+          {busy ? <LoaderCircle size={18} className="animate-spin" /> : <ArrowUp size={20} strokeWidth={2.6} />}
+        </button>
+      </form>
+      {note && <p className="mt-1.5 px-2 text-center text-[13px] font-semibold text-[#4A4560]">{note}</p>}
+      <p className="mt-1 text-center text-[12px] text-[#6B6580]">Each change makes a new draft above. Pick the one you like with <b>Use this one</b>.</p>
+    </section>
   );
 }
 

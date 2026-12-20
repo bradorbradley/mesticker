@@ -261,15 +261,20 @@ export async function deleteVersion(id: number): Promise<boolean> {
   return true;
 }
 /** A copy of a sheet (its stickers, ideas and settings) as its newest, active version, to edit. */
-export async function cloneAsVersion(baseId: number, note: string | null): Promise<number | null> {
+export async function cloneAsVersion(baseId: number, note: string | null, opts: { activate?: boolean } = {}): Promise<number | null> {
   await ensure();
   const sql = getDb();
   const [r] = await sql`INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, bonus, prompt_idea, title, theme, decor, style_id, outfit, refs, project_id)
     SELECT guest_id, order_id, look, label, photo_url, people, hero, poses, ideas, FALSE, prompt_idea, title, theme, decor, style_id, outfit, refs, project_id FROM studio_sheets WHERE id = ${baseId}
     RETURNING id`;
   if (!r) return null;
-  await joinVersions(Number(r.id), baseId, note);
+  await joinVersions(Number(r.id), baseId, note, opts.activate ?? true);
   return Number(r.id);
+}
+/** Each pose's idea, by position (e.g. captions of a studio sheet's stickers, so edits can find "the motorcycle one"). */
+export async function setSheetIdeas(id: number, ideas: string[]) {
+  await ensure();
+  await getDb()`UPDATE studio_sheets SET ideas = ${JSON.stringify(ideas)}::jsonb WHERE id = ${id}`;
 }
 /** A copy's drawing style and (when known) the real photo its likeness comes from. */
 export async function setSheetLookPhoto(id: number, look: string, photoUrl: string | null) {
@@ -279,13 +284,14 @@ export async function setSheetLookPhoto(id: number, look: string, photoUrl: stri
   if (photoUrl) await sql`UPDATE studio_sheets SET photo_url = ${photoUrl} WHERE id = ${id}`;
 }
 /** A new sheet becomes the newest, active version of another one. */
-export async function joinVersions(newId: number, ofId: number, feedback: string | null) {
+export async function joinVersions(newId: number, ofId: number, feedback: string | null, activate = true) {
   await ensure();
   const base = await sheetById(ofId);
   if (!base) return;
   const sql = getDb();
   await sql`UPDATE studio_sheets SET group_id = ${base.groupId}, feedback = ${feedback}, label = ${base.label} WHERE id = ${newId}`;
-  await activateVersion(newId);
+  if (activate) await activateVersion(newId);
+  else await sql`UPDATE studio_sheets SET active = FALSE WHERE id = ${newId}`;
 }
 
 /** How many times each sheet picture went to the printer from their mail orders (printing or shipped). */

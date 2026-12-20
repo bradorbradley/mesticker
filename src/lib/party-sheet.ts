@@ -313,7 +313,7 @@ async function fit(png: Buffer, [x, y, w, h]: Box, fill = FILL) {
  * Lay out a party sheet. `stickers` are the sheet's stickers (transparent PNGs; fewer than 12
  * repeat in order). `art` is the title logo and decor (transparent, unbordered; any may be null).
  */
-export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] }; decorInCorners?: boolean }): Promise<PartySheet> {
+export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] }; decorInCorners?: boolean; frame?: Buffer | null }): Promise<PartySheet> {
   if (!opts.stickers.length) throw new Error("No stickers to place");
   const theme = typeof opts.theme === "string" ? partyTheme(opts.theme) : opts.theme;
   // nothing on the sheet is printed bigger than ~500 px, so the 1024 px drawings are shrunk first:
@@ -324,7 +324,8 @@ export async function composePartySheet(opts: { stickers: Buffer[]; theme: Party
     opts.art.title ? shrink(opts.art.title, 1000).then((b) => borderSticker(b, ART_BORDER)) : null,
     Promise.all(opts.art.decor.map((d) => (d ? shrink(d, 600).then((b) => borderSticker(b, ART_BORDER)) : null))),
     partyTag(theme),
-    partyFrame(theme),
+    // a sheet's own trim (e.g. a design-studio sheet's), else the theme's
+    opts.frame ? sharp(opts.frame).resize(SHEET_W, SHEET_H, { fit: "fill" }).png().toBuffer() : partyFrame(theme),
   ]);
 
   const plan: { kind: PartyPiece["kind"]; png: Buffer; box: Box; src?: number }[] = [];
