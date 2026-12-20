@@ -181,28 +181,7 @@ export default function StickerHome(p: Props) {
   const [design, setDesign] = useState<DesignOpen | null>(null);
   const [buying, setBuying] = useState(false);
   const [added, setAdded] = useState(false);
-  // the order bar shrinks to a pill while they scroll down through the sheet
-  const [barSmall, setBarSmall] = useState(false);
-  useEffect(() => {
-    let last = window.scrollY;
-    let t: ReturnType<typeof setTimeout> | null = null;
-    const onScroll = () => {
-      const y = window.scrollY;
-      const atEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 40;
-      if (y > last + 4 && !atEnd && y > 120) setBarSmall(true);
-      else if (y < last - 4 || atEnd) setBarSmall(false);
-      last = y;
-      if (t) clearTimeout(t);
-      t = setTimeout(() => setBarSmall(false), 900);
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      if (t) clearTimeout(t);
-    };
-  }, []);
-  // Order tapped while the sheet was being put together: pay as soon as it's laid out
-  const [wantOrder, setWantOrder] = useState(false);
+  const [zoomUrl, setZoomUrl] = useState<string | null>(null);
   // Library: rename / delete
   const [editing, setEditing] = useState<{ kind: "sheet" | "party"; id: string; label: string; mode: "menu" | "rename" | "delete" } | null>(null);
   const [editLabel, setEditLabel] = useState("");
@@ -244,7 +223,6 @@ export default function StickerHome(p: Props) {
   const image = building ? null : cur?.sheetUrl ?? curParty?.url ?? null;
   const activePhoto = shown?.photoUrl ?? p.linkPhoto;
   const freeGift = !!p.gift?.free && cur?.id === p.gift.sheetId;
-  const price = Math.max(0, sheetTotal(qty) - (freeGift ? 1000 : 0));
   const madeAny = sheets.some((s) => s.look !== "gift");
   // the tab bar shows once they have something to look at
   const hasStuff = finished.length > 0 || p.party.length > 0 || !!making;
@@ -466,20 +444,6 @@ export default function StickerHome(p: Props) {
     }
   };
 
-  // the sheet they tapped Order on is laid out now: carry on to payment
-  useEffect(() => {
-    if (wantOrder && image && !making) {
-      setWantOrder(false);
-      orderThis();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantOrder, image, making]);
-
-  const changeQty = (n: number) => {
-    setQty(Math.max(1, Math.min(MAX_SHEETS, n)));
-    setPay(null); // the amount changed: Buy again makes a fresh checkout
-  };
-
   /** the sheet on screen as a bag line */
   const curLine = (): BagLine | null =>
     cur?.sheetUrl ? { key: `s${cur.id}`, sheet: cur.id, qty, label: cur.label ?? styleById(cur.look)?.name ?? "Sheet", preview: cur.sheetUrl }
@@ -503,7 +467,7 @@ export default function StickerHome(p: Props) {
     });
     setQty(1);
     setAdded(true);
-    setTimeout(() => setAdded(false), 1600);
+    setTimeout(() => setAdded(false), 2600);
   };
 
   /** Pay for these sheets (the one on screen, or the whole bag). */
@@ -597,9 +561,9 @@ export default function StickerHome(p: Props) {
 
   const overlays = (
     <AnimatePresence>
-      {overlay === "zoom" && image && (
+      {overlay === "zoom" && (zoomUrl ?? image) && (
         <Overlay onClose={() => setOverlay(null)} dark>
-          <img src={image} alt="Your sticker sheet" className="max-h-[88svh] w-auto rounded-2xl bg-white object-contain" />
+          <img src={(zoomUrl ?? image)!} alt="Your sticker sheet" className="max-h-[90svh] max-w-[calc(100vw-24px)] rounded-2xl bg-white object-contain" />
         </Overlay>
       )}
       {overlay === "video" && p.gift?.videoUrl && (
@@ -720,7 +684,7 @@ export default function StickerHome(p: Props) {
           )}
 
           {view === "create" && !showCamera && (
-        <main className="mx-auto max-w-md px-4 pb-[calc(200px+env(safe-area-inset-bottom))]">
+        <main className="mx-auto max-w-md px-4 pb-[calc(120px+env(safe-area-inset-bottom))]">
           <div className="flex justify-end pt-1">
             <button onClick={() => setSnap(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-bold shadow-sm ring-1 ring-black/5">
               <Camera size={15} /> New photo
@@ -769,12 +733,12 @@ export default function StickerHome(p: Props) {
               <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
             ) : image && versions.length > 1 ? (
               <>
-                <VersionCarousel versions={versions} current={focusVersion ?? cur!.id} drafts={drafts} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={() => setOverlay("zoom")} />
+                <VersionCarousel versions={versions} current={focusVersion ?? cur!.id} drafts={drafts} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={(u) => { setZoomUrl(u); setOverlay("zoom"); }} />
               </>
             ) : image ? (
-              <div className="relative mx-auto w-full max-w-[360px]">
-                <button onClick={() => setOverlay("zoom")} className="block w-full" aria-label="See the sheet bigger">
-                  <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+              <div className="relative mx-auto" style={SHEET_FIT}>
+                <button onClick={() => { setZoomUrl(image); setOverlay("zoom"); }} className="block h-full w-full" aria-label="See the sheet bigger">
+                  <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="h-full w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
                 </button>
                 {p.gift?.videoUrl && cur?.id === p.gift.sheetId && (
                   <button onClick={() => setOverlay("video")} className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-[#1E1B2E]/85 px-3 py-1.5 text-[13px] font-bold text-white">
@@ -790,6 +754,24 @@ export default function StickerHome(p: Props) {
             )}
           </section>
 
+          {/* buying lives in Shop: one button here drops this sheet in the bag */}
+          {(image || building) && (() => {
+            const l = curLine();
+            const inBag = !!l && bag.some((x) => x.key === l.key);
+            return (
+              <div className="mx-auto mt-3 max-w-[360px]">
+                <button
+                  onClick={() => (freeGift && !inBag ? orderThis() : addToBag())}
+                  disabled={!image}
+                  className={cn("flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-bold shadow-[0_8px_20px_rgba(194,24,91,0.28)] transition-colors disabled:opacity-60 disabled:shadow-none", inBag ? "bg-[#1E1B2E] text-white" : "bg-[#C2185B] text-white")}
+                >
+                  {!image ? <><LoaderCircle className="animate-spin" size={18} /> Drawing…</> : inBag ? <><Check size={19} /> In bag · Add another</> : <><ShoppingBag size={19} /> {freeGift ? "Get it free" : `Add to bag · ${dollars(sheetTotal(1))}`}</>}
+                </button>
+                <p className="mt-1.5 text-center text-[12px] font-semibold text-[#2E7D4F]">2 for {dollars(sheetTotal(2))} · 3 for {dollars(sheetTotal(3))} · mix any sheets</p>
+              </div>
+            );
+          })()}
+
           {/* change it: type (or say) what should change; a new draft appears in the carousel */}
           {cur?.sheetUrl && !building && <EditBox k={p.k} busy={editBusy} note={editNote} onSubmit={submitEdit} />}
         </main>
@@ -803,7 +785,7 @@ export default function StickerHome(p: Props) {
                 <div className="mt-6 rounded-[24px] bg-white p-6 text-center shadow-sm ring-1 ring-black/5">
                   <ShoppingBag className="mx-auto text-[#C2185B]" size={34} />
                   <p className="mt-2 text-[16px] font-bold">Your bag is empty</p>
-                  <p className="text-[14px] text-[#6B6580]">Open a sheet in Create and tap Add to bag or Order this sheet.</p>
+                  <p className="text-[14px] text-[#6B6580]">Open a sheet in Create and tap Add to bag.</p>
                   <button onClick={() => setView("create")} className="mt-4 h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">Go to Create</button>
                 </div>
               ) : (
@@ -820,14 +802,20 @@ export default function StickerHome(p: Props) {
                   </ul>
                   <div className="mt-2 flex items-end justify-between border-t border-[#F1ECF5] pt-3">
                     <div className="text-[13px] font-semibold text-[#2E7D4F]">
-                      {bagQty(bag)} {bagQty(bag) === 1 ? "sheet" : "sheets"}{bagQty(bag) > 1 ? ` · you save ${dollars(bagQty(bag) * 1000 - sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}` : " · add 1 more: 2 for $18"}
+                      {bagQty(bag)} {bagQty(bag) === 1 ? "sheet" : "sheets"}{bagQty(bag) > 1 ? ` · you save ${dollars(bagQty(bag) * sheetTotal(1) - sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}` : ""}
                     </div>
                     <div className={cn(FREDOKA, "text-[28px] font-bold leading-none")}>{dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}</div>
                   </div>
+                  {bagQty(bag) < 3 && (
+                    <button onClick={() => setView("create")} className="mt-3 w-full rounded-2xl bg-[#E7F6EC] px-3 py-2.5 text-left text-[13px] font-semibold text-[#2E7D4F]">
+                      Add 1 more sheet: {bagQty(bag) + 1} for {dollars(sheetTotal(bagQty(bag) + 1))} (save {dollars((bagQty(bag) + 1) * sheetTotal(1) - sheetTotal(bagQty(bag) + 1))}) →
+                    </button>
+                  )}
                   {bagQty(bag) > MAX_SHEETS && <p className="mt-1 text-[12px] text-[#A3124B]">Up to {MAX_SHEETS} sheets per order.</p>}
                   <button onClick={() => buy(bag)} disabled={buying || bagQty(bag) > MAX_SHEETS} className="mt-3 flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white disabled:opacity-60">
-                    {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Check out · {dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}
+                    {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Pay · {dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}
                   </button>
+                  <p className="mt-1.5 text-center text-[12px] text-[#6B6580]">Apple Pay, Google Pay or card · free US shipping</p>
                   {error && !needInfo && !pay && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
                 </div>
               )}
@@ -839,44 +827,18 @@ export default function StickerHome(p: Props) {
         </motion.div>
       </AnimatePresence>
 
-      {/* the order bar: one slim frosted row just above the tabs; a small pill while they scroll down */}
-      {view === "create" && !showCamera && (image || building) && (
-        <section aria-label="Order" className="fixed inset-x-0 bottom-[calc(76px+max(14px,env(safe-area-inset-bottom)))] z-30 flex justify-center px-3">
-          <motion.div layout transition={{ type: "spring", stiffness: 420, damping: 36 }} className="flex items-center gap-1.5 rounded-full bg-white/85 p-1.5 shadow-[0_8px_26px_rgba(30,27,46,0.2)] ring-1 ring-black/[0.06] backdrop-blur-md" style={{ width: barSmall ? "auto" : "100%", maxWidth: 380 }}>
-            {barSmall ? (
-              <button onClick={() => setBarSmall(false)} className="flex h-10 items-center gap-1.5 rounded-full bg-[#C2185B] px-4 text-[14px] font-bold text-white">
-                <ShoppingBag size={15} /> Order · {freeGift && qty === 1 ? "Free" : dollars(price)}
-              </button>
-            ) : (
-              <>
-                <Stepper small value={qty} onChange={changeQty} />
-                <div className="min-w-0 flex-1 pl-1 leading-none">
-                  <div className={cn(FREDOKA, "text-[18px] font-bold")}>{freeGift && qty === 1 ? "Free" : dollars(price)}</div>
-                  <div className="mt-0.5 truncate text-[10px] font-semibold text-[#2E7D4F]">
-                    {qty === 1 ? `2 for ${dollars(sheetTotal(2))}` : qty === 2 ? `3 for ${dollars(sheetTotal(3))}` : `save ${dollars(qty * 1000 - sheetTotal(qty))}`}
-                  </div>
-                </div>
-                <button onClick={addToBag} disabled={!image} aria-label="Add to bag" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F4F0FA] disabled:opacity-40">
-                  {added ? <Check size={17} className="text-[#2E7D4F]" /> : <Plus size={18} />}
-                </button>
-                <button onClick={() => setView("shop")} aria-label={`Your bag, ${bagQty(bag)} sheets`} className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F4F0FA]">
-                  <ShoppingBag size={17} />
-                  {bag.length > 0 && <span className="absolute -right-0.5 -top-0.5 rounded-full bg-[#C2185B] px-1 text-[10px] leading-[16px] text-white">{bagQty(bag)}</span>}
-                </button>
-                <button
-                  onClick={() => (image ? orderThis() : setWantOrder(true))}
-                  disabled={buying || wantOrder || (!image && making?.phase !== "finishing")}
-                  className="flex h-10 shrink-0 items-center justify-center gap-1 rounded-full bg-[#C2185B] px-4 text-[14px] font-bold text-white shadow-[0_6px_16px_rgba(194,24,91,0.35)] disabled:opacity-60 disabled:shadow-none"
-                >
-                  {buying || wantOrder ? <LoaderCircle className="animate-spin" size={15} /> : null}
-                  {wantOrder ? "Getting ready…" : !image && making?.phase !== "finishing" ? "Drawing…" : freeGift && qty === 1 ? "Get it free" : "Order"}
-                </button>
-              </>
-            )}
-          </motion.div>
-          {error && !needInfo && !pay && <p className="absolute -top-9 mx-auto rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
-        </section>
-      )}
+      {/* added: a little note above the tabs that points at Shop */}
+      <AnimatePresence>
+        {added && view === "create" && (
+          <motion.button
+            initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
+            onClick={() => setView("shop")}
+            className="fixed inset-x-0 bottom-[calc(80px+max(14px,env(safe-area-inset-bottom)))] z-40 mx-auto flex h-11 w-fit items-center gap-2 rounded-full bg-[#2E7D4F] px-4 text-[14px] font-bold text-white shadow-lg"
+          >
+            <Check size={16} /> Added · {bagQty(bag)} in your bag · <span className="underline">Shop</span>
+          </motion.button>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {editing && (
           <Panel onClose={() => setEditing(null)} title={editing.mode === "rename" ? "Rename" : editing.mode === "delete" ? "Delete this sheet?" : editing.label}>
@@ -994,7 +956,7 @@ function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => void; ba
               {on && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-white" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
               <span className={cn("relative flex items-center gap-1.5", on ? "text-[#1E1B2E]" : "text-white/75")}>
                 <Icon size={18} strokeWidth={2.3} /> {label}
-                {v === "shop" && bag > 0 && <span className="rounded-full bg-[#C2185B] px-1.5 text-[11px] leading-[18px] text-white">{bag}</span>}
+                {v === "shop" && bag > 0 && <motion.span key={bag} initial={{ scale: 1.8 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 15 }} className="rounded-full bg-[#C2185B] px-1.5 text-[11px] leading-[18px] text-white">{bag}</motion.span>}
               </span>
             </button>
           );
@@ -1174,8 +1136,11 @@ function PrintedBadge({ n }: { n: number }) {
 // ---------------------------------------------------------------- versions
 
 /** A sheet's versions, one per page like phone home screens: swipe, see which is in use, pick or delete. */
+/** A sheet sized so the whole thing fits on the phone screen at once (between the top bar and the tabs). */
+const SHEET_FIT: React.CSSProperties = { height: "min(calc(100svh - 196px), calc((min(100vw, 448px) - 40px) * 2010 / 1170))", aspectRatio: "1170 / 2010", maxWidth: "100%" };
+
 function VersionCarousel({ versions, current, drafts, onUse, onDelete, onZoom }: {
-  versions: HomeSheet[]; current: number; drafts: Set<number>; onUse: (id: number) => void; onDelete: (id: number) => void; onZoom: () => void;
+  versions: HomeSheet[]; current: number; drafts: Set<number>; onUse: (id: number) => void; onDelete: (id: number) => void; onZoom: (url: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(() => Math.max(0, versions.findIndex((v) => v.id === current)));
@@ -1205,16 +1170,18 @@ function VersionCarousel({ versions, current, drafts, onUse, onDelete, onZoom }:
     <div className="mx-auto w-full max-w-[360px]">
       <div ref={box} onScroll={onScroll} className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {versions.map((v, i) => (
-          <div key={v.id} className="relative w-full shrink-0 snap-center px-1">
-            {v.sheetUrl && !drafts.has(v.id) ? (
-              <button onClick={onZoom} className="block w-full" aria-label="See the sheet bigger">
-                <img src={v.sheetUrl} alt={`Version ${i + 1}`} className="aspect-[1170/2010] w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
-              </button>
-            ) : (
-              <DraftCard v={v} />
-            )}
-            <button onClick={() => onDelete(v.id)} aria-label={`Delete version ${i + 1}`} className="absolute right-3 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#1E1B2E]/80 text-white shadow"><X size={17} /></button>
-            <div className="absolute left-3 top-2 rounded-full bg-white/95 px-3 py-1 text-[12px] font-bold shadow">Version {i + 1}</div>
+          <div key={v.id} className="w-full shrink-0 snap-center px-1">
+            <div className="relative mx-auto" style={SHEET_FIT}>
+              {v.sheetUrl && !drafts.has(v.id) ? (
+                <button onClick={() => onZoom(v.sheetUrl!)} className="block h-full w-full" aria-label="See the sheet bigger">
+                  <img src={v.sheetUrl} alt={`Version ${i + 1}`} className="h-full w-full rounded-[22px] bg-white object-contain shadow-[0_10px_28px_rgba(30,27,46,0.18)]" />
+                </button>
+              ) : (
+                <DraftCard v={v} />
+              )}
+              <button onClick={() => onDelete(v.id)} aria-label={`Delete version ${i + 1}`} className="absolute -right-1 -top-1 flex h-8 w-8 items-center justify-center rounded-full bg-[#1E1B2E]/85 text-white shadow"><X size={15} /></button>
+              <div className="absolute -left-1 -top-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold shadow ring-1 ring-black/5">Version {i + 1}</div>
+            </div>
             <div className="mt-2 flex justify-center">
               {drafts.has(v.id) || !v.sheetUrl ? (
                 <span className="flex h-10 items-center gap-1.5 rounded-full bg-[#F4F0FA] px-4 text-[14px] font-bold text-[#6B6580]"><LoaderCircle size={16} className="animate-spin" /> Drafting…</span>
@@ -1240,7 +1207,7 @@ function DraftCard({ v }: { v: HomeSheet }) {
   const all = [v.hero, ...v.poses];
   const done = all.filter(Boolean).length;
   return (
-    <div className="relative aspect-[1170/2010] w-full overflow-hidden rounded-[22px] bg-white p-[5%] shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
+    <div className="relative h-full w-full overflow-hidden rounded-[22px] bg-white p-[5%] shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
       <motion.div className="absolute inset-0 bg-gradient-to-r from-transparent via-[#FDE8EF]/70 to-transparent" animate={{ x: ["-100%", "100%"] }} transition={{ duration: 1.6, repeat: Infinity, ease: "linear" }} />
       <p className={cn(FREDOKA, "relative text-center text-[18px] font-bold text-[#C2185B]")}>{done >= 12 ? "Laying it out…" : `Drawing ${done}/12…`}</p>
       <div className="relative mt-[4%] grid grid-cols-3 grid-rows-4 gap-[3%]" style={{ height: "86%" }}>
