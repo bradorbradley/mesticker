@@ -181,6 +181,26 @@ export default function StickerHome(p: Props) {
   const [design, setDesign] = useState<DesignOpen | null>(null);
   const [buying, setBuying] = useState(false);
   const [added, setAdded] = useState(false);
+  // the order bar shrinks to a pill while they scroll down through the sheet
+  const [barSmall, setBarSmall] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const atEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 40;
+      if (y > last + 4 && !atEnd && y > 120) setBarSmall(true);
+      else if (y < last - 4 || atEnd) setBarSmall(false);
+      last = y;
+      if (t) clearTimeout(t);
+      t = setTimeout(() => setBarSmall(false), 900);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (t) clearTimeout(t);
+    };
+  }, []);
   // Order tapped while the sheet was being put together: pay as soon as it's laid out
   const [wantOrder, setWantOrder] = useState(false);
   // Library: rename / delete
@@ -700,7 +720,7 @@ export default function StickerHome(p: Props) {
           )}
 
           {view === "create" && !showCamera && (
-        <main className="mx-auto max-w-md px-4 pb-[calc(270px+env(safe-area-inset-bottom))]">
+        <main className="mx-auto max-w-md px-4 pb-[calc(200px+env(safe-area-inset-bottom))]">
           <div className="flex justify-end pt-1">
             <button onClick={() => setSnap(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-bold shadow-sm ring-1 ring-black/5">
               <Camera size={15} /> New photo
@@ -819,38 +839,42 @@ export default function StickerHome(p: Props) {
         </motion.div>
       </AnimatePresence>
 
-      {/* the order bar: under the sheet on Create, just above the tabs */}
+      {/* the order bar: one slim frosted row just above the tabs; a small pill while they scroll down */}
       {view === "create" && !showCamera && (image || building) && (
-        <section aria-label="Order" className="fixed inset-x-0 bottom-[calc(76px+max(14px,env(safe-area-inset-bottom)))] z-30 px-4">
-          <div className="mx-auto max-w-[360px] rounded-[24px] bg-white p-3 shadow-[0_10px_34px_rgba(30,27,46,0.22)] ring-1 ring-black/[0.05]">
-            <div className="flex items-center gap-2.5">
-              <Stepper value={qty} onChange={changeQty} />
-              <div className="min-w-0 flex-1 leading-tight">
-                <div className={cn(FREDOKA, "text-[22px] font-bold")}>{freeGift && qty === 1 ? "Free" : dollars(price)}</div>
-                <div className="truncate text-[11px] font-semibold text-[#2E7D4F]">
-                  {qty === 1 ? `2 for ${dollars(sheetTotal(2))}` : qty === 2 ? `3 for ${dollars(sheetTotal(3))}` : `You save ${dollars(qty * 1000 - sheetTotal(qty))}`}
+        <section aria-label="Order" className="fixed inset-x-0 bottom-[calc(76px+max(14px,env(safe-area-inset-bottom)))] z-30 flex justify-center px-3">
+          <motion.div layout transition={{ type: "spring", stiffness: 420, damping: 36 }} className="flex items-center gap-1.5 rounded-full bg-white/85 p-1.5 shadow-[0_8px_26px_rgba(30,27,46,0.2)] ring-1 ring-black/[0.06] backdrop-blur-md" style={{ width: barSmall ? "auto" : "100%", maxWidth: 380 }}>
+            {barSmall ? (
+              <button onClick={() => setBarSmall(false)} className="flex h-10 items-center gap-1.5 rounded-full bg-[#C2185B] px-4 text-[14px] font-bold text-white">
+                <ShoppingBag size={15} /> Order · {freeGift && qty === 1 ? "Free" : dollars(price)}
+              </button>
+            ) : (
+              <>
+                <Stepper small value={qty} onChange={changeQty} />
+                <div className="min-w-0 flex-1 pl-1 leading-none">
+                  <div className={cn(FREDOKA, "text-[18px] font-bold")}>{freeGift && qty === 1 ? "Free" : dollars(price)}</div>
+                  <div className="mt-0.5 truncate text-[10px] font-semibold text-[#2E7D4F]">
+                    {qty === 1 ? `2 for ${dollars(sheetTotal(2))}` : qty === 2 ? `3 for ${dollars(sheetTotal(3))}` : `save ${dollars(qty * 1000 - sheetTotal(qty))}`}
+                  </div>
                 </div>
-              </div>
-              <button onClick={() => setView("shop")} className="relative flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#F4F0FA] px-3 text-[14px] font-bold" aria-label={`Your bag, ${bagQty(bag)} sheets`}>
-                <ShoppingBag size={17} /> Bag
-                {bag.length > 0 && <span className="rounded-full bg-[#C2185B] px-1.5 text-[11px] leading-[18px] text-white">{bagQty(bag)}</span>}
-              </button>
-            </div>
-            <div className="mt-2.5 flex gap-2">
-              <button onClick={addToBag} disabled={!image} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl border-2 border-[#1E1B2E] bg-white text-[15px] font-bold disabled:opacity-50">
-                {added ? <><Check size={17} /> Added</> : <><Plus size={17} /> Add to bag</>}
-              </button>
-              <button
-                onClick={() => (image ? orderThis() : setWantOrder(true))}
-                disabled={buying || wantOrder || (!image && making?.phase !== "finishing")}
-                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#C2185B] text-[15px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.35)] active:scale-[0.99] disabled:opacity-60 disabled:shadow-none"
-              >
-                {buying ? <LoaderCircle className="animate-spin" size={17} /> : <ShoppingBag size={17} />}
-                {wantOrder ? "Getting it ready…" : !image ? (making?.phase === "finishing" ? "Order this sheet" : "Drawing…") : freeGift && qty === 1 ? "Get it free" : "Order this sheet"}
-              </button>
-            </div>
-            {error && !needInfo && !pay && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
-          </div>
+                <button onClick={addToBag} disabled={!image} aria-label="Add to bag" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F4F0FA] disabled:opacity-40">
+                  {added ? <Check size={17} className="text-[#2E7D4F]" /> : <Plus size={18} />}
+                </button>
+                <button onClick={() => setView("shop")} aria-label={`Your bag, ${bagQty(bag)} sheets`} className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F4F0FA]">
+                  <ShoppingBag size={17} />
+                  {bag.length > 0 && <span className="absolute -right-0.5 -top-0.5 rounded-full bg-[#C2185B] px-1 text-[10px] leading-[16px] text-white">{bagQty(bag)}</span>}
+                </button>
+                <button
+                  onClick={() => (image ? orderThis() : setWantOrder(true))}
+                  disabled={buying || wantOrder || (!image && making?.phase !== "finishing")}
+                  className="flex h-10 shrink-0 items-center justify-center gap-1 rounded-full bg-[#C2185B] px-4 text-[14px] font-bold text-white shadow-[0_6px_16px_rgba(194,24,91,0.35)] disabled:opacity-60 disabled:shadow-none"
+                >
+                  {buying || wantOrder ? <LoaderCircle className="animate-spin" size={15} /> : null}
+                  {wantOrder ? "Getting ready…" : !image && making?.phase !== "finishing" ? "Drawing…" : freeGift && qty === 1 ? "Get it free" : "Order"}
+                </button>
+              </>
+            )}
+          </motion.div>
+          {error && !needInfo && !pay && <p className="absolute -top-9 mx-auto rounded-xl bg-[#FDE8EF] px-3 py-1.5 text-center text-[12px] font-semibold text-[#A3124B]">{error}</p>}
         </section>
       )}
       <AnimatePresence>
