@@ -79,7 +79,10 @@ function Restart-Admin([string]$why) {
   }
   Start-Sleep -Seconds 2
   Open-Admin "restart: $why"
-  $script:cooldownUntil = (Get-Date).AddSeconds($CooldownSeconds)
+  # restarts that don't help get further apart: 3, 6, 12, 24, then every 30 minutes
+  $script:restarts++
+  $wait = [Math]::Min(1800, $CooldownSeconds * [Math]::Pow(2, [Math]::Min(6, $script:restarts - 1)))
+  $script:cooldownUntil = (Get-Date).AddSeconds($wait)
   $script:falseCount = 0
 }
 
@@ -93,6 +96,8 @@ Add-Type -AssemblyName System.Windows.Forms
 
 $script:falseCount = 0
 $script:lastFalseAt = $null
+$script:restarts = 0
+$script:noRecordLogged = $false
 $script:cooldownUntil = Get-Date
 $script:wasAc = $null
 $lastOk = Get-Date 0
@@ -139,6 +144,11 @@ while ($true) {
       $script:cooldownUntil = (Get-Date).AddSeconds($CooldownSeconds)
     } elseif ((Get-Date) -lt $script:cooldownUntil) {
       if (-not $healthy) { Log "waiting for the admin to reconnect (secondsAgo=$age connected=$conn)" }
+    } elseif ([double]::IsInfinity($age)) {
+      # the site has no station record at all: its database is down, or the admin isn't signed in.
+      # Reopening Chrome can't fix either (it once looped 1,775 times on this): just keep one window open.
+      if (-not (Get-AdminWindows).Count) { Open-Admin 'no admin window'; $script:cooldownUntil = (Get-Date).AddSeconds($CooldownSeconds) }
+      if (-not $script:noRecordLogged) { Log 'NO STATION RECORD from the site (database down, or the admin needs its key): leaving the admin open, not restarting it'; $script:noRecordLogged = $true }
     } elseif ($age -gt $StaleSeconds) {
       Restart-Admin "no check-in for $(if ([double]::IsInfinity($age)) { 'ever' } else { "$age s" })"
     } elseif (-not $conn) {
@@ -152,6 +162,7 @@ while ($true) {
       if ($script:falseCount -or $script:offLogged -or $script:lastFault) { Log 'printer connected again' }
       $script:falseCount = 0; $script:offLogged = $false; $script:lastFault = $null
     }
+    if ($healthy) { $script:restarts = 0; $script:noRecordLogged = $false }
     if ($healthy -and ((Get-Date) - $lastOk).TotalMinutes -ge 15) {
       Log "ok: admin checked in ${age}s ago, printer $($st.printer) via $($st.kind), $($st.waiting) waiting"
       $lastOk = Get-Date
