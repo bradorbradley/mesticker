@@ -34,7 +34,8 @@ const TAG_BOX: Box = [405, 1858, 360, 100];
  * more than a tall pose), spread evenly. Boxes are the stickers' cut lines (trimmed tight), and
  * neighbouring cut lines stay at least GAP apart (2.9 mm; the printer check wants 2.5 mm).
  */
-const GRID = { x0: 58, x1: 1112, y0: 276, y1: 1834 };
+// y1 leaves the bottom band room for the QR printed on the backing beside the pill (sheet-qr.ts)
+const GRID = { x0: 58, x1: 1112, y0: 276, y1: 1800 };
 const GAP = 36;
 /** each piece fills 96% of its box */
 const FILL = 0.96;

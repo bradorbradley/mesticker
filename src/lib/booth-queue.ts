@@ -33,6 +33,8 @@ export interface QueueItem {
   y?: number;
   /** event logo / handle pill: printed, but not one of the guest's own stickers */
   brand?: boolean;
+  /** printed on the backing paper, not a sticker: no cut line (the sheet's QR code) */
+  backing?: boolean;
 }
 
 export interface QueueOrder {

@@ -4,6 +4,7 @@ import { enqueue } from "@/lib/booth-queue";
 import { getMailOrder, setMailStatus, studioOn } from "@/lib/studio";
 import { MAIL_ADMIN_ID } from "@/lib/studio-notify";
 import type { QueueItem } from "@/lib/booth-queue";
+import { pageUrl, withQr } from "@/lib/sheet-qr";
 
 /**
  * The owner's mail queue actions. POST { k, id, action }:
@@ -37,7 +38,8 @@ export async function POST(req: NextRequest) {
       });
       await enqueue({
         id: `${o.queueId}-${stamp}${groups.size > 1 ? `-${g++}` : ""}`, boothId: "mail", productId: Array(pages.length).fill("pose").join("+"), checkoutId: null, verified: true,
-        kitUrl: "", guideUrl: null, guides: [], items: renum as QueueItem[], frame: frame || null,
+        // the QR on the backing opens their page
+        kitUrl: "", guideUrl: null, guides: [], items: await withQr(renum as QueueItem[], o.orderId ? pageUrl(o.orderId) : null), frame: frame || null,
       });
     }
     await setMailStatus(o.sessionId, "printing");
