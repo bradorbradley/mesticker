@@ -1,8 +1,11 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import MakeStart from "@/components/make-start";
-import { orderFromKey } from "@/lib/me-link";
-import { auth } from "@/lib/auth";
+import AccountStart from "@/components/account-start";
+import { meKey, orderFromKey } from "@/lib/me-link";
+import { loggedInAccount } from "@/lib/account-link";
+import { latestOrderForEmail } from "@/lib/me-account";
+import { SHEET_LIMIT } from "@/lib/studio";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -12,14 +15,18 @@ export const metadata = {
 
 /**
  * The website's front door: snap a selfie (or upload a photo) and your sheet starts drawing.
- * Someone already logged in on this device goes to their own page, on the Create tab.
+ * Logged in (Google, an emailed start link, or a page remembered on this device): their page, on Create;
+ * logged in with nothing made yet: the same three tabs, on Create.
  */
 export default async function MakePage({ searchParams }: { searchParams: Promise<{ new?: string }> }) {
   const sp = await searchParams;
+  const acct = await loggedInAccount().catch(() => null);
+  if (acct) {
+    const orderId = await latestOrderForEmail(acct.email).catch(() => null);
+    if (orderId) redirect(`/me/${meKey(orderId)}?tab=create`);
+    return <AccountStart name={acct.name} email={acct.email} via={acct.via} left={SHEET_LIMIT} />;
+  }
   const k = (await cookies()).get("ms_me")?.value;
   if (k && !sp.new && orderFromKey(k)) redirect(`/me/${k}?tab=create`);
-  // signed in with Google but no page yet (the first photo makes one with this email): say so
-  const session = await auth().catch(() => null);
-  const email = session?.user?.email?.trim().toLowerCase();
-  return <MakeStart signedIn={email ? { name: session?.user?.name ?? null, email } : null} />;
+  return <MakeStart />;
 }

@@ -13,7 +13,7 @@ const COOKIE = { httpOnly: true, secure: true, sameSite: "lax" as const, path: "
  * Not signed in yet: off to Google, and back here. Signed in (a verified Google email):
  *  - from a page (?k): their Google name + email are saved on that page (unlocks the reveal), back to it
  *  - else their newest page for that email (party sheets from any event included), on the Create tab
- *  - else a new visitor: the camera, already signed in (the first photo makes their page with this email)
+ *  - else a new visitor: the logged-in tabs on Create (the first photo makes their page with this email)
  * Either way the page is remembered on this phone (ms_me).
  */
 export async function GET(req: NextRequest) {
@@ -41,5 +41,8 @@ export async function GET(req: NextRequest) {
     res.cookies.set("ms_me", key, COOKIE);
     return res;
   }
-  return NextResponse.redirect(`${site}/make?new=1`);
+  // a new visitor: the logged-in tabs on Create (the first photo makes their page with this email)
+  const res = NextResponse.redirect(`${site}/make`);
+  res.cookies.set("ms_me", "", { ...COOKIE, maxAge: 0 });
+  return res;
 }

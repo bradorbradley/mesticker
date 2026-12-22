@@ -46,6 +46,8 @@ interface Props {
   google?: string | null;
   /** sheets they've sent to the people on them ("Send to Diane"): per sheet group */
   shares?: ShareInfo[];
+  /** the style picked on the account screen before this page existed (their first sheet uses it) */
+  startStyle?: string | null;
 }
 export interface ShareInfo { groupId: number; name: string; url: string; text: string; claimed: boolean }
 /** "Indigo - Wonder Woman" → "Indigo": who a sheet is probably of */
@@ -54,7 +56,7 @@ const nameFromLabel = (label: string | null | undefined) => (label ?? "").split(
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
 type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null; versionOf?: number; feedback?: string };
 interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
-type View = "library" | "create" | "shop" | "thanks";
+export type View = "library" | "create" | "shop" | "thanks";
 /** left to right: Library · Create (make it and see it) · Shop (the bag and paying) */
 const TABS: View[] = ["library", "create", "shop"];
 interface Pay { clientSecret: string; paymentIntentId: string; amount: number; sheets: number }
@@ -162,7 +164,7 @@ export default function StickerHome(p: Props) {
   const [, setRevealFor] = useState<number | string | null>(null);
   const [qty, setQty] = useState(1);
   // a first visit from the website starts straight on the countdown (no flash of an empty page)
-  const [making, setMaking] = useState<Making | null>(() => (p.start && !p.sheets.length && !p.party.length ? { label: "MeSticker", preview: p.linkPhoto, phase: "hero", sheet: null } : null));
+  const [making, setMaking] = useState<Making | null>(() => (p.start && !p.sheets.length && !p.party.length ? { label: OFFERED_STYLES().find((x) => x.id === p.startStyle)?.name ?? "MeSticker", preview: p.linkPhoto, phase: "hero", sheet: null } : null));
   const [fresh, setFresh] = useState<number | null>(null); // the sheet just made: the big reveal plays for it
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<null | "contact" | "photo" | "zoom" | "video" | "limit" | "profile">(null);
@@ -341,8 +343,11 @@ export default function StickerHome(p: Props) {
     }
     const half = p.sheets.find((s) => !s.sheetUrl && s.hero && s.theme && s.active !== false);
     if (half) fill(half);
-    else if (p.start && !p.sheets.length && !p.party.length) make({ style: DEFAULT_STYLE_ID, label: "MeSticker", preview: p.linkPhoto });
-  }, [p.sheets, p.party.length, p.start, p.linkPhoto, fill, make]);
+    else if (p.start && !p.sheets.length && !p.party.length) {
+      const st = OFFERED_STYLES().find((x) => x.id === p.startStyle) ?? styleById(DEFAULT_STYLE_ID);
+      make({ style: st?.id ?? DEFAULT_STYLE_ID, label: st?.name ?? "MeSticker", preview: p.linkPhoto });
+    }
+  }, [p.sheets, p.party.length, p.start, p.startStyle, p.linkPhoto, fill, make]);
 
   // after the big reveal has played (cartoon loaded, the wipe done), glide down to the sheet filling in
   const revealed = useCallback(() => {
@@ -1008,7 +1013,7 @@ export default function StickerHome(p: Props) {
 
 // ---------------------------------------------------------------- top bar
 
-function TopBar({ onProfile }: { onProfile: () => void }) {
+export function TopBar({ onProfile }: { onProfile: () => void }) {
   return (
     <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#FFF7EC]/90 backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-md items-center justify-between px-4">
@@ -1022,7 +1027,7 @@ function TopBar({ onProfile }: { onProfile: () => void }) {
 }
 
 /** Tabs slide in from the side they're on. */
-const SLIDE = {
+export const SLIDE = {
   enter: (d: number) => ({ x: d === 0 ? 0 : `${d * 100}%`, opacity: d === 0 ? 0 : 1 }),
   center: { x: 0, opacity: 1 },
   exit: (d: number) => ({ x: d === 0 ? 0 : `${-d * 100}%`, opacity: d === 0 ? 0 : 1 }),
@@ -1034,7 +1039,7 @@ const TAB_ITEMS: { v: View; label: string; Icon: LucideIcon }[] = [
   { v: "shop", label: "Shop", Icon: ShoppingBag },
 ];
 
-function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => void; bag: number }) {
+export function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => void; bag: number }) {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(14px,env(safe-area-inset-bottom))]" aria-label="Sections">
       <div className="mx-auto flex max-w-[360px] rounded-full bg-[#1E1B2E]/95 p-1.5 shadow-[0_12px_32px_rgba(30,27,46,0.35)] backdrop-blur-md">
@@ -1722,7 +1727,7 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
 type Pick = { id: string; label: string; img: string | null; opts: { style?: string; styleId?: number; label: string } };
 
 /** Create: the camera looking at them, styles below; nothing is drawn until they tap the shutter (3-2-1, flash). */
-function Create({ left, sheets, styles, busy, onShot, onDesign, onBack }: {
+export function Create({ left, sheets, styles, busy, onShot, onDesign, onBack }: {
   left: number; sheets: HomeSheet[]; styles: CustomStyle[]; busy: boolean;
   onShot: (data: string, o: { style?: string; styleId?: number; label: string }) => void; onDesign: () => void; onBack?: () => void;
 }) {
@@ -1898,7 +1903,7 @@ function Overlay({ children, onClose, dark }: { children: React.ReactNode; onClo
   );
 }
 
-function Panel({ children, onClose, title, tall }: { children: React.ReactNode; onClose: () => void; title: string; tall?: boolean }) {
+export function Panel({ children, onClose, title, tall }: { children: React.ReactNode; onClose: () => void; title: string; tall?: boolean }) {
   return (
     <motion.div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
       <motion.div

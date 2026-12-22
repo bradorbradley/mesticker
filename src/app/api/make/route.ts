@@ -7,7 +7,7 @@ import { studioOn } from "@/lib/studio";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { uploadImage } from "@/lib/storage";
 import { meKey } from "@/lib/me-link";
-import { auth } from "@/lib/auth";
+import { loggedInAccount } from "@/lib/account-link";
 import { saveContact } from "@/lib/me-account";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 
@@ -40,9 +40,8 @@ export async function POST(req: NextRequest) {
   const orderId = randomUUID();
   await claimCreation(orderId, null, "web");
   await fillCreation(orderId, { photoUrl: url, stickerUrl: null, stickers: [], sheets: [] });
-  // signed in with Google already: the page is theirs (name + verified email) from the start
-  const session = await auth().catch(() => null);
-  const email = session?.user?.email?.trim().toLowerCase();
-  if (email) await saveContact(orderId, { name: session?.user?.name ?? null, email, phone: null, instagram: null, sms: false }).catch(() => {});
+  // logged in already (Google, or an emailed start link): the page is theirs (name + email) from the start
+  const acct = await loggedInAccount().catch(() => null);
+  if (acct) await saveContact(orderId, { name: acct.name, email: acct.email, phone: null, instagram: null, sms: false }).catch(() => {});
   return NextResponse.json({ k: meKey(orderId) });
 }

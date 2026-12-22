@@ -20,7 +20,7 @@ export const metadata = { title: "Your stickers · MeSticker", robots: { index: 
  * Booth links open on their party sheet, invite links on the sheet made for them, and links from
  * mesticker.fun/make start drawing their first sheet right away.
  */
-export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string; tab?: string }> }) {
+export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string; tab?: string; style?: string }> }) {
   const { k } = await params;
   const sp = await searchParams;
   // ?paid=cs_… after Stripe Checkout; ?paid=pi_…&payment_intent=pi_… after an in-page payment that needed a bank check
@@ -81,6 +81,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       google={(await auth().catch(() => null))?.user?.email ?? null}
       landParty={creation.event !== "web" && creation.event !== "gift" && party.some((c) => c.orderId === orderId) ? orderId : null}
       shares={shares}
+      startStyle={sp.style ?? null}
       gift={gift ? { from: gift.from, free: giftFree, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
     />
   );
