@@ -6,8 +6,6 @@ const nextConfig: NextConfig = {
   // short link for the party QR code
   async redirects() {
     return [
-      // a printed sheet's QR holds an uppercase link (smaller code): /Q/ABC → /q/ABC
-      { source: "/Q/:code", destination: "/q/:code", permanent: false },
       { source: "/christmascarol", destination: "/booth/christmascarol", permanent: false },
       { source: "/hanukkah", destination: "/booth/hanukkah", permanent: false },
       { source: "/kaborymas", destination: "/booth/kaborymas", permanent: false },
