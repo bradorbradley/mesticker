@@ -1,4 +1,5 @@
 import { getDb, dbOn } from "@/lib/db";
+import { readDoc, writeDoc } from "@/lib/queue-signal";
 
 /**
  * Event settings shared by every booth device and guest phone, set from /booth/admin.
@@ -26,8 +27,18 @@ function ensureTable() {
   return ready;
 }
 
+// a copy in R2: the booth and the station read this every minute or so, which must not wake the database
+const EVENT_KEY = "sys/event.json";
 export async function getEvent(): Promise<BoothEvent> {
   if (!dbOn()) return g.__boothEvent ?? OFF;
+  const cached = await readDoc<BoothEvent>(EVENT_KEY).catch(() => null);
+  if (cached && typeof cached.free === "boolean") return cached;
+  const fresh = await getEventFromDb();
+  await writeDoc(EVENT_KEY, fresh).catch(() => {});
+  return fresh;
+}
+
+async function getEventFromDb(): Promise<BoothEvent> {
   await ensureTable();
   const rows = await getDb()`SELECT free, updated_at FROM booth_event WHERE id = 1`;
   if (!rows.length) return OFF;
@@ -38,7 +49,9 @@ export async function setEvent(patch: { free: boolean }): Promise<BoothEvent> {
   if (!dbOn()) return (g.__boothEvent = { free: patch.free, updatedAt: new Date().toISOString() });
   await ensureTable();
   await getDb()`INSERT INTO booth_event (id, free, updated_at) VALUES (1, ${patch.free}, NOW()) ON CONFLICT (id) DO UPDATE SET free = EXCLUDED.free, updated_at = NOW()`;
-  return getEvent();
+  const fresh = await getEventFromDb();
+  await writeDoc(EVENT_KEY, fresh).catch(() => {});
+  return fresh;
 }
 
 /** Never let a settings hiccup take payments down: on error, act as a paid event. */

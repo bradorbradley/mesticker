@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useQuietPoll } from "@/lib/use-quiet-poll";
 
 const KEY = "mesticker-station-key"; // shared with /booth/admin
 
@@ -47,11 +48,7 @@ export default function GuestLog() {
     if (!r?.ok) return setError(r?.status === 401 ? "Wrong station key." : "Couldn't load the guests.");
     setLog((await r.json()).log);
   }, [key]);
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 30000);
-    return () => clearInterval(id);
-  }, [load]);
+  useQuietPoll(load, 30000);
 
   const reprint = async (e: Entry) => {
     setNote((n) => ({ ...n, [e.orderId]: "Sending…" }));

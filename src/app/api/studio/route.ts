@@ -4,6 +4,7 @@ import { designAuthorized } from "@/lib/design-studio-auth";
 import { addPhoto, createProject, deletePhoto, designOn, dsState, gensById, getProject, markPrinted, setGen, setProjectArt, setProjectSheet, updateProject, type DsArt, type DsOpts, type DsProject } from "@/lib/design-studio";
 import { suggestStickerIdeas } from "@/lib/vision";
 import { uploadImage } from "@/lib/storage";
+import { migrateToR2 } from "@/lib/image-store";
 import { borderSticker, loadImageBuffer, renderSheet } from "@/lib/sheet-render";
 import { slotPlacement } from "@/lib/booth-print";
 import { enqueue, type QueueItem } from "@/lib/booth-queue";
@@ -260,6 +261,9 @@ export async function POST(req: NextRequest) {
         // the QR printed on sheets' backing: { on: false } turns it off, { on: true } back on; no "on" just reports
         if (typeof b.on === "boolean") await setQrOn(b.on);
         return NextResponse.json({ ok: true, on: await qrOn() });
+      case "migrateImages":
+        // move images still kept in Postgres to R2, a batch at a time (call again until left is 0)
+        return NextResponse.json(await migrateToR2(Number(b.limit) || 25));
       case "hideSheet":
         // hide a guest's sheet from their page (hidden: false shows it again)
         await setSheetHidden(Number(b.sheetId), b.hidden !== false);

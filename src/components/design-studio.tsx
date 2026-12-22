@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuietPoll } from "@/lib/use-quiet-poll";
 import { Check, ChevronLeft, ChevronRight, ImagePlus, Loader2, Plus, Printer, RefreshCw, Sparkles, Star, Trash2, Wand2, X } from "lucide-react";
 import { DEFAULT_STUDIO_STYLE, photosAreSamePerson, STUDIO_STYLES } from "@/lib/studio-themes";
 import { DEFAULT_PARTY_THEME, defaultTitle, PARTY_THEMES, partyTheme } from "@/lib/party-themes";
@@ -98,11 +99,7 @@ export default function DesignStudio({ k }: { k: string }) {
       setError((e as Error).message);
     }
   }, [api, pid]);
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 4000);
-    return () => clearInterval(t);
-  }, [load]);
+  useQuietPoll(load, 4000);
   // the working copy of the project's fields (brief, style, photos, ideas, picks, layout)
   useEffect(() => {
     if (project && !dirty.current) setDraft({ brief: project.brief, style: project.style, photoIds: project.photoIds, ideas: project.ideas, picks: project.picks, layout: project.layout, opts: project.opts });

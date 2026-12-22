@@ -73,9 +73,42 @@ export async function getImage(id: string): Promise<{ data: Buffer; contentType:
     if (hit || !dbOn()) return hit;
   }
   await ensureTable();
-  const rows = await getDb()`SELECT content_type, encode(data, 'base64') AS b64 FROM stored_images WHERE id = ${id}`;
+  const rows = await getDb()`SELECT content_type, encode(data, 'base64') AS b64 FROM stored_images WHERE id = ${id} AND octet_length(data) > 0`;
   if (!rows.length) return null;
-  return { data: Buffer.from(rows[0].b64 as string, "base64"), contentType: rows[0].content_type as string };
+  const img = { data: Buffer.from(rows[0].b64 as string, "base64"), contentType: rows[0].content_type as string };
+  // an old image still in the database: copy it to R2 so it's never read from Postgres again
+  // (the bytes stay in the database until migrateToR2 clears them)
+  if (r2On()) await r2Put(id, img.data, img.contentType).catch((e) => console.error("[image-store] copy to R2 failed:", e));
+  return img;
+}
+
+/**
+ * Move images still kept in Postgres (from before R2) to R2, `limit` at a time: upload, then empty
+ * the row's bytes (the row stays, so recovery listings still find it). Owner studio action
+ * "migrateImages"; run it until `left` is 0. Each image is read from the database exactly once.
+ */
+export async function migrateToR2(limit = 25): Promise<{ moved: number; bytes: number; left: number; failed: string[] }> {
+  if (!r2On()) throw new Error("R2 isn't set up");
+  await ensureTable();
+  const sql = getDb();
+  const rows = await sql`SELECT id, content_type, encode(data, 'base64') AS b64 FROM stored_images WHERE octet_length(data) > 0 ORDER BY created_at LIMIT ${Math.max(1, Math.min(100, limit))}`;
+  const done: string[] = [];
+  const failed: string[] = [];
+  let bytes = 0;
+  for (const r of rows) {
+    const buf = Buffer.from(r.b64 as string, "base64");
+    try {
+      await r2Put(r.id as string, buf, r.content_type as string);
+      done.push(r.id as string);
+      bytes += buf.length;
+    } catch (e) {
+      console.error("[image-store] migrate failed:", r.id, e);
+      failed.push(r.id as string);
+    }
+  }
+  if (done.length) await sql`UPDATE stored_images SET data = ''::bytea WHERE id = ANY(${done})`;
+  const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM stored_images WHERE octet_length(data) > 0`;
+  return { moved: done.length, bytes, left: Number(n), failed };
 }
 
 /** Recent images of a kind (station recovery: stickers uploaded around a payment). */
