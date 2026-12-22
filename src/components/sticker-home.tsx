@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUp, Camera, Check, ChevronLeft, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
+import { ArrowUp, Camera, Check, Copy, MessageCircle, Send, ChevronLeft, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import GoogleButton from "@/components/google-button";
 import SheetCheckout from "@/components/sheet-checkout";
@@ -44,7 +44,12 @@ interface Props {
   tab?: string | null;
   /** the Google account they're signed in with, if any */
   google?: string | null;
+  /** sheets they've sent to the people on them ("Send to Diane"): per sheet group */
+  shares?: ShareInfo[];
 }
+export interface ShareInfo { groupId: number; name: string; url: string; text: string; claimed: boolean }
+/** "Indigo - Wonder Woman" → "Indigo": who a sheet is probably of */
+const nameFromLabel = (label: string | null | undefined) => (label ?? "").split(/\s+[-–—·:|]\s+/)[0].replace(/[^\p{L}\p{N} '&.-]/gu, "").trim().slice(0, 30);
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
 type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null; versionOf?: number; feedback?: string };
@@ -185,6 +190,9 @@ export default function StickerHome(p: Props) {
   // Library: rename / delete
   const [editing, setEditing] = useState<{ kind: "sheet" | "party"; id: string; label: string; mode: "menu" | "rename" | "delete" } | null>(null);
   const [editLabel, setEditLabel] = useState("");
+  // "Send to Diane": the panel, and the links already made
+  const [sharing, setSharing] = useState<{ sheet: HomeSheet; name: string; made: ShareInfo | null; busy: boolean; copied: boolean } | null>(null);
+  const [shares, setShares] = useState<ShareInfo[]>(p.shares ?? []);
   const pendingBuy = useRef<BagLine[] | null>(null);
   const paidBag = useRef(false);
   const pending = useRef<MakeOpts | null>(null);
@@ -342,6 +350,33 @@ export default function StickerHome(p: Props) {
   }, []);
 
   /** A style tile: show the sheet if they already have it for this photo, else draw it. */
+  const openShare = (sh: HomeSheet) => {
+    setError(null);
+    setEditing(null);
+    setSharing({ sheet: sh, name: nameFromLabel(sh.label) || nameFromLabel(sh.title) || "", made: null, busy: false, copied: false });
+  };
+  /** make the link (same sheet + name → same link), then the phone's share sheet; copy / text as the fallback */
+  const sendShare = async () => {
+    if (!sharing || sharing.busy || !sharing.name.trim()) return;
+    setSharing({ ...sharing, busy: true });
+    setError(null);
+    try {
+      const r = await post<{ url: string; text: string; name: string; claimed: boolean }>("/api/me/share", { k: p.k, sheet: sharing.sheet.id, name: sharing.name });
+      const info: ShareInfo = { groupId: sharing.sheet.groupId ?? sharing.sheet.id, name: r.name, url: r.url, text: r.text, claimed: r.claimed };
+      setShares((all) => [...all.filter((x) => !(x.groupId === info.groupId && x.name.toLowerCase() === info.name.toLowerCase())), info]);
+      setSharing((cur) => (cur ? { ...cur, busy: false, made: info } : cur));
+      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title: "Your sticker sheet", text: r.text }).catch(() => {});
+    } catch (e) {
+      setError((e as Error).message);
+      setSharing((cur) => (cur ? { ...cur, busy: false } : cur));
+    }
+  };
+  const copyShare = async (info: ShareInfo) => {
+    try {
+      await navigator.clipboard.writeText(info.text);
+      setSharing((cur) => (cur ? { ...cur, copied: true } : cur));
+    } catch {}
+  };
   const editSheet = async (action: "rename" | "delete") => {
     if (!editing) return;
     const body = editing.kind === "sheet" ? { sheet: Number(editing.id) } : { party: editing.id };
@@ -711,7 +746,29 @@ export default function StickerHome(p: Props) {
               >
                 <Pencil size={14} />
               </button>
+              {cur && (
+                <button
+                  onClick={() => openShare(cur)}
+                  aria-label={`Send this sheet to ${nameFromLabel(cur.label) || "them"}`}
+                  className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-white px-2.5 text-[12px] font-bold text-[#C2185B] shadow-sm ring-1 ring-black/5"
+                >
+                  <Send size={13} /> Send
+                </button>
+              )}
               <PrintedBadge n={(cur ? groupPrinted(cur) : curParty!.printed) ?? 0} />
+            </div>
+          )}
+          {cur && !building && shares.some((x) => x.groupId === (cur.groupId ?? cur.id)) && (
+            <div className="-mt-1 mb-2 flex flex-wrap justify-center gap-1.5">
+              {shares.filter((x) => x.groupId === (cur.groupId ?? cur.id)).map((x) => (
+                x.claimed ? (
+                  <span key={x.url} className="rounded-full bg-[#E7F6EC] px-2.5 py-1 text-[12px] font-bold text-[#2E7D4F]">{x.name} joined ✓</span>
+                ) : (
+                  <button key={x.url} onClick={() => { setSharing({ sheet: cur, name: x.name, made: x, busy: false, copied: false }); }} className="rounded-full bg-[#F4F2F7] px-2.5 py-1 text-[12px] font-semibold text-[#4A4560]">
+                    Sent to {x.name} · <span className="underline">copy link again</span>
+                  </button>
+                )
+              ))}
             </div>
           )}
 
@@ -844,6 +901,12 @@ export default function StickerHome(p: Props) {
           <Panel onClose={() => setEditing(null)} title={editing.mode === "rename" ? "Rename" : editing.mode === "delete" ? "Delete this sheet?" : editing.label}>
             {editing.mode === "menu" && (
               <div className="space-y-2">
+                {editing.kind === "sheet" && (() => {
+                  const sh = sheets.find((x) => x.id === Number(editing.id));
+                  return sh ? (
+                    <button onClick={() => openShare(sh)} className="flex h-12 w-full items-center gap-2.5 rounded-2xl bg-[#FDE8EF] px-4 text-[16px] font-bold text-[#C2185B]"><Send size={18} /> Send to {nameFromLabel(sh.label) || "them"}</button>
+                  ) : null;
+                })()}
                 <button onClick={() => setEditing({ ...editing, mode: "rename" })} className="flex h-12 w-full items-center gap-2.5 rounded-2xl bg-[#F4F2F7] px-4 text-[16px] font-bold"><Pencil size={18} /> Rename</button>
                 <button onClick={() => setEditing({ ...editing, mode: "delete" })} className="flex h-12 w-full items-center gap-2.5 rounded-2xl bg-[#FDE8EF] px-4 text-[16px] font-bold text-[#A3124B]"><Trash2 size={18} /> Delete</button>
               </div>
@@ -860,6 +923,32 @@ export default function StickerHome(p: Props) {
                 <button onClick={() => editSheet("delete")} className="mt-3 h-12 w-full rounded-2xl bg-[#A3124B] font-bold text-white">Delete</button>
                 <button onClick={() => setEditing(null)} className="mt-2 h-12 w-full rounded-2xl border-2 border-[#E2DCEB] bg-white font-bold">Keep it</button>
               </>
+            )}
+            {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
+          </Panel>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {sharing && (
+          <Panel onClose={() => setSharing(null)} title={sharing.made ? `Sent to ${sharing.made.name}` : "Send it to them"}>
+            {!sharing.made ? (
+              <form onSubmit={(e) => { e.preventDefault(); sendShare(); }} className="space-y-2.5">
+                <p className="text-[14px] text-[#4A4560]">They get a link to this sheet. One tap and it&apos;s on their own page, where they can change it, make more of themselves and order it.</p>
+                <input autoFocus value={sharing.name} onChange={(e) => setSharing({ ...sharing, name: e.target.value })} maxLength={30} placeholder="Their first name" aria-label="Their first name" className="h-12 w-full rounded-xl border-2 border-[#E2DCEB] bg-white px-3 text-[16px] outline-none focus:border-[#C2185B]" />
+                <button disabled={sharing.busy || !sharing.name.trim()} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-50">
+                  {sharing.busy ? <LoaderCircle size={18} className="animate-spin" /> : <><Send size={17} /> Send to {sharing.name.trim() || "them"}</>}
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-2">
+                <p className="break-all rounded-xl bg-[#F4F2F7] px-3 py-2 text-[13px] text-[#4A4560]">{sharing.made.text}</p>
+                {typeof navigator !== "undefined" && !!navigator.share && (
+                  <button onClick={() => navigator.share({ title: "Your sticker sheet", text: sharing.made!.text }).catch(() => {})} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] font-bold text-white"><Send size={17} /> Share again</button>
+                )}
+                <button onClick={() => copyShare(sharing.made!)} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1E1B2E] font-bold text-white"><Copy size={17} /> {sharing.copied ? "Copied ✓" : "Copy link"}</button>
+                <a href={`sms:?&body=${encodeURIComponent(sharing.made.text)}`} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#E2DCEB] bg-white font-bold"><MessageCircle size={17} /> Text it</a>
+                {sharing.made.claimed && <p className="text-center text-[13px] font-semibold text-[#2E7D4F]">{sharing.made.name} already joined ✓</p>}
+              </div>
             )}
             {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
           </Panel>

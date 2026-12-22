@@ -14,6 +14,8 @@ import { giftForProject, giftStillFree } from "@/lib/gifts";
 import { meKey } from "@/lib/me-link";
 import { setSheetHidden, sheetById } from "@/lib/studio";
 import { sheetExtras } from "@/lib/me-account";
+import { pageUrl, setQrOn, qrOn, withQr } from "@/lib/sheet-qr";
+import { qrTargetForProject, shareUrlForSheet } from "@/lib/sheet-share";
 import { findPeople, getSheet, listSheets } from "@/lib/owner-search";
 import { getDb } from "@/lib/db";
 import { finishPartySheet } from "@/lib/party-studio";
@@ -220,7 +222,9 @@ export async function POST(req: NextRequest) {
         const p = await getProject(pid);
         if (!p?.final || !p.items?.length) return NextResponse.json({ error: "Finalize the sheet first" }, { status: 400 });
         const copies = Math.max(1, Math.min(10, Math.floor(Number(b.copies) || 1)));
-        const items = Array.from({ length: copies }, (_, s) => (p.items as QueueItem[]).map((it) => ({ ...it, sheet: s }))).flat();
+        const plain = Array.from({ length: copies }, (_, s) => (p.items as QueueItem[]).map((it) => ({ ...it, sheet: s }))).flat();
+        // the QR on the backing: the page it's on (or the claim link if it was sent to someone)
+        const items = await withQr(plain, await qrTargetForProject(pid).catch(() => null));
         await enqueue({ id: `studio-${pid}-${Date.now().toString(36)}`, boothId: "studio", productId: Array(copies).fill("pose").join("+"), checkoutId: null, verified: true, kitUrl: "", guideUrl: null, guides: [], items, frame: p.frame });
         await markPrinted(pid, copies);
         return NextResponse.json({ ok: true, copies });
@@ -246,12 +250,17 @@ export async function POST(req: NextRequest) {
         if (!sh || !raw.length) return NextResponse.json({ error: "That sheet has no layout yet" }, { status: 400 });
         const copies = Math.max(1, Math.min(10, Math.floor(Number(b.copies) || 1)));
         const one = raw.map(({ n, url, x, y, w, h, brand }) => ({ n, url, x, y, w, h, ...(brand ? { brand: true } : {}) }));
-        const items = Array.from({ length: copies }, (_, s) => one.map((it) => ({ ...it, sheet: s }))).flat();
+        const plain = Array.from({ length: copies }, (_, s) => one.map((it) => ({ ...it, sheet: s }))).flat();
+        const items = await withQr(plain, (await shareUrlForSheet(sh.id).catch(() => null)) ?? (sh.orderId ? pageUrl(sh.orderId) : null));
         const frame = (await sheetExtras(sh.id).catch(() => null))?.frame ?? null;
         await enqueue({ id: `sheet-${sh.id}-${Date.now().toString(36)}`, boothId: "studio", productId: Array(copies).fill("pose").join("+"), checkoutId: null, verified: true, kitUrl: "", guideUrl: null, guides: [], items, frame });
         if (sh.projectId) await markPrinted(sh.projectId, copies);
         return NextResponse.json({ ok: true, copies, frame: !!frame });
       }
+      case "qrOnSheets":
+        // the QR printed on sheets' backing: { on: false } turns it off, { on: true } back on; no "on" just reports
+        if (typeof b.on === "boolean") await setQrOn(b.on);
+        return NextResponse.json({ ok: true, on: await qrOn() });
       case "migrateImages":
         // move images still kept in Postgres to R2, a batch at a time (call again until left is 0)
         return NextResponse.json(await migrateToR2(Number(b.limit) || 25));

@@ -95,7 +95,9 @@ const bbox = (poly) => {
 export async function buildSheet(sheet, { light = false, needGuide = true, frame = null, align = null } = {}) {
   const fix = normalizeAlign(align);
   const issues = [], warnings = [];
-  const pls = [...sheet.placements].sort((a, b) => a.n - b.n);
+  // `backing` pieces (the sheet's QR) print on the backing paper: no cut line, no sticker checks
+  const backing = sheet.placements.filter((p) => p.backing && p.file);
+  const pls = sheet.placements.filter((p) => !p.backing).sort((a, b) => a.n - b.n);
 
   // booth sheets are 12 stickers + the handle pill; event sheets 11 (logo, hero, 8 poses, pill)
   if (pls.length < 6 || pls.length > 20) issues.push(`sheet ${sheet.sheet} has ${pls.length} stickers, expected 6–20`);
@@ -184,6 +186,14 @@ export async function buildSheet(sheet, { light = false, needGuide = true, frame
   const under = frame
     ? [{ input: await sharp(frame).resize(px(PRINTABLE.w), px(PRINTABLE.h), { fit: "fill" }).png().toBuffer(), left: px(PRINTABLE.x), top: px(PRINTABLE.y) }]
     : [];
+  for (const b of backing) {
+    try {
+      const input = await sharp(b.file).resize(px(b.w), px(b.h), { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer();
+      under.push({ input, left: px(PRINTABLE.x + b.x), top: px(PRINTABLE.y + b.y) });
+    } catch (e) {
+      warnings.push(`backing piece ${b.n} left off (${e.message})`);
+    }
+  }
   const flat = sharp({ create: { width: SHEET.w, height: SHEET.h, channels: 4, background: "#ffffff" } })
     .composite([...under, { input: stickersPng, left: 0, top: 0 }])
     .flatten({ background: "#ffffff" })

@@ -33,12 +33,20 @@ export async function buildPrintJob(order: QueueOrder, index: number, light: boo
 
   const cleaned = new Map<string, Buffer>();
   await Promise.all(
-    [...new Set(items.map((it) => it.url))].map(async (url) => {
+    [...new Set(items.filter((it) => !it.backing).map((it) => it.url))].map(async (url) => {
       const { png } = await cleanStickerBuffer(await loadImageBuffer(url));
       cleaned.set(url, png);
     })
   );
-  const placements = items.map((it) => ({ n: it.n, file: cleaned.get(it.url), x: it.x ?? null, y: it.y ?? null, w: it.w, h: it.h }));
+  // the backing pieces (the QR) are printed as they are; one that won't load is just left off
+  const backing = new Map<string, Buffer>();
+  await Promise.all([...new Set(items.filter((it) => it.backing).map((it) => it.url))].map(async (url) => {
+    const b = await loadImageBuffer(url).catch(() => null);
+    if (b) backing.set(url, b);
+  }));
+  const placements = items
+    .filter((it) => !it.backing || backing.has(it.url))
+    .map((it) => ({ n: it.n, file: it.backing ? backing.get(it.url) : cleaned.get(it.url), x: it.x ?? null, y: it.y ?? null, w: it.w, h: it.h, ...(it.backing ? { backing: true } : {}) }));
   const design = order.productId.split("+")[index] ?? null;
   const frame = order.frame ? await loadImageBuffer(order.frame).catch(() => null) : null;
   const { align, warning } = await printerAlignOrZero();

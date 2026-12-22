@@ -180,6 +180,8 @@ export const SHEETS_PER_ORDER = 5;
 
 export interface StudioSheet {
   id: number; look: string; label: string | null; photoUrl: string; people: number; hero: string | null;
+  /** the page it's on (guest_creations order id) */
+  orderId?: string;
   poses: (string | null)[]; ideas: string[]; sheetUrl: string | null; createdAt: string; bonus: boolean;
   /** the print layout (bordered stickers, placed), once the sheet is finished */
   items?: unknown[] | null;
@@ -194,7 +196,7 @@ export interface StudioSheet {
   projectId?: number | null;
 }
 const sheetFrom = (r: Record<string, unknown>): StudioSheet => ({
-  id: Number(r.id), look: String(r.look), label: (r.label as string) ?? null, photoUrl: String(r.photo_url), people: Number(r.people) || 1,
+  id: Number(r.id), orderId: r.order_id == null ? undefined : String(r.order_id), look: String(r.look), label: (r.label as string) ?? null, photoUrl: String(r.photo_url), people: Number(r.people) || 1,
   hero: (r.hero as string) || null, poses: (r.poses as (string | null)[]) ?? [], ideas: (r.ideas as string[]) ?? [],
   sheetUrl: (r.sheet_url as string) || null, createdAt: new Date(r.created_at as string).toISOString(), bonus: !!r.bonus,
   items: (r.items as unknown[]) ?? null,

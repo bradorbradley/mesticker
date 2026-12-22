@@ -116,6 +116,11 @@ async function fetchOrder(order) {
   for (const it of order.items) {
     if (fileOf.has(it.url)) continue;
     const path = join(stickerDir, `s${String(fileOf.size + 1).padStart(2, "0")}.png`);
+    if (it.backing) {
+      // the sheet's QR, printed on the backing: nice to have, never worth failing the order over
+      await download(it.url, path).then(() => fileOf.set(it.url, path)).catch(() => {});
+      continue;
+    }
     await download(it.url, path);
     fileOf.set(it.url, path);
     specks += await cleanSticker(path);
@@ -131,10 +136,10 @@ async function fetchOrder(order) {
       await download(guideUrls[s], guide).catch(() => (guide = null));
     }
     const placements = order.items
-      .filter((it) => (it.sheet ?? 0) === s)
+      .filter((it) => (it.sheet ?? 0) === s && fileOf.has(it.url))
       .sort((a, b) => a.n - b.n)
-      .map((it) => ({ n: it.n, file: fileOf.get(it.url), x: it.x ?? null, y: it.y ?? null, w: it.w, h: it.h }));
-    sheets.push({ sheet: s + 1, design: sheetNames[s] ?? null, guide, stickers: placements.length, placements });
+      .map((it) => ({ n: it.n, file: fileOf.get(it.url), x: it.x ?? null, y: it.y ?? null, w: it.w, h: it.h, ...(it.backing ? { backing: true } : {}) }));
+    sheets.push({ sheet: s + 1, design: sheetNames[s] ?? null, guide, stickers: placements.filter((p) => !p.backing).length, placements });
   }
   const summary = {
     id: order.id,

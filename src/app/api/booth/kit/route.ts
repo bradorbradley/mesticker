@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { pageUrl, withQr } from "@/lib/sheet-qr";
 import { getPartyEvent } from "@/lib/party-events";
 import { claimCreation, countOrders, fillCreation, getCreation, guestByIdToken } from "@/lib/guests";
 import { deliverCreation } from "@/lib/guest-email";
@@ -99,7 +100,9 @@ async function queueOrder(order: OrderIn, kitUrl: string, guides: string[], item
   // no card payment: only a prepaid (free) event lets it print
   const verified = checkoutId ? await checkoutPaid(checkoutId, productId) : freeEventOrder || (await isFreeEvent());
   try {
-    await enqueue({ id, boothId: process.env.BOOTH_ID || "booth-1", productId, checkoutId, verified, kitUrl, guideUrl: guides[0] ?? null, guides, items, frame: okUrl(order.frame) ? order.frame : null });
+    // a party sheet's QR (on the backing) opens the guest's own page
+    const printItems = order.event ? await withQr(items, pageUrl(id)) : items;
+    await enqueue({ id, boothId: process.env.BOOTH_ID || "booth-1", productId, checkoutId, verified, kitUrl, guideUrl: guides[0] ?? null, guides, items: printItems, frame: okUrl(order.frame) ? order.frame : null });
     // a paid order on a station that's gone quiet: say so in the log (the station can't)
     if (verified) after(() => warnIfStationQuiet("paid order arrived"));
     return true;
