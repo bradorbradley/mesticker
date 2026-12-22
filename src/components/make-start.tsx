@@ -26,7 +26,7 @@ function shrink(file: File, max = 1280): Promise<string> {
 }
 
 /** Snap or upload: no choices to make, our look is picked for you. */
-export default function MakeStart() {
+export default function MakeStart({ signedIn }: { signedIn?: { name: string | null; email: string } | null } = {}) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -81,9 +81,15 @@ export default function MakeStart() {
         <ImagePlus size={19} /> Upload a photo
         <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => go(e.target.files?.[0])} />
       </label>
-      <p className="mt-3 text-center text-[13px] text-[#6B6580]">
-        Made stickers before? <Link href="/mine" className="font-bold text-[#C2185B]">Log in</Link>
-      </p>
+      {signedIn ? (
+        <p className="mt-3 text-center text-[13px] text-[#6B6580]">
+          Signed in as <b className="text-[#1E1B2E]">{signedIn.name?.split(" ")[0] || signedIn.email}</b>. No stickers on this account yet: your first selfie starts your page.
+        </p>
+      ) : (
+        <p className="mt-3 text-center text-[13px] text-[#6B6580]">
+          Made stickers before? <Link href="/mine" className="font-bold text-[#C2185B]">Log in</Link>
+        </p>
+      )}
     </main>
   );
 }
