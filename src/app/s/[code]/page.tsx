@@ -40,7 +40,7 @@ export default async function SharePage({ params }: { params: Promise<{ code: st
   const x = await load(code);
   if (!x) notFound();
   const device = orderFromKey((await cookies()).get("ms_me")?.value);
-  if (x.share.claimedAt && x.share.recipientOrder && device === x.share.recipientOrder) redirect(`/me/${meKey(x.share.recipientOrder)}?tab=create`);
+  if (x.share.claimedAt && x.share.recipientOrder && device === x.share.recipientOrder) redirect(`/me/${meKey(x.share.recipientOrder)}`);
   return (
     <ClaimSheet
       code={code}
