@@ -18,6 +18,8 @@ export async function DELETE() {
   const res = NextResponse.json({ ok: true });
   res.cookies.set(ME_COOKIE, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
   // and the Google sign-in
+  // the emailed start link (logged in with nothing made yet)
+  res.cookies.set("ms_acct", "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
   for (const c of ["__Secure-authjs.session-token", "authjs.session-token", "__Secure-next-auth.session-token", "next-auth.session-token"]) res.cookies.set(c, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
   return res;
 }

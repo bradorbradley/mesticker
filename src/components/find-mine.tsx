@@ -53,7 +53,8 @@ export default function FindMine({ emailReady = false }: { emailReady?: boolean 
       ) : sent ? (
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm">
           <p className="flex items-center gap-2 text-[17px] font-bold text-[#2E7D4F]"><Check size={20} /> Check your inbox</p>
-          <p className="mt-1 text-[15px] text-[#4A4560]">If we have stickers for {email.trim()}, we just emailed you a link to them. It can take a minute, and check your spam folder too.</p>
+          <p className="mt-1 text-[15px] text-[#4A4560]">We just emailed {email.trim()} a link: straight to your stickers, or, if there are none under that email yet, a link to make your first ones. It can take a minute, and check your spam folder too.</p>
+          <p className="mt-2 text-[14px] text-[#4A4560]">No stickers yet? <Link href="/make?new=1" className="font-bold text-[#C2185B]">Make your first one</Link></p>
           <button onClick={() => setSent(false)} className="mt-3 text-[14px] font-bold text-[#C2185B]">Use a different email</button>
         </div>
       ) : (

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { sendPageLink } from "@/lib/login-email";
+import { sendPageLink, sendStartLink } from "@/lib/login-email";
 import { validEmail } from "@/lib/guests";
 import { studioOn } from "@/lib/studio";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
   const key = process.env.RESEND_API_KEY;
   if (!key || !FROM()) return NextResponse.json({ error: "Email isn't set up yet, message us and we'll send your link" }, { status: 503 });
   if (!checkRateLimit(`me-email-login:${email.trim().toLowerCase()}`, 4, 3600_000).allowed) return NextResponse.json({ sent: true });
-  await sendPageLink(email);
+  // their page, or (no page yet) a link to start one under this email: the reply is the same either way
+  if (!(await sendPageLink(email).catch(() => false))) await sendStartLink(email).catch(() => false);
   return NextResponse.json({ sent: true });
 }
