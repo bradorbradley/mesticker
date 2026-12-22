@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { awaitingPayment, bumpOrder, claimNext, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
+import { awaitingPayment, bumpOrder, claimNext, openCount, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 import { logHealth, stationHealth } from "@/lib/station-health";
+import { queueIdle, readQueueState, settleQueue } from "@/lib/queue-signal";
 
 /**
  * Print queue for the booth's print station (the Mac next to the PixCut).
  * Auth: the station key (MCP_SECRET) as `Authorization: Bearer …` or `?key=…`.
  *
- *   GET  ?status=queued|printing|done|failed   → { orders }   (no status: latest 50)
+ *   GET  ?status=queued|printing|done|failed   → { orders, v }   (no status: latest 50)
+ *   GET  ?since=<v>  → { unchanged: true, v } when nothing in the queue changed since version v (no database)
  *   POST { action: "claim", boothId?, includeUnverified? } → { order | null }
  *   POST { action: "done" | "failed" | "requeue", id, error? } → { order }
  *   POST { action: "progress", id, stage: "preparing" | "printing" } → { ok }  (shown live on the guest's screen)
@@ -18,6 +20,9 @@ import { logHealth, stationHealth } from "@/lib/station-health";
  * (unpaid), and "claim" asks Stripe whether those have been paid since. It
  * only returns Stripe-verified orders, plus no-checkout ones (free mode / cash)
  * when includeUnverified is true, so a stranger posting kits can't burn paper.
+ *
+ * An idle station costs no database time: "claim" and "?since=" answer from the R2 marker
+ * (src/lib/queue-signal.ts) while nothing has changed, and the heartbeat is stored in R2.
  */
 
 export const dynamic = "force-dynamic";
@@ -38,7 +43,10 @@ export async function GET(request: NextRequest) {
   const status = request.nextUrl.searchParams.get("status") as QueueStatus | null;
   if (status && !STATUSES.includes(status)) return NextResponse.json({ error: "Bad status" }, { status: 400 });
   try {
-    return NextResponse.json({ orders: await listOrders(status ?? undefined) });
+    const st = await readQueueState();
+    const since = request.nextUrl.searchParams.get("since");
+    if (st && since && since === st.v) return NextResponse.json({ unchanged: true, v: st.v });
+    return NextResponse.json({ orders: await listOrders(status ?? undefined), ...(st ? { v: st.v } : {}) });
   } catch (e) {
     console.error("[booth/queue] list failed:", e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "Queue failed" }, { status: 500 });
@@ -53,10 +61,16 @@ export async function POST(request: NextRequest) {
     const action = String(body.action ?? "");
     if (action === "claim") {
       const boothId = body.boothId ? String(body.boothId) : null;
+      // nothing has been added or changed since the last empty check: answer without the database
+      const st = await readQueueState();
+      if (queueIdle(st)) return NextResponse.json({ order: null, idle: true });
       // orders sent before payment: ask Stripe whether they've been paid since
       const pending = await awaitingPayment();
       await Promise.all(pending.map(async (o) => o.checkoutId && (await checkoutPaid(o.checkoutId, o.productId)) && markVerified(o.id)));
-      return NextResponse.json({ order: await claimNext(boothId, body.includeUnverified === true) });
+      const order = await claimNext(boothId, body.includeUnverified === true);
+      // empty-handed: note how many could still print, so the next claims can skip the database while it's 0
+      if (!order && st) await settleQueue(st.v, await openCount());
+      return NextResponse.json({ order });
     }
     if (action === "progress") {
       const stage = String(body.stage ?? "") as QueueStage;
@@ -77,7 +91,7 @@ export async function POST(request: NextRequest) {
       if (!body.id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
       return NextResponse.json({ ok: await bumpOrder(String(body.id)) });
     }
-    // the station's heartbeat (every few seconds): what it sees right now
+    // the station's heartbeat: what it sees right now (kept in R2, not the database)
     if (action === "report") {
       const r = body.report ?? {};
       const prev = await loadStationReport().catch(() => null);
@@ -97,15 +111,15 @@ export async function POST(request: NextRequest) {
         supplies: String(r.supplies ?? "").slice(0, 500),
       };
       await saveStationReport(report);
-      // the floor's health in the runtime log: once a minute, and right away when the station's state changes
+      // the floor's health in the runtime log, only when the station's state changes (the health check reads the
+      // database's queue counts, so a once-a-minute log would keep it awake)
       const changed = !prev
         || prev.connected !== report.connected
         || prev.printer !== report.printer
         || prev.auto !== report.auto
         || prev.alerts.join() !== report.alerts.join()
         || (prev.current?.id ?? "") !== (report.current?.id ?? "");
-      const newMinute = !prev || Math.floor(Date.parse(prev.at) / 60_000) !== Math.floor(Date.parse(report.at) / 60_000);
-      if (changed || newMinute) after(() => stationHealth().then((h) => logHealth(h, changed ? "station changed" : "heartbeat")).catch(() => {}));
+      if (changed) after(() => stationHealth().then((h) => logHealth(h, "station changed")).catch(() => {}));
       return NextResponse.json({ ok: true });
     }
     // the station asks before each sheet: still mine to print?

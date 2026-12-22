@@ -1,5 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { getDb, dbOn } from "@/lib/db";
+import { bumpQueue, readDoc, writeDoc } from "@/lib/queue-signal";
+import { r2On } from "@/lib/r2";
 
 /**
  * Booth print queue. Every paid booth order lands here (enqueued by
@@ -57,6 +59,8 @@ export interface QueueOrder {
   stageAt: string | null;
   /** printed trim under the stickers (event sheets) */
   frame?: string | null;
+  /** sheets in the order (slim lists, where items are left out) */
+  sheets?: number;
 }
 
 export const STALE_MINUTES = 15;
@@ -137,7 +141,8 @@ function fromRow(r: Row): QueueOrder {
     kitUrl: String(r.kit_url),
     guideUrl: (r.guide_url as string) ?? null,
     guides: ((typeof r.guides === "string" ? JSON.parse(r.guides) : r.guides) as string[] | null) ?? (r.guide_url ? [String(r.guide_url)] : []),
-    items: (typeof r.items === "string" ? JSON.parse(r.items) : r.items) as QueueItem[],
+    // a slim list (listOrders) leaves out the sticker placements: they're only needed to print
+    items: ((typeof r.items === "string" ? JSON.parse(r.items) : r.items) as QueueItem[] | undefined) ?? [],
     attempts: Number(r.attempts) || 0,
     error: (r.error as string) ?? null,
     createdAt: iso(r.created_at)!,
@@ -146,6 +151,7 @@ function fromRow(r: Row): QueueOrder {
     stage: (r.stage as QueueStage) ?? null,
     stageAt: iso(r.stage_at),
     frame: (r.frame as string) ?? null,
+    ...(r.sheet_count != null ? { sheets: Number(r.sheet_count) } : {}),
   };
 }
 
@@ -182,6 +188,7 @@ export async function enqueue(o: Pick<QueueOrder, "id" | "boothId" | "productId"
       items = CASE WHEN booth_queue.status = 'queued' THEN EXCLUDED.items ELSE booth_queue.items END,
       frame = COALESCE(EXCLUDED.frame, booth_queue.frame)
   `;
+  await bumpQueue();
 }
 
 /** Queued orders with a Stripe checkout that isn't confirmed paid yet (last 2 hours). */
@@ -206,6 +213,7 @@ export async function markVerified(id: string) {
     return;
   }
   await getDb()`UPDATE booth_queue SET verified = TRUE WHERE id = ${id}`;
+  await bumpQueue();
 }
 
 /** One order by id. */
@@ -216,7 +224,11 @@ export async function getOrder(id: string): Promise<QueueOrder | null> {
   return rows.length ? fromRow(rows[0] as Row) : null;
 }
 
-/** Orders, oldest first. */
+/**
+ * Orders, oldest first (no status: newest 50). Slim: everything but the sticker placements and guide
+ * images (items, guides), which are most of a row's size and only needed to print (claim/getOrder
+ * return them). A list polled every few seconds with them was the database's biggest download.
+ */
 export async function listOrders(status?: QueueStatus, limit = 50): Promise<QueueOrder[]> {
   if (inMemory()) {
     return [...memory().values()]
@@ -226,8 +238,8 @@ export async function listOrders(status?: QueueStatus, limit = 50): Promise<Queu
   }
   await ensureTable();
   const rows = status
-    ? await getDb()`SELECT * FROM booth_queue WHERE status = ${status} ORDER BY created_at LIMIT ${limit}`
-    : await getDb()`SELECT * FROM booth_queue ORDER BY created_at DESC LIMIT ${limit}`;
+    ? await getDb()`SELECT id, booth_id, product_id, checkout_id, verified, status, kit_url, COALESCE(guides->>0, guide_url) AS guide_url, attempts, error, created_at, claimed_at, done_at, stage, stage_at, frame, GREATEST(COALESCE(jsonb_array_length(guides), 0), (SELECT COALESCE(MAX((it->>'sheet')::int), 0) + 1 FROM jsonb_array_elements(COALESCE(items, '[]'::jsonb)) it), 1) AS sheet_count FROM booth_queue WHERE status = ${status} ORDER BY created_at LIMIT ${limit}`
+    : await getDb()`SELECT id, booth_id, product_id, checkout_id, verified, status, kit_url, COALESCE(guides->>0, guide_url) AS guide_url, attempts, error, created_at, claimed_at, done_at, stage, stage_at, frame, GREATEST(COALESCE(jsonb_array_length(guides), 0), (SELECT COALESCE(MAX((it->>'sheet')::int), 0) + 1 FROM jsonb_array_elements(COALESCE(items, '[]'::jsonb)) it), 1) AS sheet_count FROM booth_queue ORDER BY created_at DESC LIMIT ${limit}`;
   return (rows as Row[]).map(fromRow);
 }
 
@@ -262,7 +274,22 @@ export async function claimNext(boothId: string | null, includeUnverified: boole
     )
     RETURNING *
   `;
+  if (rows.length) await bumpQueue();
   return rows.length ? fromRow(rows[0] as Row) : null;
+}
+
+/**
+ * Orders that could still print (the idle marker, src/lib/queue-signal.ts): waiting ones from the
+ * last day that are paid, free, or a checkout still being paid; and ones being printed right now.
+ */
+export async function openCount(): Promise<number> {
+  if (inMemory()) return [...memory().values()].filter((o) => o.status === "queued" || o.status === "printing").length;
+  await ensureTable();
+  const [r] = await getDb()`
+    SELECT COUNT(*)::int AS n FROM booth_queue
+    WHERE (status = 'queued' AND created_at > NOW() - INTERVAL '1 day' AND (verified OR checkout_id IS NULL OR created_at > NOW() - INTERVAL '2 hours'))
+       OR (status = 'printing' AND claimed_at > NOW() - INTERVAL '2 hours')`;
+  return Number(r?.n ?? 0);
 }
 
 /** Station reports back: done, failed (with why), or put it back in line. */
@@ -285,6 +312,7 @@ export async function finish(id: string, outcome: "done" | "failed" | "requeue",
     WHERE id = ${id}
     RETURNING *
   `;
+  if (rows.length) await bumpQueue();
   return rows.length ? fromRow(rows[0] as Row) : null;
 }
 
@@ -304,6 +332,7 @@ export async function setStage(id: string, stage: QueueStage, detail: string | n
     WHERE id = ${id} AND status = 'printing'
     RETURNING id
   `;
+  if (rows.length) await bumpQueue();
   return rows.length > 0;
 }
 
@@ -406,6 +435,7 @@ export async function bumpOrder(id: string): Promise<boolean> {
   const rows = await getDb()`
     UPDATE booth_queue SET created_at = COALESCE((SELECT MIN(created_at) FROM booth_queue WHERE status = 'queued'), NOW()) - INTERVAL '1 second'
     WHERE id = ${id} AND status = 'queued' RETURNING id`;
+  if (rows.length) await bumpQueue();
   return rows.length > 0;
 }
 
@@ -436,11 +466,14 @@ const stationMem = () => {
   const g = globalThis as { __station?: StationReport | null };
   return g;
 };
+// the heartbeat lives in R2 when it's set up (a write every few seconds must not keep Postgres awake)
+const STATION_KEY = "sys/station.json";
 export async function saveStationReport(r: StationReport) {
   if (inMemory()) {
     stationMem().__station = r;
     return;
   }
+  if (r2On()) return writeDoc(STATION_KEY, r);
   stationTable ??= getDb()`CREATE TABLE IF NOT EXISTS booth_station (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`.catch((e) => {
     stationTable = null;
     throw e;
@@ -452,6 +485,10 @@ export async function saveStationReport(r: StationReport) {
 export async function loadStationReport(): Promise<(StationReport & { secondsAgo: number }) | null> {
   if (inMemory()) {
     const r = stationMem().__station;
+    return r ? { ...r, secondsAgo: Math.round((Date.now() - Date.parse(r.at)) / 1000) } : null;
+  }
+  if (r2On()) {
+    const r = await readDoc<StationReport>(STATION_KEY);
     return r ? { ...r, secondsAgo: Math.round((Date.now() - Date.parse(r.at)) / 1000) } : null;
   }
   stationTable ??= getDb()`CREATE TABLE IF NOT EXISTS booth_station (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`.catch((e) => {

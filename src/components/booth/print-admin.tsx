@@ -9,6 +9,7 @@
  * instead of in another tab: a tab in the background gets suspended and stops printing.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuietPoll } from "@/lib/use-quiet-poll";
 import * as usb from "../../../hardware/station/pixcut/webusb.mjs";
 import * as ble from "../../../hardware/station/pixcut/ble.mjs";
 import * as fast from "../../../hardware/station/pixcut/stream.mjs";
@@ -33,9 +34,10 @@ const KEY = "mesticker-station-key";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * How often the station talks to the database. Busy: every few seconds. Quiet for a while: less
- * often. Quiet for hours (left open overnight): every 6 minutes, long enough for the database to
- * go to sleep, so the free plan's hours aren't spent on an empty room. A tap on the page wakes it.
+ * How often the station checks the queue. Busy (an order in the last 10 minutes, or a tap): every
+ * few seconds. Otherwise once a minute. These checks are answered from a small marker in R2 while
+ * nothing changes (see src/lib/queue-signal.ts), so an idle station never wakes the database; the
+ * full list is fetched only when the marker moves, or every 30 minutes as a safety net.
  */
 let lastActivity = Date.now();
 const markActive = () => {
@@ -43,9 +45,8 @@ const markActive = () => {
 };
 function paceMs() {
   const idle = Date.now() - lastActivity;
-  if (idle < 20 * 60_000) return 3000;
-  if (idle < 2 * 3600_000) return 30_000;
-  return 6 * 60_000;
+  if (idle < 10 * 60_000) return 3000;
+  return 60_000;
 }
 /** a sleep that ends early when someone taps the page (so a woken station answers at once) */
 const nap = (ms: number) =>
@@ -68,7 +69,7 @@ const printedSheets = (id: string): number[] => {
     return [];
   }
 };
-const sheetsOf = (o: QueueOrder) => Math.max(o.guides.length, ...o.items.map((it) => (it.sheet ?? 0) + 1), 1);
+const sheetsOf = (o: QueueOrder) => Math.max(o.sheets ?? 0, o.guides.length, ...o.items.map((it) => (it.sheet ?? 0) + 1), 1);
 const ago = (iso: string | null) => {
   if (!iso) return "";
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
@@ -83,6 +84,9 @@ export default function PrintAdmin() {
   const [can, setCan] = useState({ usb: false, ble: false, fast: false });
   const [link, setLink] = useState<Link | null>(null);
   const lastEventCheck = useRef(0);
+  /** the queue version the shown list was fetched at, and when (see the loop) */
+  const listV = useRef("");
+  const listedAt = useRef(0);
   /** what the printer says about its ribbon and paper, asked once per connection (shown here and in the heartbeat) */
   const [supplies, setSupplies] = useState("");
   /** orders handed over by a booth tab in this browser (no database): printed like queued ones */
@@ -402,14 +406,26 @@ export default function PrintAdmin() {
         return false;
       }
     };
+    // the station's report goes out when something in it changed, or every 2 minutes to say it's alive
+    let lastSent = "";
+    let lastAt = 0;
     const beat = () => {
-      if (isStation()) queue({ action: "report", report: reportRef.current() }).catch(() => {});
+      if (isStation()) {
+        const report = reportRef.current();
+        const { nextBeat: _n, ...rest } = report as { nextBeat?: number };
+        void _n;
+        const sig = JSON.stringify(rest);
+        if (sig === lastSent && Date.now() - lastAt < 120_000) return;
+        lastSent = sig;
+        lastAt = Date.now();
+        queue({ action: "report", report }).catch(() => {});
+      }
       else
         api("/api/booth/queue?station=1")
           .then((d: { station?: Remote | null }) => setRemote(d.station ?? null))
           .catch(() => {});
     };
-    // every 15 s while busy, then the same slow pace as the loop (the report says when the next one is due)
+    // looked at every 15 s while busy, then once a minute; sent only when it changed or every 2 minutes
     let stop = false;
     (async () => {
       while (!stop) {
@@ -486,14 +502,20 @@ export default function PrintAdmin() {
     (async () => {
       while (alive) {
         try {
-          const { orders } = await api("/api/booth/queue");
-          if (alive) {
-            setOrders(orders);
-            setQueueError("");
+          // the full list only when the queue changed (or every 30 minutes); otherwise the server answers
+          // "unchanged" from R2 without touching the database
+          const stale = Date.now() - listedAt.current > 30 * 60_000;
+          const res = await api(`/api/booth/queue${listV.current && !stale ? `?since=${encodeURIComponent(listV.current)}` : ""}`);
+          if (!res.unchanged) {
+            const orders = res.orders as QueueOrder[];
+            listV.current = typeof res.v === "string" ? res.v : "";
+            listedAt.current = Date.now();
+            if (alive) setOrders(orders);
+            // anything waiting, printing or finished in the last 10 minutes counts as a busy room
+            const recent = Date.now() - 10 * 60_000;
+            if (orders.some((o) => o.status === "queued" || o.status === "printing" || Date.parse(o.doneAt ?? o.claimedAt ?? o.createdAt) > recent)) markActive();
           }
-          // anything waiting, printing or finished in the last 20 minutes counts as a busy room
-          const recent = Date.now() - 20 * 60_000;
-          if ((orders as QueueOrder[]).some((o) => o.status === "queued" || o.status === "printing" || Date.parse(o.doneAt ?? o.claimedAt ?? o.createdAt) > recent)) markActive();
+          if (alive) setQueueError("");
           if (Date.now() - lastEventCheck.current > 60_000) {
             lastEventCheck.current = Date.now();
             const ev = await fetch("/api/booth/event", { cache: "no-store" }).then((r) => r.json());
@@ -595,7 +617,7 @@ export default function PrintAdmin() {
   }
 
   const waiting = orders.filter((o) => o.status === "queued" && o.id !== current?.id && o.verified);
-  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, supplies, log: log.slice(0, 15), nextBeat: Math.round(Math.max(15_000, paceMs()) / 1000) });
+  reportRef.current = () => ({ connected: !!link, kind: link?.kind ?? null, printer: link ? printerLine : "Not connected", alerts: alertsRef.current, auto, current: current && { id: current.id, sheet: current.sheet, sheets: current.sheets, text: current.text }, waiting: waiting.length, printedThisSession: printedCount.current, supplies, log: log.slice(0, 15), nextBeat: 120 });
   // one plain sentence about what's going on, big and colored
   const remoteLive = !link && !!remote?.connected && (remote.secondsAgo ?? 999) < Math.max(40, (remote.nextBeat ?? 0) + 60);
   const banner = remoteLive && remote
@@ -822,11 +844,7 @@ function GuestsPanel({ api, say }: { api: (path: string, init?: RequestInit) => 
       /* shown as nothing */
     }
   }, [api]);
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
-  }, [load]);
+  useQuietPoll(load, 30000);
 
   async function download() {
     const key = localStorage.getItem(KEY) ?? "";

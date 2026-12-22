@@ -167,13 +167,13 @@ export async function listSheets(o: { person?: string | null; query?: string | n
   // party sheets
   {
     const rows = orderIds
-      ? await sql`SELECT * FROM guest_creations WHERE order_id = ANY(${orderIds}) AND NOT COALESCE(page_hidden, FALSE) ORDER BY created_at DESC`
+      ? await sql`SELECT order_id, page_label, event, guest_id, sheets, sticker_url, created_at FROM guest_creations WHERE order_id = ANY(${orderIds}) AND NOT COALESCE(page_hidden, FALSE) ORDER BY created_at DESC`
       : q || ev
-        ? await sql`SELECT gc.* FROM guest_creations gc LEFT JOIN event_guests g ON g.id = gc.guest_id
+        ? await sql`SELECT gc.order_id, gc.page_label, gc.event, gc.guest_id, gc.sheets, gc.sticker_url, gc.created_at FROM guest_creations gc LEFT JOIN event_guests g ON g.id = gc.guest_id
             WHERE NOT COALESCE(gc.page_hidden, FALSE) AND jsonb_array_length(gc.sheets) > 0
               AND (${pat}::text IS NULL OR gc.page_label ILIKE ${pat} OR gc.event ILIKE ${pat} OR g.name ILIKE ${pat})
             ORDER BY gc.created_at DESC LIMIT ${limit}`
-        : await sql`SELECT * FROM guest_creations WHERE jsonb_array_length(sheets) > 0 ORDER BY created_at DESC LIMIT ${limit}`;
+        : await sql`SELECT order_id, page_label, event, guest_id, sheets, sticker_url, created_at FROM guest_creations WHERE jsonb_array_length(sheets) > 0 ORDER BY created_at DESC LIMIT ${limit}`;
     for (const r of rows) {
       const evName = eventName(r.event);
       const title = (r.page_label as string) || evName;
@@ -197,10 +197,10 @@ export async function listSheets(o: { person?: string | null; query?: string | n
   // sheets on people's pages (active version of each)
   if (!ev) {
     const rows = owners
-      ? await sql`SELECT * FROM studio_sheets WHERE guest_id = ANY(${owners}) AND NOT hidden AND active AND hero IS NOT NULL
+      ? await sql`SELECT id, label, title, look, theme, guest_id, created_at, sheet_url, hero, order_id FROM studio_sheets WHERE guest_id = ANY(${owners}) AND NOT hidden AND active AND hero IS NOT NULL
           AND (${pat}::text IS NULL OR label ILIKE ${pat} OR title ILIKE ${pat} OR look ILIKE ${pat} OR theme ILIKE ${pat} OR prompt_idea ILIKE ${pat} OR ideas::text ILIKE ${pat})
           ORDER BY created_at DESC LIMIT ${limit}`
-      : await sql`SELECT * FROM studio_sheets WHERE NOT hidden AND active AND hero IS NOT NULL
+      : await sql`SELECT id, label, title, look, theme, guest_id, created_at, sheet_url, hero, order_id FROM studio_sheets WHERE NOT hidden AND active AND hero IS NOT NULL
           AND (${pat}::text IS NULL OR label ILIKE ${pat} OR title ILIKE ${pat} OR look ILIKE ${pat} OR theme ILIKE ${pat} OR prompt_idea ILIKE ${pat} OR ideas::text ILIKE ${pat})
           ORDER BY created_at DESC LIMIT ${limit}`;
     for (const r of rows) {
