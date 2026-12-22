@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     const emailed = await sendPageLink(r.email, { heading: "A new sticker sheet for you 🎉", intro: "Someone sent you a sticker sheet. It's on your MeSticker page now, ready to change, remix or order." }).catch(() => false);
     return NextResponse.json({ existing: true, emailed });
   }
-  const res = NextResponse.json({ url: `${r.url}?tab=create` });
+  const res = NextResponse.json({ url: r.url }); // opens on their new sheet (?tab=create would open the camera)
   res.cookies.set("ms_me", r.key, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
   return res;
 }
