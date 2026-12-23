@@ -82,6 +82,8 @@ export default function EventAlbum({ name, when, hosts, entries, owner, viewer =
     if (mine(e)) window.location.href = `/me/${viewer!.key}`;
     else if (!viewer) setNudge(e.name ?? "you");
   };
+  // photos that no longer load show the camera tile instead of a broken image
+  const [broken, setBroken] = useState<Set<string>>(new Set());
   // one spot per person in the event photo (their latest cartoon); every creation in the gallery
   const classmates = useMemo(() => {
     const byName = new Map<string, AlbumEntry>();
@@ -160,11 +162,14 @@ export default function EventAlbum({ name, when, hosts, entries, owner, viewer =
             {gallery.map((e) => (
               <figure key={e.orderId} onClick={() => tap(e)} className={`cursor-pointer overflow-hidden rounded-3xl bg-white shadow-md ${mine(e) ? "ring-4 ring-[#d4a24c]" : ""}`}>
                 <div className="grid grid-cols-2">
-                  {e.photoUrl ? (
+                  {e.photoUrl && !broken.has(e.orderId) ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={e.photoUrl} alt="" loading="lazy" className="aspect-square h-full w-full object-cover" />
+                    <img src={e.photoUrl} alt="" loading="lazy" onError={() => setBroken((b) => new Set(b).add(e.orderId))} className="aspect-square h-full w-full object-cover" />
                   ) : (
-                    <div className="flex aspect-square items-center justify-center bg-[#f3dcb0] text-3xl">📸</div>
+                    <div className="flex aspect-square flex-col items-center justify-center gap-1 bg-[#f3dcb0] px-3 text-center">
+                      <span className="text-3xl">📸</span>
+                      {!viewer && !owner && <span className="text-sm font-semibold text-[#7a4a40]">Log in to see the real photo</span>}
+                    </div>
                   )}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={e.stickerUrl} alt="" loading="lazy" className="aspect-square h-full w-full bg-[#fff8ea] object-contain p-2" />

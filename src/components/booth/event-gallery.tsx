@@ -18,12 +18,13 @@ export default async function EventGallery({ event }: { event: PartyEvent }) {
   const key = jar.get("ms_me")?.value ?? null;
   const orderId = orderFromKey(key);
   const viewer = key && orderId ? { key, orderId } : null;
+  // real photos are only sent to someone logged in; everyone else gets the cartoons
   return (
     <EventAlbum
       name={event.name}
       when={event.when ?? null}
-      hosts={(event.look?.hosts ?? []).map((h) => ({ name: h.name, img: h.cut ?? h.img, photo: h.photo }))}
-      entries={entries}
+      hosts={(event.look?.hosts ?? []).map((h) => ({ name: h.name, img: h.cut ?? h.img, photo: viewer ? h.photo : undefined }))}
+      entries={viewer ? entries : entries.map((e) => ({ ...e, photoUrl: null }))}
       owner={false}
       viewer={viewer}
     />
