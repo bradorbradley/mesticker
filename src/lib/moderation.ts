@@ -67,3 +67,9 @@ export async function moderatePrompt(prompt: string): Promise<ModerationResult> 
 
   return { allowed: true };
 }
+
+// characters, franchises, brands, teams and celebrities the image model refuses (and we can't print)
+const NAMES =
+  /\b(wonder ?woman|super ?man|super ?girl|bat ?man|bat ?girl|spider[- ]?(man|woman)|iron ?man|captain (america|marvel)|hulk|thor|black panther|black widow|avengers?|marvel|dc comics|justice league|disney|mickey|minnie|donald duck|elsa|anna and elsa|frozen|moana|encanto|pixar|toy story|buzz lightyear|star wars|darth vader|yoda|jedi|sith|light ?sabers?|harry potter|hogwarts|gryffindor|pok[eé]mon|pikachu|super mario|mario bros|luigi|nintendo|zelda|sonic the hedgehog|barbie|simpsons?|spongebob|bluey|paw patrol|peppa pig|hello kitty|sanrio|lego|minecraft|fortnite|roblox|nfl|nba|mlb|nhl|mets|yankees|dodgers|lakers|nike|adidas|coca[- ]?cola|taylor swift|beyonc[eé]|elvis|beatles|michael jackson|austin powers|ninja turtles?|transformers|scooby[- ]?doo|shrek|minions?|grinch|snoopy|garfield|care bears?|my little pony|power rangers)\b/i;
+/** The first such name in a text, or null. */
+export const nameIn = (t: string) => t.match(NAMES)?.[0] ?? null;

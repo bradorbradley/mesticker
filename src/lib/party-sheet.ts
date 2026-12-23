@@ -94,17 +94,24 @@ export async function partyTag(theme: PartyTheme): Promise<Buffer> {
 
 const ART_MODEL = "gemini-3-pro-image";
 
+/** Google out of credit: don't ask it again for an hour (per server instance). */
+let geminiOffUntil = 0;
+
 /** One piece of art (title logo or decor) as a trimmed transparent PNG. */
 export async function drawArt(prompt: string, aspect: string): Promise<Buffer> {
   // Gemini draws the nicest lettering; OpenAI is the fallback (and the only one when Google is out of credit)
   let img: string | null = null;
-  if (hasGemini()) {
+  if (hasGemini() && Date.now() > geminiOffUntil) {
     for (const model of [ART_MODEL, undefined]) {
       try {
         img = await generateScene(prompt, [], aspect, model);
         break;
       } catch (e) {
         console.warn(`[party-sheet] Gemini ${model ?? "default"} failed:`, e instanceof Error ? e.message : e);
+        if (/credits? (are|is) depleted|prepayment|billing/i.test(e instanceof Error ? e.message : "")) {
+          geminiOffUntil = Date.now() + 3600_000;
+          break;
+        }
       }
     }
   }

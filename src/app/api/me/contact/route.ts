@@ -9,7 +9,6 @@ import { linkOwner } from "@/lib/studio-guest";
 import { studioSheets } from "@/lib/studio";
 import { sheetsExtras } from "@/lib/me-account";
 import { warmTitle } from "@/lib/party-studio";
-import { DEFAULT_STYLE_ID, styleById } from "@/lib/sticker-styles";
 
 /** Their name just arrived (usually while the first sheet is drawing): letter it now, so laying out the sheet doesn't wait for it. */
 async function warmName(k: unknown, name: string) {
@@ -17,13 +16,14 @@ async function warmName(k: unknown, name: string) {
   if (!first) return;
   const o = await linkOwner(k);
   const themes = new Set<string>();
-  if (!("error" in o)) {
+  // the sheet may not exist yet, or may still be waiting for its theme (read from the photo): give it a few seconds
+  for (let n = 0; n < 8 && !themes.size; n++) {
+    if (n) await new Promise((r) => setTimeout(r, 2000));
+    if ("error" in o) return;
     const open = (await studioSheets(o.ownerId, o.orderId).catch(() => [])).filter((s) => !s.sheetUrl).slice(0, 3);
     const x = await sheetsExtras(open.map((s) => s.id)).catch(() => new Map());
     open.forEach((s) => { const t = x.get(s.id)?.theme; if (t) themes.add(t); });
   }
-  // the sheet may not exist yet (the name can beat it): the default look's trim is the likely one
-  if (!themes.size) themes.add(styleById(DEFAULT_STYLE_ID)?.theme ?? "classic");
   await Promise.all([...themes].map((t) => warmTitle(first, t).catch(() => {})));
 }
 
