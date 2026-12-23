@@ -88,7 +88,7 @@ export default function MyOrderStickers({ id }: { id: string }) {
           {status && <p className="t-body">{status}</p>}
           {files.event && (
             <a className="btn btn-soft" href={`/booth/album/${files.event}?o=${encodeURIComponent(id)}`}>
-              🎓 Class photo &amp; gallery
+              📸 Event photo &amp; gallery
             </a>
           )}
           {files.sheet && (
