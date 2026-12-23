@@ -1,3 +1,4 @@
+import { pageUrl as friendlyPageUrl } from "@/lib/page-slug";
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { designAuthorized } from "@/lib/design-studio-auth";
@@ -11,7 +12,6 @@ import { enqueue, type QueueItem } from "@/lib/booth-queue";
 import type { LayoutId } from "@/lib/sheet-layouts";
 import { giveToGuest, inviteCaption, makeInvite } from "@/lib/invites";
 import { giftForProject, giftStillFree } from "@/lib/gifts";
-import { meKey } from "@/lib/me-link";
 import { setSheetHidden, sheetById } from "@/lib/studio";
 import { sheetExtras } from "@/lib/me-account";
 import { pageUrl, setQrOn, qrOn, withQr } from "@/lib/sheet-qr";
@@ -274,7 +274,7 @@ export async function POST(req: NextRequest) {
       case "inviteInfo": {
         const g = await giftForProject(pid);
         if (!g) return NextResponse.json({ invite: null });
-        const url = `https://mesticker.fun/me/${meKey(g.orderId)}`;
+        const url = await friendlyPageUrl(g.orderId, g.name);
         const free = await giftStillFree(g);
         return NextResponse.json({ invite: { url, name: g.name, from: g.from, videoUrl: g.videoUrl, free, caption: inviteCaption({ name: g.name ?? "", url, free, video: !!g.videoUrl }) } });
       }

@@ -1,5 +1,6 @@
+import { pageUrl } from "@/lib/page-slug";
 import { NextRequest, NextResponse, after } from "next/server";
-import { orderFromKey, meKey } from "@/lib/me-link";
+import { orderFromKey } from "@/lib/me-link";
 import { getCreation, validEmail } from "@/lib/guests";
 import { checkLoginCode, cleanHandle, joinPhoneAccount, newLoginCode, saveContact, tagOrdersInstagram } from "@/lib/me-account";
 import { normalizePhone, sendSms, smsOn } from "@/lib/sms";
@@ -57,6 +58,6 @@ export async function POST(req: NextRequest) {
   if (instagram) await tagOrdersInstagram([r.guest.id, `order:${orderId}`], orderId, instagram).catch(() => {});
   let codeSent = false;
   if (r.phoneTaken && phone && smsOn()) codeSent = await sendSms(phone, `Your MeSticker code: ${await newLoginCode(phone)}`);
-  else if (phone && !r.phoneTaken && smsOn()) await sendSms(phone, `Your MeSticker stickers are saved! See them, make more and order sheets here: https://mesticker.fun/me/${meKey(orderId)}  Reply STOP to opt out.`);
+  else if (phone && !r.phoneTaken && smsOn()) await sendSms(phone, `Your MeSticker stickers are saved! See them, make more and order sheets here: ${await pageUrl(orderId, b.name ?? null)}  Reply STOP to opt out.`);
   return NextResponse.json({ ok: true, name: r.guest.name, phoneTaken: r.phoneTaken, codeSent });
 }

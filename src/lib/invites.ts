@@ -1,3 +1,4 @@
+import { pageUrl } from "@/lib/page-slug";
 import { randomUUID } from "node:crypto";
 import { getProject, photosById } from "@/lib/design-studio";
 import { claimCreation, fillCreation, getCreation } from "@/lib/guests";
@@ -5,7 +6,6 @@ import { orderFromKey } from "@/lib/me-link";
 import { setSheetExtras } from "@/lib/me-account";
 import { insertMadeSheet, setSheetFinal, upsertProjectSheet } from "@/lib/studio";
 import { createFreeSheetCode, giftForProject, giftStillFree, saveGift } from "@/lib/gifts";
-import { meKey } from "@/lib/me-link";
 import { perSheet } from "@/lib/studio-price";
 
 /**
@@ -89,7 +89,7 @@ export async function makeInvite(input: InviteInput): Promise<Invite> {
     else ({ promoId, code } = await createFreeSheetCode(name, perSheet(1)));
   }
   await saveGift({ orderId, name, from, promoId, code, projectId: p.id, sheetId, frame: p.frame, videoUrl });
-  const url = `https://mesticker.fun/me/${meKey(orderId)}`;
+  const url = await pageUrl(orderId, name);
   return { url, caption: inviteCaption({ name, url, free: !!code, video: !!videoUrl }), code, reused: !!had?.sheetId, sheetId };
 }
 
@@ -114,5 +114,5 @@ export async function giveToGuest(o: { projectId: number; to: string; label?: st
   const r = await upsertProjectSheet({ ownerId: creation.guestId ?? `order:${orderId}`, orderId, projectId: p.id, label, photoUrl: photo?.url ?? stickers[0], hero: stickers[0], poses: stickers.slice(1), sheetUrl: p.sheetUrl, items: p.items });
   // its trim prints with it; no theme, so the page never re-letters the owner's title
   await setSheetExtras(r.id, { frame: p.frame ?? null, title: p.opts.title?.trim() || null });
-  return { sheetId: r.id, created: r.created, url: `https://mesticker.fun/me/${meKey(orderId)}` };
+  return { sheetId: r.id, created: r.created, url: await pageUrl(orderId) };
 }
