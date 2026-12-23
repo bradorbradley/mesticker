@@ -11,7 +11,7 @@ import { moderatePrompt, nameIn } from "@/lib/moderation";
  */
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "" });
-const MODEL = process.env.SCENE_MODEL || "gpt-4.1-mini";
+const MODEL = process.env.SCENE_MODEL || "gpt-4.1";
 
 export interface SceneConcept { theme: PartyTheme; /** theme as stored on the sheet */ stored: string; decor: [string, string]; poses: string[] }
 
@@ -51,7 +51,7 @@ async function design(from: "photo" | "words", input: string, opts: { poses: boo
   });
   const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as Record<string, unknown>;
   const decor = Array.isArray(j.decor) ? j.decor.filter(isStr).map((d) => d.trim().slice(0, 90)) : [];
-  const poses = Array.isArray(j.poses) ? j.poses.filter(isStr).map((p) => p.trim().replace(/[.\s]+$/, "").slice(0, 160)).filter((p) => !nameIn(p)).slice(0, 11) : [];
+  const poses = Array.isArray(j.poses) ? j.poses.filter(isStr).map((p) => p.trim().replace(/[.\s]+$/, "").slice(0, 160)).filter((p) => !nameIn(p) && !/\b(invisible|imaginary|pretend(ing|s)?)\b/i.test(p)).slice(0, 11) : [];
   if (decor.length < 2) return null;
   const theme = sceneTheme({
     name: j.name, logo: j.logo, palette: j.palette, decor: [decor[0], decor[1]],
