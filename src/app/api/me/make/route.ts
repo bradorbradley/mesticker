@@ -13,6 +13,7 @@ import { uploadImage } from "@/lib/storage";
 import { getGuest } from "@/lib/guests";
 import { countPeople, describeOutfit, styleRecipe } from "@/lib/vision";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
+import { makeOnce } from "@/lib/make-once";
 
 export const maxDuration = 120;
 
@@ -29,7 +30,10 @@ const GENERIC_POSES = [
  *        photoUrl?: one of theirs, title?: name on the sheet } → { sheet, left, style? }
  * Their first sheet needs nothing; after that they need a phone or email on the account.
  */
-export async function POST(req: NextRequest) {
+/** Asked twice for the same drawing (a dropped connection, a reloaded page): drawn, and counted, once. */
+export const POST = (req: NextRequest) => makeOnce(req, draw);
+
+async function draw(req: NextRequest): Promise<NextResponse> {
   if (!studioOn()) return NextResponse.json({ error: "Not available right now" }, { status: 503 });
   if (!checkRateLimit(`me-make:${getClientIP(req)}`, 20, 3600_000).allowed) return NextResponse.json({ error: "Too many tries, take a break and come back" }, { status: 429 });
   const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string; versionOf?: number; feedback?: string };

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { LoaderCircle, LogOut, ShoppingBag } from "lucide-react";
 import { Create, CreateTile, EmptySpot, Panel, SLIDE, TabBar, TopBar, type View } from "@/components/sticker-home";
+import { post } from "@/lib/net";
 import { cn } from "@/lib/utils";
 
 const FREDOKA = "font-['Fredoka',system-ui]";
@@ -32,9 +33,7 @@ export default function AccountStart({ name, email, via, left }: { name: string 
     setErr(null);
     setStarting(photo);
     try {
-      const r = await fetch("/api/make", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photo }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.k) throw new Error(j.error || "Something went wrong, try again");
+      const j = await post<{ k: string }>("/api/make", { photo }, { tries: 5, timeoutMs: 60_000 });
       // remember the new page on this phone, then carry on there (it opens on the countdown)
       await fetch("/api/me/remember", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k: j.k }) }).catch(() => {});
       window.location.replace(`/me/${j.k}${o.style ? `?style=${encodeURIComponent(o.style)}` : ""}`);

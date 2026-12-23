@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { post } from "@/lib/net";
 import { Camera, ImagePlus, LoaderCircle } from "lucide-react";
 
 function shrink(file: File, max = 1280): Promise<string> {
@@ -37,9 +38,7 @@ export default function MakeStart() {
     try {
       const photo = await shrink(f);
       setPreview(photo);
-      const r = await fetch("/api/make", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photo }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || "Something went wrong, try again");
+      const j = await post<{ k: string }>("/api/make", { photo }, { tries: 5, timeoutMs: 60_000 });
       window.location.href = `/me/${j.k}`;
     } catch (e) {
       setErr((e as Error).message);
