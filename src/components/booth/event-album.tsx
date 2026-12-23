@@ -8,7 +8,7 @@ type Person = { name: string; img: string; host?: boolean };
 const RED = "#a3161c", CREAM = "#fbefd5", INK = "#3b1210", GOLD = "#d4a24c";
 const script = { fontFamily: 'var(--font-carol, "Lobster"), cursive' } as const;
 
-/** The class photo as one PNG (title, hosts' row, every guest with their name), for sharing. */
+/** The event photo as one PNG (title, hosts' row, every guest with their name), for sharing. */
 async function classPhotoPng(title: string, sub: string, people: Person[], family: string): Promise<Blob> {
   const load = (src: string) =>
     new Promise<HTMLImageElement | null>((ok) => {
@@ -69,9 +69,20 @@ async function classPhotoPng(title: string, sub: string, people: Person[], famil
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("no image"))), "image/png"));
 }
 
-export default function EventAlbum({ name, when, hosts, entries, owner }: { name: string; when: string | null; hosts: { name: string; img: string; photo?: string }[]; entries: AlbumEntry[]; owner: boolean }) {
+type Viewer = { key: string; orderId: string } | null;
+
+export default function EventAlbum({ name, when, hosts, entries, owner, viewer = null }: { name: string; when: string | null; hosts: { name: string; img: string; photo?: string }[]; entries: AlbumEntry[]; owner: boolean; viewer?: Viewer }) {
   const [busy, setBusy] = useState(false);
-  // one spot per person in the class photo (their latest cartoon); every creation in the gallery
+  // not logged in: tapping a face or "save" asks them to log in (the event photo + sheets stay theirs)
+  const [nudge, setNudge] = useState<string | null>(null);
+  const loggedIn = owner || !!viewer;
+  const mine = (e: AlbumEntry) => !!viewer && e.orderId === viewer.orderId;
+  const tap = (e: AlbumEntry) => {
+    if (owner) return;
+    if (mine(e)) window.location.href = `/me/${viewer!.key}`;
+    else if (!viewer) setNudge(e.name ?? "you");
+  };
+  // one spot per person in the event photo (their latest cartoon); every creation in the gallery
   const classmates = useMemo(() => {
     const byName = new Map<string, AlbumEntry>();
     entries.forEach((e) => byName.set((e.name ?? e.orderId).trim().toLowerCase(), e));
@@ -85,14 +96,15 @@ export default function EventAlbum({ name, when, hosts, entries, owner }: { name
     [hosts, entries]
   );
   const people: Person[] = [...hosts.map(({ name, img }) => ({ name, img, host: true })), ...classmates.map((e) => ({ name: e.name ?? "Guest", img: e.stickerUrl }))];
-  const sub = `Class of ${when ?? "tonight"} · ${classmates.length} ${classmates.length === 1 ? "guest" : "guests"}`;
+  const sub = `${when ?? "Tonight"} · ${classmates.length} ${classmates.length === 1 ? "guest" : "guests"}`;
 
   const download = async () => {
+    if (!loggedIn) return setNudge("");
     setBusy(true);
     try {
       const family = getComputedStyle(document.querySelector(".album")!).getPropertyValue("--font-carol").trim() || "cursive";
       const blob = await classPhotoPng(name, sub, people, family);
-      const file = new File([blob], "class-photo.png", { type: "image/png" });
+      const file = new File([blob], "event-photo.png", { type: "image/png" });
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] }).catch(() => {});
       else {
         const a = document.createElement("a");
@@ -125,19 +137,19 @@ export default function EventAlbum({ name, when, hosts, entries, owner }: { name
           {classmates.length ? (
             <div className="mt-4 flex flex-wrap justify-center gap-x-2 gap-y-4">
               {classmates.map((e) => (
-                <figure key={e.orderId} className="w-[30%] sm:w-[22%] md:w-[15%] lg:w-[13%]">
+                <figure key={e.orderId} onClick={() => tap(e)} className={`w-[30%] cursor-pointer rounded-2xl sm:w-[22%] md:w-[15%] lg:w-[13%] ${mine(e) ? "bg-white/80 ring-4 ring-[#d4a24c]" : ""}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={e.stickerUrl} alt={e.name ?? "Guest"} loading="lazy" className="mx-auto aspect-square w-full object-contain drop-shadow-[0_6px_8px_rgba(60,8,10,0.25)]" />
-                  <figcaption className="truncate" style={{ ...script, fontSize: "clamp(14px, 2.2vw, 22px)" }}>{e.name ?? "Guest"}</figcaption>
+                  <figcaption className="truncate" style={{ ...script, fontSize: "clamp(14px, 2.2vw, 22px)" }}>{mine(e) ? "You!" : e.name ?? "Guest"}</figcaption>
                 </figure>
               ))}
             </div>
           ) : (
-            <p className="mt-6 font-semibold">The class photo fills in as guests make their stickers.</p>
+            <p className="mt-6 font-semibold">The event photo fills in as guests make their stickers.</p>
           )}
         </div>
         <button onClick={download} disabled={busy || !classmates.length} className="mt-5 rounded-full px-7 py-3 text-lg font-bold text-white disabled:opacity-50" style={{ background: RED, boxShadow: `0 0 0 3px ${GOLD}` }}>
-          {busy ? "Making it…" : "📸 Save the class photo"}
+          {busy ? "Making it…" : "📸 Save the event photo"}
         </button>
       </section>
 
@@ -146,7 +158,7 @@ export default function EventAlbum({ name, when, hosts, entries, owner }: { name
           <h2 className="text-center" style={{ ...script, color: RED, fontSize: "clamp(26px, 5vw, 48px)" }}>The real you &amp; the cartoon you</h2>
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {gallery.map((e) => (
-              <figure key={e.orderId} className="overflow-hidden rounded-3xl bg-white shadow-md">
+              <figure key={e.orderId} onClick={() => tap(e)} className={`cursor-pointer overflow-hidden rounded-3xl bg-white shadow-md ${mine(e) ? "ring-4 ring-[#d4a24c]" : ""}`}>
                 <div className="grid grid-cols-2">
                   {e.photoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -157,11 +169,43 @@ export default function EventAlbum({ name, when, hosts, entries, owner }: { name
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={e.stickerUrl} alt="" loading="lazy" className="aspect-square h-full w-full bg-[#fff8ea] object-contain p-2" />
                 </div>
-                <figcaption className="py-2 text-center" style={{ ...script, fontSize: 22 }}>{e.name ?? "Guest"}</figcaption>
+                <figcaption className="py-2 text-center" style={{ ...script, fontSize: 22 }}>{mine(e) ? "You!" : e.name ?? "Guest"}</figcaption>
               </figure>
             ))}
           </div>
         </section>
+      )}
+
+      {!owner && (
+        <div className="sticky bottom-3 z-20 mx-auto max-w-md px-4 pb-3">
+          {viewer ? (
+            <a href={`/me/${viewer.key}`} className="flex items-center justify-between gap-3 rounded-3xl px-5 py-4 font-bold text-white shadow-xl" style={{ background: RED, boxShadow: `0 0 0 3px ${GOLD}, 0 12px 30px rgba(60,8,10,0.3)` }}>
+              <span>See my stickers</span>
+              <span>→</span>
+            </a>
+          ) : (
+            <div className="rounded-3xl bg-white p-4 text-left shadow-xl" style={{ boxShadow: `0 0 0 3px ${GOLD}, 0 12px 30px rgba(60,8,10,0.25)` }}>
+              <p className="font-extrabold">Find yourself?</p>
+              <p className="text-sm text-[#7a4a40]">Log in to get your stickers and make more.</p>
+              <div className="mt-3 flex gap-2">
+                <a href="/mine" className="flex-1 rounded-full py-2.5 text-center font-bold text-white" style={{ background: RED }}>Log in</a>
+                <a href="/make" className="flex-1 rounded-full border-2 py-2.5 text-center font-bold" style={{ borderColor: INK }}>I&apos;m new: make mine</a>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {nudge !== null && (
+        <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40" onClick={() => setNudge(null)}>
+          <div className="w-full max-w-md rounded-t-[28px] bg-white p-6 pb-8 text-center" onClick={(ev) => ev.stopPropagation()}>
+            <p className="text-2xl font-extrabold">{nudge ? `Is this you, ${nudge}?` : "Save the event photo"}</p>
+            <p className="mt-1 text-[#7a4a40]">{nudge ? "Log in to see your sheet, order more and make new ones." : "Log in to save the event photo and see your stickers."}</p>
+            <a href="/api/me/google" className="mt-5 flex h-12 items-center justify-center rounded-full border-2 font-bold" style={{ borderColor: INK }}>Continue with Google</a>
+            <a href="/mine" className="mt-2.5 flex h-12 items-center justify-center rounded-full font-bold text-white" style={{ background: RED }}>Log in with email</a>
+            <a href="/make" className="mt-4 block text-sm font-semibold text-[#7a4a40] underline">Not at the party? Make your own sheet</a>
+          </div>
+        </div>
       )}
     </main>
   );

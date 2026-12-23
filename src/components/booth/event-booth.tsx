@@ -751,7 +751,7 @@ export function EventDone({
         <div className="flex flex-wrap justify-center" style={{ gap: u(0.8) }}>
           {handset && albumUrl && shareable && (
             <a className="btn btn-soft w-fit" href={albumUrl} target="_blank">
-              🎓 Class photo
+              📸 Event photo
             </a>
           )}
           <button className="btn btn-soft w-fit" onClick={onFinish}>
