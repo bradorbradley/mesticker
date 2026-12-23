@@ -14,6 +14,7 @@ import { giveToGuest, inviteCaption, makeInvite } from "@/lib/invites";
 import { giftForProject, giftStillFree } from "@/lib/gifts";
 import { setSheetHidden, sheetById } from "@/lib/studio";
 import { sheetExtras } from "@/lib/me-account";
+import { conceptFromPhoto } from "@/lib/scene-theme";
 import { pageUrl, setQrOn, qrOn, withQr } from "@/lib/sheet-qr";
 import { qrTargetForProject, shareUrlForSheet } from "@/lib/sheet-share";
 import { findPeople, getSheet, listSheets } from "@/lib/owner-search";
@@ -162,6 +163,13 @@ export async function POST(req: NextRequest) {
         if (!gid || !url) return NextResponse.json({ error: "guestId and url" }, { status: 400 });
         const r = await getDb()`DELETE FROM studio_guest_photos WHERE guest_id = ${gid} AND url = ${url} RETURNING url`;
         return NextResponse.json({ removed: r.length });
+      }
+      case "concept": {
+        // what a new sheet of this photo would look like (trim, lettering, corners, poses); draws and saves nothing
+        const t0 = Date.now();
+        const buf = await sharp(await loadImageBuffer(String(b.photoUrl))).rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+        const c = await conceptFromPhoto(`data:image/jpeg;base64,${buf.toString("base64")}`, ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o"].includes(String(b.model)) ? String(b.model) : undefined);
+        return NextResponse.json({ ms: Date.now() - t0, concept: c });
       }
       case "lookup": {
         if (typeof b.people === "string") return NextResponse.json({ people: await findPeople(b.people) });

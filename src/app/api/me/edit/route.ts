@@ -7,6 +7,7 @@ import { setSheetExtras, sheetExtras } from "@/lib/me-account";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
 import { planSheetEdit, stickerCaptions } from "@/lib/vision";
 import { moderatePrompt } from "@/lib/moderation";
+import { conceptFromWords } from "@/lib/scene-theme";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 
 export const maxDuration = 120;
@@ -52,7 +53,11 @@ export async function POST(req: NextRequest) {
   }
   const restyle = plan.restyle;
   const titleAsked = (typeof plan.title === "string" && plan.title.trim()) || /\b(no|remove|without|delete|drop)\b.{0,12}\b(name|title)\b/i.test(text);
-  if (!plan.changes.length && !titleAsked && !restyle) return NextResponse.json({ error: "Not sure what to change. Try e.g. \"swap sticker 6 for her surfing\"." }, { status: 400 });
+  if (!plan.changes.length && !titleAsked && !restyle && !plan.theme) return NextResponse.json({ error: "Not sure what to change. Try e.g. \"swap sticker 6 for her surfing\"." }, { status: 400 });
+
+  // a new theme: trim, title lettering and corner stickers (and fresh poses when every sticker changes too)
+  const concept = plan.theme ? await conceptFromWords(`${plan.theme}. Their words: "${text}"`, !!restyle) : null;
+  if (plan.theme && !concept && !plan.changes.length && !titleAsked && !restyle) return NextResponse.json({ error: "Couldn't make that theme, try different words" }, { status: 502 });
 
   const id = await cloneAsVersion(base.id, text, { activate: false });
   if (!id) return NextResponse.json({ error: "Couldn't start a new version, try again" }, { status: 500 });
@@ -61,7 +66,8 @@ export async function POST(req: NextRequest) {
     const copy = (await sheetById(id))!;
     await setSheetIdeas(id, ideas.map((t) => t + SUFFIX));
     // a whole new look: every sticker again, with the new look folded in (kept as this version's note)
-    const changes = restyle ? [{ n: 1, idea: `${heroIdea}, ${restyle}` }, ...ideas.map((t, i) => ({ n: i + 2, idea: `${t}, ${restyle}` }))] : plan.changes;
+    const fresh = restyle && concept?.poses.length === 11 ? concept.poses : null;
+    const changes = restyle && fresh ? [{ n: 1, idea: `waving hello with a big smile, ${restyle}` }, ...fresh.map((t, i) => ({ n: i + 2, idea: t }))] : restyle ? [{ n: 1, idea: `${heroIdea}, ${restyle}` }, ...ideas.map((t, i) => ({ n: i + 2, idea: `${t}, ${restyle}` }))] : plan.changes;
     for (const c of changes.filter((c) => c.n > 1)) await resetSticker(id, c.n - 1, c.idea + SUFFIX, null);
     const hero = changes.find((c) => c.n === 1);
     if (hero) {
@@ -69,6 +75,8 @@ export async function POST(req: NextRequest) {
       const url = await drawSticker(source, (await sheetLook(copy.look)) + ` The main sticker: ${hero.idea}.`);
       await setSheetHero(id, url);
     }
+    // the old trim is dropped, so the draft is laid out in the new one
+    if (concept) await setSheetExtras(id, { theme: concept.stored, decor: concept.decor, frame: null });
     // a new name only when they asked for one (the model's null means "unchanged" unless they asked to remove it)
     const newTitle = typeof plan.title === "string" ? plan.title.trim().slice(0, 24) : "";
     if (newTitle) await setSheetExtras(id, { title: newTitle });
