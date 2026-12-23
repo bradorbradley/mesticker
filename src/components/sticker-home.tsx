@@ -10,6 +10,9 @@ import SheetCheckout from "@/components/sheet-checkout";
 import DesignChat, { type DesignOpen } from "@/components/design-chat";
 import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, OFFERED_STYLES, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
 import { MAX_SHEETS, dollars, sheetTotal } from "@/lib/studio-price";
+import SmartImage from "@/components/smart-image";
+import { small } from "@/lib/small-image";
+import { WEAK, isOffline, loadImage, pause, post } from "@/lib/net";
 import { cn } from "@/lib/utils";
 
 export interface HomeSheet {
@@ -56,8 +59,12 @@ export interface ShareInfo { groupId: number; name: string; url: string; text: s
 const nameFromLabel = (label: string | null | undefined) => (label ?? "").split(/\s+[-–—·:|]\s+/)[0].replace(/[^\p{L}\p{N} '&.-]/gu, "").trim().slice(0, 30);
 
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
-type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null; versionOf?: number; feedback?: string };
-interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
+type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null; versionOf?: number; feedback?: string;
+  /** this drawing's id: asking again with it (dropped connection, reloaded page) never draws or counts twice */
+  req?: string };
+interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string;
+  /** the connection dropped: `weak` while we keep trying, `offline` when we gave up (picks up again by itself) */
+  weak?: boolean; offline?: boolean }
 /** "sheet" = one sheet, opened inside the Library tab */
 export type View = "library" | "sheet" | "create" | "shop" | "thanks";
 /** left to right: Library (and a sheet opened from it) · Create (make a new one) · Shop (the bag and paying) */
@@ -82,12 +89,6 @@ const TILE_ART: Record<string, { bg: string; fg: string; Icon: LucideIcon }> = {
   comic: { bg: "linear-gradient(135deg,#DCEBFF,#8DB8FF)", fg: "#2B5FD9", Icon: Zap },
 };
 
-async function post<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || `Something went wrong (${r.status})`), j);
-  return j as T;
-}
 function shrink(file: File, max = 1280): Promise<string> {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
@@ -115,16 +116,26 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
     while (q.length) await fn(q.shift()!);
   }));
 }
+/** what was being drawn, kept on the phone so a reload carries on with it instead of starting over */
+const pendingKey = (k: string) => `ms-making-${k}`;
+const keepPending = (k: string, o: MakeOpts | null) => {
+  try {
+    if (o) localStorage.setItem(pendingKey(k), JSON.stringify({ o: { ...o, preview: undefined }, at: Date.now() }));
+    else localStorage.removeItem(pendingKey(k));
+  } catch {}
+};
+const readPending = (k: string): MakeOpts | null => {
+  try {
+    const x = JSON.parse(localStorage.getItem(pendingKey(k)) ?? "null") as { o: MakeOpts; at: number } | null;
+    return x && Date.now() - x.at < 15 * 60_000 ? x.o : null;
+  } catch {
+    return null;
+  }
+};
+/** the first sheet a link draws: always the same id, so a reload can't start a second one */
+const FIRST_REQ = "first";
+const newReq = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 const first = (s: string) => s.trim().split(/\s+/)[0] ?? "";
-/** load an image into the browser cache (gives up after 10 s) */
-const preload = (url: string) =>
-  new Promise<void>((resolve) => {
-    const img = new Image();
-    const t = setTimeout(resolve, 10_000);
-    img.onload = img.onerror = () => { clearTimeout(t); resolve(); };
-    img.src = url;
-  });
-
 /**
  * The guest page, one flow: while we draw them, a countdown show (with a quick name + email form);
  * then the big reveal (photo → cartoon slider) with their sticker sheet filling in right below;
@@ -330,33 +341,45 @@ export default function StickerHome(p: Props) {
 
   const upsert = useCallback((s: HomeSheet) => setSheets((all) => (all.some((x) => x.id === s.id) ? all.map((x) => (x.id === s.id ? s : x)) : [s, ...all])), []);
 
+  /** Calls that are safe to repeat: they ride out a bad signal, saying so on the making screen. */
+  const steady = useCallback(<T,>(url: string, body: unknown) => post<T>(url, body, { tries: 7, onWeak: (weak) => setMaking((m) => (m && !!m.weak !== weak ? { ...m, weak } : m)) }), []);
+
   /** Draw a sheet's missing poses, then lay it out (also resumes one left half-drawn). */
   const fill = useCallback(
     async (s0: HomeSheet) => {
       let s = s0;
       setMaking((m) => ({ label: m?.label ?? s.label ?? "Your sheet", preview: m?.preview ?? null, phase: "poses", sheet: s }));
+      let lost = false; // gave up on the connection
       const todo = s.poses.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
       const drawOne = async (i: number) => {
         for (let attempt = 0; attempt < 2; attempt++) {
+          if (lost) return;
           try {
-            const r = await post<{ url: string }>("/api/me/sheet/pose", { k: p.k, sheet: s.id, i });
+            const r = await steady<{ url: string }>("/api/me/sheet/pose", { k: p.k, sheet: s.id, i });
             s = { ...s, poses: s.poses.map((x, j) => (j === i ? r.url : x)) };
             setMaking((m) => (m ? { ...m, sheet: s } : m));
             return;
-          } catch {
+          } catch (e) {
+            if (isOffline(e)) lost = true;
             await new Promise((r) => setTimeout(r, 1500));
           }
         }
       };
       await pool(todo, 6, drawOne);
       const still = s.poses.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
-      if (still.length) await pool(still, 6, drawOne);
-      setMaking((m) => (m ? { ...m, phase: "finishing", sheet: s } : m));
+      if (still.length && !lost) await pool(still, 6, drawOne);
       try {
+        if (lost) throw Object.assign(new Error("Your signal is weak right now. Your stickers are saved, and we'll pick up where we left off."), { offline: true });
+        setMaking((m) => (m ? { ...m, phase: "finishing", sheet: s } : m));
         // a studio-made sheet keeps the name it was designed with; their own sheets get their first name
         const title = s.projectId ? undefined : first(titleRef.current) || null;
-        const r = await post<{ sheetUrl: string | null; title?: string | null }>("/api/me/finish", { k: p.k, sheet: s.id, title });
-        if (!r.sheetUrl) throw new Error("A few stickers are still drawing. Give it a minute and open the page again.");
+        let r = await steady<{ sheetUrl?: string | null; title?: string | null; missing?: number[] }>("/api/me/finish", { k: p.k, sheet: s.id, title });
+        // a sticker or two not in yet: draw those and lay it out again
+        for (let n = 0; n < 2 && !r.sheetUrl && r.missing?.length; n++) {
+          await pool(r.missing, 6, drawOne);
+          r = await steady("/api/me/finish", { k: p.k, sheet: s.id, title });
+        }
+        if (!r.sheetUrl) throw new Error("A few stickers are still drawing. Give it a minute, then try again.");
         const done = { ...s, sheetUrl: r.sheetUrl, title: r.title ?? title ?? s.title };
         upsert(done);
         if (viewRef.current === "create") {
@@ -366,17 +389,19 @@ export default function StickerHome(p: Props) {
         }
         setMaking(null);
       } catch (e) {
-        setMaking((m) => (m ? { ...m, phase: "error", error: (e as Error).message } : m));
+        setMaking((m) => (m ? { ...m, phase: "error", error: (e as Error).message, weak: false, offline: isOffline(e) } : m));
       }
     },
-    [p.k, upsert, settleInLibrary]
+    [p.k, upsert, settleInLibrary, steady]
   );
 
   const make = useCallback(
-    async (o: MakeOpts) => {
+    async (o0: MakeOpts) => {
+      const o = { ...o0, req: o0.req ?? newReq() };
       setError(null);
-      if (left <= 0) return setOverlay("limit");
-      if (madeAny && !account) {
+      // carrying on with one already asked for: it's already counted
+      if (!o0.req && left <= 0) return setOverlay("limit");
+      if (!o0.req && madeAny && !account) {
         pending.current = o;
         return setOverlay("contact");
       }
@@ -385,13 +410,15 @@ export default function StickerHome(p: Props) {
       setViewState("create");
       window.scrollTo({ top: 0 });
       setMaking({ label: o.label ?? "Your sheet", preview: o.preview ?? null, phase: "hero", sheet: null });
+      keepPending(p.k, o);
       try {
-        const r = await post<{ sheet: HomeSheet; left: number; style?: CustomStyle }>("/api/me/make", { k: p.k, ...o, label: undefined, preview: undefined, title: first(titleRef.current) || undefined });
+        const r = await steady<{ sheet: HomeSheet; left: number; style?: CustomStyle }>("/api/me/make", { k: p.k, ...o, label: undefined, preview: undefined, title: first(titleRef.current) || undefined });
+        keepPending(p.k, null); // from here the page itself knows the sheet
         setLeft(r.left);
         if (r.style) setStyles((all) => [r.style!, ...all.filter((x) => x.id !== r.style!.id)]);
         if (o.photo) setPhotos((all) => [r.sheet.photoUrl, ...all.filter((x) => x !== r.sheet.photoUrl)]);
         // keep the countdown going until the cartoon (and photo) are actually loaded, so the reveal is instant
-        await Promise.all([r.sheet.hero, r.sheet.photoUrl].map((u) => (u ? preload(u) : null)));
+        await Promise.race([Promise.all([r.sheet.hero, r.sheet.photoUrl].map((u) => (u ? loadImage(small(u, 800)) : null))), pause(12_000)]);
         if (o.versionOf) {
           // the new version is the one in use now; the others stay in the carousel
           const base = sheets.find((x) => x.id === o.versionOf);
@@ -404,6 +431,7 @@ export default function StickerHome(p: Props) {
         await fill(r.sheet);
       } catch (e) {
         const err = e as Error & { needAccount?: boolean; limit?: boolean };
+        if (!isOffline(e)) keepPending(p.k, null);
         if (err.needAccount || err.limit) setMaking(null);
         if (err.needAccount) {
           pending.current = o;
@@ -413,10 +441,10 @@ export default function StickerHome(p: Props) {
         if (err.limit) return setOverlay("limit");
         // never jump back silently: stay on the making screen with what went wrong and a Try again
         lastMake.current = o;
-        setMaking((m) => ({ label: m?.label ?? o.label ?? "Your sheet", preview: m?.preview ?? o.preview ?? null, phase: "error", sheet: null, error: err.message || "Something hiccuped. Try again?" }));
+        setMaking((m) => ({ label: m?.label ?? o.label ?? "Your sheet", preview: m?.preview ?? o.preview ?? null, phase: "error", sheet: null, error: isOffline(e) ? "Your signal is weak right now. We'll pick up where we left off as soon as it's back." : err.message || "Something hiccuped. Try again?", weak: false, offline: isOffline(e) }));
       }
     },
-    [left, madeAny, account, p.k, upsert, fill, setViewState, sheets]
+    [left, madeAny, account, p.k, upsert, fill, setViewState, sheets, steady]
   );
 
   // first visit from the website (or a link with nothing made yet): draw their first sheet right away
@@ -431,12 +459,32 @@ export default function StickerHome(p: Props) {
       open.forEach((s) => void fillDraftRef.current(s));
     }
     const half = p.sheets.find((s) => !s.sheetUrl && s.hero && s.theme && s.active !== false);
-    if (half) fill(half);
+    // a drawing we never heard back about (reloaded, or the signal went): ask for that same one again
+    const asked = readPending(p.k);
+    if (asked) make({ ...asked, preview: asked.photo ?? asked.photoUrl ?? p.linkPhoto });
+    else if (half) fill(half);
     else if (p.start && !p.sheets.length && !p.party.length) {
       const st = OFFERED_STYLES().find((x) => x.id === p.startStyle) ?? styleById(DEFAULT_STYLE_ID);
-      make({ style: st?.id ?? DEFAULT_STYLE_ID, label: st?.name ?? "MeSticker", preview: p.linkPhoto });
+      make({ style: st?.id ?? DEFAULT_STYLE_ID, label: st?.name ?? "MeSticker", preview: p.linkPhoto, req: FIRST_REQ });
     }
-  }, [p.sheets, p.party.length, p.start, p.startStyle, p.linkPhoto, fill, make]);
+  }, [p.k, p.sheets, p.party.length, p.start, p.startStyle, p.linkPhoto, fill, make]);
+
+  // gave up on a bad signal: try again by ourselves when it's back, or when they return to the page
+  const againRef = useRef<(() => void) | null>(null);
+  againRef.current = making?.phase === "error" && making.offline
+    ? () => {
+        if (making.sheet) return void fill(making.sheet);
+        const o = lastMake.current;
+        lastMake.current = null;
+        if (o) make(o);
+      }
+    : null;
+  useEffect(() => {
+    const go = () => { if (document.visibilityState === "visible") againRef.current?.(); };
+    window.addEventListener("online", go);
+    document.addEventListener("visibilitychange", go);
+    return () => { window.removeEventListener("online", go); document.removeEventListener("visibilitychange", go); };
+  }, []);
 
   // after the big reveal has played (cartoon loaded, the wipe done), glide down to the sheet filling in
   const revealed = useCallback(() => {
@@ -455,7 +503,7 @@ export default function StickerHome(p: Props) {
     setSharing({ ...sharing, busy: true });
     setError(null);
     try {
-      const r = await post<{ url: string; text: string; name: string; claimed: boolean }>("/api/me/share", { k: p.k, sheet: sharing.sheet.id, name: sharing.name });
+      const r = await post<{ url: string; text: string; name: string; claimed: boolean }>("/api/me/share", { k: p.k, sheet: sharing.sheet.id, name: sharing.name }, { tries: 3 });
       const info: ShareInfo = { groupId: sharing.sheet.groupId ?? sharing.sheet.id, name: r.name, url: r.url, text: r.text, claimed: r.claimed };
       setShares((all) => [...all.filter((x) => !(x.groupId === info.groupId && x.name.toLowerCase() === info.name.toLowerCase())), info]);
       setSharing((cur) => (cur ? { ...cur, busy: false, made: info } : cur));
@@ -475,7 +523,7 @@ export default function StickerHome(p: Props) {
     if (!editing) return;
     const body = editing.kind === "sheet" ? { sheet: Number(editing.id) } : { party: editing.id };
     try {
-      await post("/api/me/sheet-edit", { k: p.k, ...body, action, label: editLabel });
+      await post("/api/me/sheet-edit", { k: p.k, ...body, action, label: editLabel }, { tries: 3 });
       if (editing.kind === "sheet") {
         const gid = sheets.find((x) => x.id === Number(editing.id))?.groupId ?? Number(editing.id);
         setSheets((all) => (action === "delete" ? all.filter((x) => (x.groupId ?? x.id) !== gid) : all.map((x) => ((x.groupId ?? x.id) === gid ? { ...x, label: editLabel.trim() } : x))));
@@ -499,7 +547,7 @@ export default function StickerHome(p: Props) {
     await pool(todo, 6, async (i) => {
       for (let t = 0; t < 2; t++) {
         try {
-          const r = await post<{ url: string }>("/api/me/sheet/pose", { k: p.k, sheet: s.id, i });
+          const r = await post<{ url: string }>("/api/me/sheet/pose", { k: p.k, sheet: s.id, i }, { tries: 7 });
           s = { ...s, poses: s.poses.map((x, j) => (j === i ? r.url : x)) };
           upsert(s);
           return;
@@ -510,7 +558,7 @@ export default function StickerHome(p: Props) {
     });
     for (let round = 0; round < 3; round++) {
       try {
-        const r = await post<{ sheetUrl: string | null; title?: string | null }>("/api/me/finish", { k: p.k, sheet: s.id });
+        const r = await post<{ sheetUrl: string | null; title?: string | null }>("/api/me/finish", { k: p.k, sheet: s.id }, { tries: 7 });
         if (r.sheetUrl) {
           upsert({ ...s, sheetUrl: r.sheetUrl, title: r.title ?? s.title });
           break;
@@ -683,7 +731,7 @@ export default function StickerHome(p: Props) {
           }
         }}
         onRetry={lastMake.current ? () => { const o = lastMake.current!; lastMake.current = null; make(o); } : undefined}
-        onBack={() => { setMaking(null); setError(null); if (lastMake.current) { lastMake.current = null; setView("create"); } }}
+        onBack={() => { keepPending(p.k, null); setMaking(null); setError(null); if (lastMake.current) { lastMake.current = null; setView("create"); } }}
       />
     );
   }
@@ -692,7 +740,7 @@ export default function StickerHome(p: Props) {
     <AnimatePresence>
       {overlay === "zoom" && (zoomUrl ?? image) && (
         <Overlay onClose={() => setOverlay(null)} dark>
-          <img src={(zoomUrl ?? image)!} alt="Your sticker sheet" className="max-h-[90svh] max-w-[calc(100vw-24px)] rounded-2xl bg-white object-contain" />
+          <SmartImage src={(zoomUrl ?? image)!} alt="Your sticker sheet" className="aspect-[1170/2010] h-[min(90svh,calc((100vw-24px)*2010/1170))] rounded-2xl bg-white" />
         </Overlay>
       )}
       {overlay === "video" && p.gift?.videoUrl && (
@@ -893,7 +941,7 @@ export default function StickerHome(p: Props) {
           {/* the whole sheet below it */}
           <section ref={sheetRef} className="scroll-mt-[64px] pt-4" aria-label="Your sticker sheet">
             {building ? (
-              <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} onRetry={() => fill(building)} />
+              <SheetBuilding sheet={building} name={first(name)} phase={making!.phase} error={making!.error} weak={making!.weak} onRetry={() => fill(building)} />
             ) : image && versions.length > 1 ? (
               <>
                 <VersionCarousel versions={versions} current={focusVersion ?? cur!.id} drafts={drafts} onUse={(id) => versionAction(id, "activate")} onDelete={(id) => versionAction(id, "deleteVersion")} onZoom={(u) => { setZoomUrl(u); setOverlay("zoom"); }} />
@@ -901,7 +949,7 @@ export default function StickerHome(p: Props) {
             ) : image ? (
               <div className="relative mx-auto" style={SHEET_FIT}>
                 <button onClick={() => { setZoomUrl(image); setOverlay("zoom"); }} className="block h-full w-full" aria-label="See the sheet bigger">
-                  <motion.img key={image} src={image} alt="Your sticker sheet" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="h-full w-full rounded-[22px] bg-white object-contain shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+                  <motion.span key={image} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }} className="block h-full w-full"><SmartImage src={image} w={800} alt="Your sticker sheet" className="h-full w-full rounded-[22px] bg-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" imgClassName="rounded-[22px]" /></motion.span>
                 </button>
                 {p.gift?.videoUrl && cur?.id === p.gift.sheetId && (
                   <button onClick={() => setOverlay("video")} className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-[#1E1B2E]/85 px-3 py-1.5 text-[13px] font-bold text-white">
@@ -951,7 +999,7 @@ export default function StickerHome(p: Props) {
                   <ul className="divide-y divide-[#F1ECF5]">
                     {bag.map((l) => (
                       <li key={l.key} className="flex items-center gap-3 py-2.5">
-                        {l.preview ? <img src={l.preview} alt="" className="h-20 w-[47px] shrink-0 rounded-md bg-white object-contain shadow-sm ring-1 ring-black/5" /> : <span className="h-20 w-[47px] rounded-md bg-[#F4F0FA]" />}
+                        {l.preview ? <SmartImage src={l.preview} w={320} className="h-20 w-[47px] shrink-0 rounded-md bg-white shadow-sm ring-1 ring-black/5" /> : <span className="h-20 w-[47px] rounded-md bg-[#F4F0FA]" />}
                         <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{l.label}</span>
                         <Stepper small value={l.qty} onChange={(n) => setBag((b) => b.map((x) => (x.key === l.key ? { ...x, qty: Math.max(1, Math.min(MAX_SHEETS, n)) } : x)))} />
                         <button onClick={() => setBag((b) => b.filter((x) => x.key !== l.key))} aria-label={`Remove ${l.label}`} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F2F7]"><X size={16} /></button>
@@ -1219,7 +1267,7 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
         <Orbit photo={making.preview} />
         <div className="mt-1 text-center" aria-live="polite">
           {failed ? (
-            <p className={cn(FREDOKA, "text-[26px] font-semibold")}>Hmm, that one didn&apos;t work</p>
+            <p className={cn(FREDOKA, "text-[26px] font-semibold")}>{making.offline ? "Waiting for your signal" : <>Hmm, that one didn&apos;t work</>}</p>
           ) : (
             <>
               {ready && mustSave ? (
@@ -1233,7 +1281,7 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
                   </motion.div>
                   <AnimatePresence mode="wait">
                     <motion.p key={n > 0 ? line : "x"} className="mt-1 text-[17px] font-bold text-[#4A4560]" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-                      {n > 0 ? LINES[line] : "Any second now…"}
+                      {making.weak ? WEAK : n > 0 ? LINES[line] : "Any second now…"}
                     </motion.p>
                   </AnimatePresence>
                 </>
@@ -1305,7 +1353,7 @@ function Orbit({ photo }: { photo: string | null }) {
         <div className="h-full w-full rounded-full bg-white" />
       </motion.div>
       {photo ? (
-        <img src={photo} alt="Your photo" className="absolute aspect-square w-[56%] rounded-full object-cover" />
+        <SmartImage src={photo} w={480} alt="Your photo" className="absolute aspect-square w-[56%] overflow-hidden rounded-full" imgClassName="object-cover" />
       ) : (
         <Sparkles className="absolute text-[#C2185B]" size={56} />
       )}
@@ -1399,7 +1447,7 @@ function VersionCarousel({ versions, current, drafts, onUse, onDelete, onZoom }:
             <div className="relative mx-auto" style={SHEET_FIT}>
               {v.sheetUrl && !drafts.has(v.id) ? (
                 <button onClick={() => onZoom(v.sheetUrl!)} className="block h-full w-full" aria-label="See the sheet bigger">
-                  <img src={v.sheetUrl} alt={`Version ${i + 1}`} className="h-full w-full rounded-[22px] bg-white object-contain shadow-[0_10px_28px_rgba(30,27,46,0.18)]" />
+                  <SmartImage src={v.sheetUrl} w={800} lazy={v.id !== current} alt={`Version ${i + 1}`} className="h-full w-full rounded-[22px] bg-white shadow-[0_10px_28px_rgba(30,27,46,0.18)]" imgClassName="rounded-[22px]" />
                 </button>
               ) : (
                 <DraftCard v={v} />
@@ -1439,7 +1487,7 @@ function DraftCard({ v }: { v: HomeSheet }) {
         {all.map((u, i) => (
           <div key={i} className="flex items-center justify-center">
             {u ? (
-              <motion.img src={u} alt="" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 220, damping: 14 }} className="h-full w-full object-contain" />
+              <motion.div initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 220, damping: 14 }} className="h-full w-full"><SmartImage src={u} w={320} className="h-full w-full" /></motion.div>
             ) : (
               <motion.div className="h-[80%] w-[80%] rounded-2xl bg-[#F4F0FA]" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity, delay: (i % 4) * 0.15 }} />
             )}
@@ -1522,7 +1570,7 @@ function BigCartoon({ src }: { src: string }) {
   return (
     <section className="pt-3" aria-label="Your cartoon">
       <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 200, damping: 18 }} className="mx-auto aspect-square w-full max-w-[360px] overflow-hidden rounded-[28px] border-[5px] border-white bg-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
-        <img src={src} alt="Your cartoon" className="h-full w-full object-contain p-3" />
+        <SmartImage src={src} w={800} alt="Your cartoon" className="h-full w-full p-3" />
       </motion.div>
     </section>
   );
@@ -1566,7 +1614,7 @@ function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero:
           animate={{ scale: 1, rotate: 0, opacity: 1 }}
           transition={{ type: "spring", stiffness: 170, damping: 15 }}
         >
-          <ImageRevealSlider beforeSrc={photo} afterSrc={hero} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFFFFF" className="!rounded-[28px] border-[5px] border-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
+          <ImageRevealSlider beforeSrc={small(photo, 800)} afterSrc={small(hero, 800)} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFFFFF" className="!rounded-[28px] border-[5px] border-white shadow-[0_14px_40px_rgba(30,27,46,0.18)]" />
         </motion.div>
       )}
       {big && <p className="mt-2 text-center text-[13px] font-semibold text-[#6B6580]">Your sticker sheet is coming together below ↓</p>}
@@ -1575,7 +1623,7 @@ function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero:
 }
 
 /** The sheet filling in, laid out like the printed party sheet: trim, their name, 12 stickers popping in. */
-function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeSheet; name: string; phase: Making["phase"]; error?: string; onRetry: () => void }) {
+function SheetBuilding({ sheet, name, phase, error, weak, onRetry }: { sheet: HomeSheet; name: string; phase: Making["phase"]; error?: string; weak?: boolean; onRetry: () => void }) {
   const all = [sheet.hero, ...sheet.poses].slice(0, 12);
   const done = all.filter(Boolean).length;
   return (
@@ -1590,7 +1638,7 @@ function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeShee
             {all.map((u, i) => (
               <div key={i} className="relative flex items-center justify-center">
                 {u ? (
-                  <motion.img src={u} alt="" initial={{ scale: 0, rotate: -14, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 210, damping: 13 }} className="die-cut h-full w-full object-contain drop-shadow-[0_3px_4px_rgba(30,27,46,0.25)]" />
+                  <motion.div initial={{ scale: 0, rotate: -14, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 210, damping: 13 }} className="absolute inset-0"><SmartImage src={u} w={320} className="h-full w-full" imgClassName="drop-shadow-[0_3px_4px_rgba(30,27,46,0.25)]" /></motion.div>
                 ) : (
                   <motion.div className="h-[86%] w-[86%] rounded-2xl bg-[#F4F0FA]" animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 1.3, repeat: Infinity, delay: (i % 4) * 0.18 }} />
                 )}
@@ -1611,7 +1659,7 @@ function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeShee
             <div className="mx-auto h-2 w-48 overflow-hidden rounded-full bg-[#EDE7F5]">
               <motion.div className="h-full rounded-full bg-[#C2185B]" animate={{ width: `${phase === "finishing" ? 100 : Math.round((done / 12) * 92)}%` }} transition={{ duration: 0.6 }} />
             </div>
-            <p className="mt-1.5 text-[13px] font-bold text-[#6B6580]">{phase === "finishing" ? "Putting your sheet together…" : `Drawing sticker ${Math.min(12, done + 1)} of 12…`}</p>
+            <p className="mt-1.5 text-[13px] font-bold text-[#6B6580]">{weak ? WEAK : phase === "finishing" ? "Putting your sheet together…" : `Drawing sticker ${Math.min(12, done + 1)} of 12…`}</p>
           </>
         )}
       </div>
@@ -1656,7 +1704,7 @@ function Thanks({ k, image, instagram, onMore }: { k: string; image: string | nu
         </motion.div>
         <h1 className={cn(FREDOKA, "mt-3 text-[32px] font-bold leading-tight")}>Order placed!</h1>
         <p className="mt-1 text-[16px] text-[#4A4560]">We&apos;ll print your stickers and mail them to you, free. Usually 3–7 days.</p>
-        {image && <motion.img initial={{ rotate: -6, y: 20, opacity: 0 }} animate={{ rotate: -3, y: 0, opacity: 1 }} src={image} alt="Your sheet" className="mx-auto mt-4 w-[46%] rounded-2xl bg-white shadow-[0_12px_30px_rgba(30,27,46,0.18)]" />}
+        {image && <motion.img initial={{ rotate: -6, y: 20, opacity: 0 }} animate={{ rotate: -3, y: 0, opacity: 1 }} src={small(image, 480)} alt="Your sheet" className="mx-auto mt-4 w-[46%] rounded-2xl bg-white shadow-[0_12px_30px_rgba(30,27,46,0.18)]" />}
       </div>
       <section className="relative z-10 mt-6 rounded-[26px] bg-white p-4 shadow-[0_8px_28px_rgba(30,27,46,0.08)]">
         <h2 className={cn(FREDOKA, "text-[20px] font-semibold")}>Want your sticker video?</h2>
@@ -1704,7 +1752,7 @@ function Tile({ label, img, art, active, disabled, onClick, compact }: { label: 
   return (
     <button onClick={onClick} disabled={disabled} className={cn("flex shrink-0 flex-col items-center gap-1 disabled:opacity-50", compact ? "w-[64px]" : "w-[76px]")} aria-pressed={active}>
       <span className={cn("flex items-center justify-center overflow-hidden rounded-2xl bg-white ring-2", compact ? "h-[64px] w-[64px]" : "h-[76px] w-[76px]", active ? "ring-[3px] ring-[#C2185B]" : "ring-[#E2DCEB]")} style={!img && art ? { background: art.bg } : undefined}>
-        {img ? <img src={img} alt="" className="h-full w-full object-contain" /> : <Icon style={{ color: art?.fg ?? "#C2185B" }} size={30} strokeWidth={2.2} />}
+        {img ? <SmartImage src={img} w={320} className="h-full w-full" /> : <Icon style={{ color: art?.fg ?? "#C2185B" }} size={30} strokeWidth={2.2} />}
       </span>
       <span className="line-clamp-2 text-center text-[11px] font-bold leading-tight">{label}</span>
     </button>
@@ -1740,7 +1788,7 @@ function ContactForm({ k, name, setName, onSaved, cta }: { k: string; name: stri
         await post("/api/me/contact", { k, phone: contact, code });
         return onSaved(name || null);
       }
-      const r = await post<{ name: string | null; phoneTaken?: boolean; codeSent?: boolean }>("/api/me/contact", { k, name, ...(PHONE ? { phone: contact } : { email: contact }) });
+      const r = await post<{ name: string | null; phoneTaken?: boolean; codeSent?: boolean }>("/api/me/contact", { k, name, ...(PHONE ? { phone: contact } : { email: contact }) }, { tries: 3 });
       if (r.phoneTaken && r.codeSent) return setCode("");
       onSaved(r.name ?? (name || null));
     } catch (e2) {
@@ -1839,8 +1887,8 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
             onClick={() => onOpen(x.c)}
             className="group relative w-full overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-1 ring-black/5 active:scale-[0.98]"
           >
-            <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-white object-contain p-2" />
-            {x.sheet && <img src={x.sheet} alt="" className="absolute bottom-9 right-2 w-[30%] rotate-3 rounded-md bg-white shadow-md ring-2 ring-white" />}
+            <SmartImage src={x.photo} w={480} lazy={i > 5} className="aspect-[4/5] w-full bg-white" imgClassName="p-2" />
+            {x.sheet && <span className="absolute bottom-9 right-2 block w-[30%] rotate-3"><SmartImage src={x.sheet} w={320} lazy={i > 5} className="aspect-[1170/2010] w-full rounded-md bg-white shadow-md ring-2 ring-white" /></span>}
             <span className="flex items-center gap-1.5 truncate px-2.5 py-2 pr-9 text-[13px] font-bold"><span className="truncate">{x.label}</span></span>
             {x.printed > 0 && <span className="absolute left-2 top-2 flex"><PrintedBadge n={x.printed} /></span>}
           </button>

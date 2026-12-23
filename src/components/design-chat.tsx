@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUp, ChevronLeft, Keyboard, LoaderCircle, Mic, Paperclip, ShoppingBag, Sparkles, X } from "lucide-react";
 import type { HomeSheet } from "@/components/sticker-home";
+import SmartImage from "@/components/smart-image";
+import { post } from "@/lib/net";
 import { cn } from "@/lib/utils";
 
 /**
@@ -19,12 +21,6 @@ export interface DesignOpen { sheetId?: number; photoUrl?: string | null; fresh?
 
 const FREDOKA = "font-['Fredoka',system-ui]";
 
-async function post<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || `Something went wrong (${r.status})`), j);
-  return j as T;
-}
 async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
   const q = [...items];
   await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => {
@@ -80,7 +76,7 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
   // open (or resume) the chat
   useEffect(() => {
     let live = true;
-    post<{ chat: ChatView }>("/api/me/design", { k, open })
+    post<{ chat: ChatView }>("/api/me/design", { k, open }, { tries: 4 })
       .then((r) => {
         if (!live) return;
         setChat(r.chat);
@@ -115,7 +111,7 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
       let s = base ?? sheetsRef.current.find((x) => x.id === id) ?? null;
       try {
         for (let round = 0; round < 3; round++) {
-          const r = await post<{ sheetUrl?: string | null; title?: string | null; missing?: number[] }>("/api/me/finish", { k, sheet: id });
+          const r = await post<{ sheetUrl?: string | null; title?: string | null; missing?: number[] }>("/api/me/finish", { k, sheet: id }, { tries: 7 });
           if (r.sheetUrl) {
             if (s) onSheet({ ...s, sheetUrl: r.sheetUrl, title: r.title ?? s.title });
             return;
@@ -128,7 +124,7 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
           await pool(missing, 6, async (i) => {
             for (let t = 0; t < 2; t++) {
               try {
-                const p = await post<{ url: string }>("/api/me/sheet/pose", { k, sheet: id, i });
+                const p = await post<{ url: string }>("/api/me/sheet/pose", { k, sheet: id, i }, { tries: 7 });
                 if (s) {
                   s = { ...s, poses: s.poses.map((x, j) => (j === i ? p.url : x)) };
                   onSheet(s);
@@ -215,7 +211,8 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
         }
       }
     } catch (e) {
-      setErr((e as Error).message);
+      // a dropped connection has the browser's own wording ("Load failed"): say it kindly
+      setErr(e instanceof TypeError ? "Your signal dropped. Say that again?" : (e as Error).message);
     } finally {
       setBusy(false);
       setStatus(null);
@@ -392,7 +389,7 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
         {zoom && (
           <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setZoom(null)}>
             <button aria-label="Close" className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white/90"><X size={20} /></button>
-            <img src={zoom} alt="" className="max-h-[88svh] w-auto rounded-2xl bg-white object-contain" />
+            <SmartImage src={zoom} className="h-[88svh] w-full" />
           </motion.div>
         )}
       </AnimatePresence>
@@ -408,7 +405,7 @@ function Bubble({ m, sheet, drawing, onZoom, onOrder, onAccount }: { m: Msg; she
         {sheet.sheetUrl && !drawing ? (
           <>
             <button onClick={() => onZoom(sheet.sheetUrl!)} className="block w-full" aria-label="See the sheet bigger">
-              <img src={sheet.sheetUrl} alt="Your sticker sheet" className="aspect-[1170/2010] w-full rounded-[20px] bg-white object-contain shadow-[0_12px_32px_rgba(30,27,46,0.18)]" />
+              <SmartImage src={sheet.sheetUrl} w={800} alt="Your sticker sheet" className="aspect-[1170/2010] w-full rounded-[20px] bg-white shadow-[0_12px_32px_rgba(30,27,46,0.18)]" />
             </button>
             <button onClick={() => onOrder(sheet.id)} className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[16px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.3)]">
               <ShoppingBag size={18} /> Order this sheet
@@ -425,7 +422,7 @@ function Bubble({ m, sheet, drawing, onZoom, onOrder, onAccount }: { m: Msg; she
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className={cn("flex flex-col gap-1.5", mine ? "items-end" : "items-start")}>
       {m.image && (
         <button onClick={() => onZoom(m.image!)} className={cn("overflow-hidden rounded-2xl", mine ? "w-28 ring-2 ring-white" : "w-52 bg-white p-2 shadow-[0_8px_24px_rgba(30,27,46,0.12)]")} aria-label="See it bigger">
-          <img src={m.image} alt={mine ? "Your photo" : "Your sticker"} className={cn("w-full", mine ? "aspect-square object-cover" : "die-cut aspect-square object-contain")} />
+          <SmartImage src={m.image} w={480} alt={mine ? "Your photo" : "Your sticker"} className={cn("aspect-square w-full", !mine && "die-cut")} imgClassName={mine ? "object-cover" : undefined} />
         </button>
       )}
       {m.text && (
@@ -454,7 +451,7 @@ function MiniBuilding({ sheet }: { sheet: HomeSheet }) {
             {all.map((u, i) => (
               <div key={i} className="relative flex items-center justify-center">
                 {u ? (
-                  <motion.img src={u} alt="" initial={{ scale: 0, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 210, damping: 13 }} className="die-cut h-full w-full object-contain drop-shadow-[0_3px_4px_rgba(30,27,46,0.25)]" />
+                  <motion.div initial={{ scale: 0, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 210, damping: 13 }} className="absolute inset-0"><SmartImage src={u} w={320} className="h-full w-full" imgClassName="drop-shadow-[0_3px_4px_rgba(30,27,46,0.25)]" /></motion.div>
                 ) : (
                   <motion.div className="h-[84%] w-[84%] rounded-2xl bg-[#F4F0FA]" animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 1.3, repeat: Infinity, delay: (i % 4) * 0.18 }} />
                 )}

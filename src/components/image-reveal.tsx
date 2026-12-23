@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
+import { loadImage, pause } from "@/lib/net";
 
 /** Auto-slide hint: nudges the divider to show the comparison (the after image fills the left part, up to position %) */
 function useSliderHint(
@@ -121,16 +122,17 @@ export default function ImageRevealSlider({
   }, [isDragging, position, onRevealed]);
 
   useEffect(() => {
-    const beforeImg = new Image();
-    const afterImg = new Image();
-
-    beforeImg.onload = () =>
-      setImagesLoaded((prev) => ({ ...prev, before: true }));
-    afterImg.onload = () =>
-      setImagesLoaded((prev) => ({ ...prev, after: true }));
-
-    beforeImg.src = beforeSrc;
-    afterImg.src = afterSrc;
+    // on a bad signal keep trying (slower after the first few), with the placeholder up meanwhile
+    let live = true;
+    const load = async (key: "before" | "after", src: string) => {
+      while (live && !(await loadImage(src))) await pause(15_000);
+      if (live) setImagesLoaded((prev) => ({ ...prev, [key]: true }));
+    };
+    void load("before", beforeSrc);
+    void load("after", afterSrc);
+    return () => {
+      live = false;
+    };
   }, [beforeSrc, afterSrc]);
 
   const getClipPath = useCallback(() => {

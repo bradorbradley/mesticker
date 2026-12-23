@@ -9,6 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { getDb, dbOn } from "@/lib/db";
 import { r2Get, r2On, r2Put } from "@/lib/r2";
+import type { SmallWidth } from "@/lib/small-image";
 
 const RETENTION_DAYS = Number(process.env.IMAGE_RETENTION_DAYS) || 14;
 const MAX_MB = Number(process.env.IMAGE_STORE_MAX_MB) || 350;
@@ -80,6 +81,25 @@ export async function getImage(id: string): Promise<{ data: Buffer; contentType:
   // (the bytes stay in the database until migrateToR2 clears them)
   if (r2On()) await r2Put(id, img.data, img.contentType).catch((e) => console.error("[image-store] copy to R2 failed:", e));
   return img;
+}
+
+/**
+ * A screen-size webp of an image (transparency kept). Made once, then kept in R2 next to the original,
+ * which printing and layout keep using.
+ */
+export async function getSmallImage(id: string, w: SmallWidth): Promise<{ data: Buffer; contentType: string } | null> {
+  const key = `w${w}-${id}`;
+  if (r2On()) {
+    const hit = await r2Get(key).catch(() => null);
+    if (hit) return hit;
+  }
+  const img = await getImage(id);
+  if (!img || !img.contentType.startsWith("image/")) return img;
+  const { default: sharp } = await import("sharp");
+  const data = await sharp(img.data).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 78, alphaQuality: 85 }).toBuffer().catch(() => null);
+  if (!data) return img;
+  if (r2On()) await r2Put(key, data, "image/webp").catch((e) => console.error("[image-store] small copy not kept:", e));
+  return { data, contentType: "image/webp" };
 }
 
 /**

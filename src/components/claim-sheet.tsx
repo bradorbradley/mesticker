@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Gift, LoaderCircle, Mail } from "lucide-react";
+import SmartImage from "@/components/smart-image";
 import { cn } from "@/lib/utils";
 
 const FREDOKA = "font-['Fredoka',system-ui]";
@@ -44,8 +45,8 @@ export default function ClaimSheet(p: { code: string; from: string | null; name:
       </p>
       <h1 className={cn(FREDOKA, "mt-1 text-[30px] font-bold leading-tight")}>{p.name}, you&apos;re a sticker sheet! 🎉</h1>
       <div className="relative mt-4">
-        <img src={p.sheetUrl} alt={`${p.name}'s sticker sheet`} className="mx-auto max-h-[56dvh] w-auto rounded-2xl bg-white shadow-lg ring-1 ring-black/5" />
-        {p.hero && <img src={p.hero} alt="" className="absolute -bottom-4 -left-1 w-[34%] -rotate-6 drop-shadow-xl" />}
+        <SmartImage src={p.sheetUrl} w={800} alt={`${p.name}'s sticker sheet`} className="mx-auto aspect-[1170/2010] h-[56dvh] max-w-full overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-black/5" />
+        {p.hero && <span className="absolute -bottom-4 -left-1 block w-[34%] -rotate-6 drop-shadow-xl"><SmartImage src={p.hero} w={480} className="aspect-square w-full" /></span>}
       </div>
 
       {state === "form" && (
