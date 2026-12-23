@@ -12,7 +12,8 @@ const STUCK_MS = 30_000;
 /**
  * One of our pictures on screen, for phones with a bad signal: a small copy (`w`), a soft shimmer
  * until it's there, a few quiet retries when it drops (again when the signal or the page comes
- * back), then a tile to tap. The browser's broken-picture icon never shows.
+ * back), then a tile to tap. Shows without waiting for the page's scripts.
+ * The browser's broken-picture icon never shows.
  * `className` sizes the box; `imgClassName` styles the picture inside it (it fills the box).
  */
 export default function SmartImage({ src, w, alt = "", className, imgClassName, lazy }: {
@@ -80,7 +81,7 @@ export default function SmartImage({ src, w, alt = "", className, imgClassName, 
           draggable={false}
           onLoad={() => loaded(s.n)}
           onError={() => failed(s.n)}
-          className={cn("h-full w-full object-contain transition-opacity duration-200", s.at === "ok" ? "opacity-100" : "opacity-0", imgClassName)}
+          className={cn("relative h-full w-full object-contain text-transparent", imgClassName)}
         />
       ) : null}
     </span>
