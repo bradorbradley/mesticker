@@ -838,8 +838,8 @@ export default function StickerHome(p: Props) {
           {/* the sheet's name (tap the pencil to rename), and whether it's been printed */}
           {building && <div className="pb-2 pt-1"><p className="h-8 text-center text-[14px] font-semibold leading-8 text-[#6B6580]">Your new sheet</p></div>}
           {(cur || curParty) && !building && (
-            <div className="flex items-center justify-center gap-2 pb-2 pt-1">
-              <h1 className={cn(FREDOKA, "line-clamp-2 min-w-0 text-balance text-[22px] font-bold leading-[1.15]")}>{cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event}</h1>
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 pb-2 pt-1">
+              <h1 className={cn(FREDOKA, "line-clamp-2 max-w-full text-balance text-center text-[22px] font-bold leading-[1.15]")}>{cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event}</h1>
               <button
                 onClick={() => {
                   const label = cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event;
@@ -1841,7 +1841,8 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
           >
             <img src={x.photo} alt="" className="aspect-[4/5] w-full bg-white object-contain p-2" />
             {x.sheet && <img src={x.sheet} alt="" className="absolute bottom-9 right-2 w-[30%] rotate-3 rounded-md bg-white shadow-md ring-2 ring-white" />}
-            <span className="flex items-center gap-1.5 truncate px-2.5 py-2 pr-9 text-[13px] font-bold"><span className="truncate">{x.label}</span><PrintedBadge n={x.printed} /></span>
+            <span className="flex items-center gap-1.5 truncate px-2.5 py-2 pr-9 text-[13px] font-bold"><span className="truncate">{x.label}</span></span>
+            {x.printed > 0 && <span className="absolute left-2 top-2 flex"><PrintedBadge n={x.printed} /></span>}
           </button>
           <button onClick={() => onEdit({ ...x.edit, label: x.label, mode: "menu" })} aria-label={`Rename or delete ${x.label}`} className="absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full text-[#6B6580] active:bg-[#F4F2F7]">
             <MoreHorizontal size={18} />
@@ -1978,7 +1979,7 @@ export function Create({ left, sheets, styles, busy, onShot, onDesign }: {
 
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))] pt-2">
-      <div className="relative mx-auto aspect-[4/5] max-h-[calc(100svh-450px)] w-auto max-w-full overflow-hidden rounded-[28px] bg-[#1E1B2E] shadow-[0_14px_40px_rgba(30,27,46,0.22)]">
+      <div className={cn("relative mx-auto w-full max-w-full overflow-hidden", camOn && !camErr ? "aspect-[4/5] max-h-[calc(100svh-396px)] w-auto" : "h-[clamp(214px,calc(100svh-396px),430px)] max-w-[330px]", "rounded-[28px] bg-[#1E1B2E] shadow-[0_14px_40px_rgba(30,27,46,0.22)]")}>
         {!camErr && <video ref={videoRef} playsInline muted autoPlay onLoadedData={() => setReady(true)} className="h-full w-full -scale-x-100 object-cover" />}
         {camErr && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white">
@@ -1988,8 +1989,8 @@ export function Create({ left, sheets, styles, busy, onShot, onDesign }: {
           </div>
         )}
         {!camErr && !camOn && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#2B1E4A] to-[#1E1B2E] p-6 text-center text-white">
-            <Camera size={38} />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-gradient-to-b from-[#2B1E4A] to-[#1E1B2E] p-4 text-center text-white">
+            <Camera size={38} className="[@media(max-height:760px)]:hidden" />
             <p className={cn(FREDOKA, "text-[22px] font-semibold leading-tight")}>Allow your camera to snap a selfie</p>
             <p className="text-[14px] text-white/75">Your phone will ask next. Tap Allow.</p>
             <button onClick={() => setCamOn(true)} className="h-12 rounded-2xl bg-white px-6 text-[16px] font-bold text-[#1E1B2E]">Turn on camera</button>
