@@ -61,22 +61,8 @@ const nameFromLabel = (label: string | null | undefined) => (label ?? "").split(
 
 /** a name typed for one sheet, as the server letters it (24 characters, no odd symbols) */
 const cleanTitle = (t: string | null | undefined) => (t ?? "").replace(/[^\p{L}\p{N} '&.!-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 24).trim();
-/** a name typed on the account screen, before this page existed: used once, for the first sheet */
-export const START_NAME = "ms-sheet-name";
-const takeStartName = () => {
-  try {
-    const t = sessionStorage.getItem(START_NAME);
-    sessionStorage.removeItem(START_NAME);
-    return t || undefined;
-  } catch {
-    return undefined;
-  }
-};
-
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
 type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null; versionOf?: number; feedback?: string;
-  /** the name lettered on this sheet (else their own first name) */
-  title?: string;
   /** this drawing's id: asking again with it (dropped connection, reloaded page) never draws or counts twice */
   req?: string };
 interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string;
@@ -426,8 +412,8 @@ export default function StickerHome(p: Props) {
 
   const make = useCallback(
     async (o0: MakeOpts) => {
-      if (o0.versionOf) setSheetName(null); // a version keeps its sheet's name
-      const o = { ...o0, req: o0.req ?? newReq(), title: o0.versionOf ? undefined : cleanTitle(o0.title) || cleanTitle(sheetNameRef.current) || undefined };
+      setSheetName(null);
+      const o = { ...o0, req: o0.req ?? newReq() };
       setError(null);
       // carrying on with one already asked for: it's already counted
       if (!o0.req && left <= 0) return setOverlay("limit");
@@ -442,7 +428,7 @@ export default function StickerHome(p: Props) {
       setMaking({ label: o.label ?? "Your sheet", preview: o.preview ?? null, phase: "hero", sheet: null });
       keepPending(p.k, o);
       try {
-        const r = await steady<{ sheet: HomeSheet; left: number; style?: CustomStyle }>("/api/me/make", { k: p.k, ...o, label: undefined, preview: undefined, title: o.title || first(titleRef.current) || undefined });
+        const r = await steady<{ sheet: HomeSheet; left: number; style?: CustomStyle }>("/api/me/make", { k: p.k, ...o, label: undefined, preview: undefined, title: first(titleRef.current) || undefined });
         keepPending(p.k, null); // from here the page itself knows the sheet
         setLeft(r.left);
         if (r.style) setStyles((all) => [r.style!, ...all.filter((x) => x.id !== r.style!.id)]);
@@ -495,7 +481,7 @@ export default function StickerHome(p: Props) {
     else if (half) fill(half);
     else if (p.start && !p.sheets.length && !p.party.length) {
       const st = OFFERED_STYLES().find((x) => x.id === p.startStyle) ?? styleById(DEFAULT_STYLE_ID);
-      make({ style: st?.id ?? DEFAULT_STYLE_ID, label: st?.name ?? "MeSticker", preview: p.linkPhoto, req: FIRST_REQ, title: takeStartName() });
+      make({ style: st?.id ?? DEFAULT_STYLE_ID, label: st?.name ?? "MeSticker", preview: p.linkPhoto, req: FIRST_REQ });
     }
   }, [p.k, p.sheets, p.party.length, p.start, p.startStyle, p.linkPhoto, fill, make]);
 
@@ -755,7 +741,6 @@ export default function StickerHome(p: Props) {
         mustSave={locked}
         name={name}
         setName={setName}
-        sheetName={making.phase === "error" ? null : { value: sheetName ?? (making.sheet?.title || first(name)), own: first(name), set: setSheetName }}
         onSaved={(nm) => {
           setAccount(true);
           accountRef.current = true;
@@ -872,7 +857,6 @@ export default function StickerHome(p: Props) {
               sheets={sheets}
               styles={styles}
               busy={!!making}
-              sheetName={{ value: sheetName ?? first(name), own: first(name), set: setSheetName }}
               onShot={(data, o) => make({ ...o, photo: data, preview: data })}
               onDesign={() => setDesign({ photoUrl: activePhoto })}
             />
@@ -919,15 +903,7 @@ export default function StickerHome(p: Props) {
           )}
 
           {/* the sheet's name (tap the pencil to rename), and whether it's been printed */}
-          {building && (
-            <div className="h-11 pb-1">
-              {building.projectId ? (
-                <p className="text-center text-[14px] font-semibold leading-10 text-[#6B6580]">Your new sheet</p>
-              ) : (
-                <SheetNameField value={sheetName ?? (building.title || first(name))} own={first(name)} set={setSheetName} disabled={making!.phase === "finishing"} className="mx-auto h-10 max-w-[340px]" />
-              )}
-            </div>
-          )}
+          {building && <div className="pb-2 pt-1"><p className="h-8 text-center text-[14px] font-semibold leading-8 text-[#6B6580]">Your new sheet</p></div>}
           {(cur || curParty) && !building && (
             <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 pb-2 pt-1">
               <h1 className={cn(FREDOKA, "line-clamp-2 max-w-full text-balance text-center text-[22px] font-bold leading-[1.15]")}>{cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event}</h1>
@@ -970,7 +946,7 @@ export default function StickerHome(p: Props) {
 
           {/* top: their photo ↔ their cartoon (or just the big cartoon when there's no real photo) */}
           {shown?.hero && (activePhoto && activePhoto !== shown.hero ? (
-            <RevealCard key={`${shown.id}-${shown.hero}`} photo={activePhoto} hero={shown.hero} big={shown.id === fresh} name={(building && cleanTitle(sheetName)) || shown!.title || first(name)} onPlayed={revealed} />
+            <RevealCard key={`${shown.id}-${shown.hero}`} photo={activePhoto} hero={shown.hero} big={shown.id === fresh} name={(building && cleanTitle(sheetName)) || shown!.title || first(name)} onName={building && !building.projectId && making!.phase !== "finishing" ? setSheetName : undefined} onPlayed={revealed} />
           ) : (
             <BigCartoon key={`c${shown.id}`} src={shown.hero} />
           ))}
@@ -1286,8 +1262,7 @@ export function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => v
 
 const LINES = ["The crew is warming up…", "Sketching your smile…", "Finding your best angle…", "Drawing you twelve ways at once…", "Mixing the colors…", "Adding the sparkle…", "The crew wants to meet you…", "Almost time for the big reveal…"];
 
-function Waiting({ k, making, account, mustSave, name, setName, sheetName, onSaved, onBack, onRetry }: {
-  sheetName: SheetName | null;
+function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack, onRetry }: {
   k: string; making: Making; account: boolean; mustSave?: boolean; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; onBack: () => void; onRetry?: () => void;
 }) {
   const ready = !!making.sheet && making.phase !== "error";
@@ -1348,38 +1323,42 @@ function Waiting({ k, making, account, mustSave, name, setName, sheetName, onSav
             <ContactForm k={k} name={name} setName={setName} cta={mustSave ? (ready ? "Show me my stickers" : "Save and reveal when ready") : "Save my stickers"} onSaved={(nm) => { setSaved(true); onSaved(nm); }} />
           </section>
         ) : (
-          <>
-            <p className="mt-5 flex items-center justify-center gap-1.5 text-[15px] font-bold text-[#2E7D4F]">
-              <Check size={17} /> Saved{name ? `, ${first(name)}` : ""}! Your stickers are on their way…
-            </p>
-            {sheetName && <SheetNameField {...sheetName} className="mx-auto mt-4 max-w-[340px]" />}
-          </>
+          <p className="mt-5 flex items-center justify-center gap-1.5 text-[15px] font-bold text-[#2E7D4F]">
+            <Check size={17} /> Saved{name ? `, ${first(name)}` : ""}! Your stickers are on their way…
+          </p>
         )}
       </div>
     </main>
   );
 }
 
-interface SheetName { value: string; own: string; set: (t: string) => void }
-/** The name lettered on top of the sheet being made. Left empty, their own first name goes on it. */
-function SheetNameField({ value, own, set, disabled, className }: SheetName & { disabled?: boolean; className?: string }) {
-  return (
-    <label className={cn("flex h-11 items-center gap-2 rounded-2xl bg-white pl-3.5 pr-3 shadow-sm ring-1 ring-black/5 focus-within:ring-2 focus-within:ring-[#C2185B]", className)}>
-      <span className="shrink-0 text-[13px] font-semibold text-[#6B6580]">Name on the sheet</span>
+/** The name going on the sheet being made, with a pencil: tap it to type another one, right there. */
+function NameEdit({ name, onChange }: { name: string; onChange?: (t: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null); // the text while they type
+  if (!onChange) return <>{name}</>;
+  if (draft !== null)
+    return (
       <input
-        value={value}
+        autoFocus
+        value={draft}
         maxLength={24}
-        disabled={disabled}
-        onChange={(e) => set(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        placeholder={own || "Who's it for?"}
+        size={Math.max(4, draft.length + 1)}
+        aria-label="Name on the sheet"
         autoComplete="off"
         autoCapitalize="words"
         enterKeyHint="done"
-        className="min-w-0 flex-1 bg-transparent text-right text-[16px] font-bold text-[#1E1B2E] outline-none placeholder:font-semibold placeholder:text-[#A39EB3]"
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => { setDraft(e.target.value); onChange(e.target.value); }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onBlur={() => setDraft(null)}
+        className="max-w-[240px] border-b-2 border-[#C2185B] bg-transparent text-center text-inherit outline-none"
       />
-      {!disabled && <Pencil size={15} className="shrink-0 text-[#C2185B]" aria-hidden="true" />}
-    </label>
+    );
+  return (
+    <button type="button" onClick={() => setDraft(name)} aria-label="Change the name on the sheet" className="inline-flex items-center gap-1.5">
+      {name}
+      <Pencil size={16} className="shrink-0 text-[#6B6580]" />
+    </button>
   );
 }
 
@@ -1646,7 +1625,7 @@ function BigCartoon({ src }: { src: string }) {
   );
 }
 
-function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero: string; big: boolean; name: string; onPlayed: () => void }) {
+function RevealCard({ photo, hero, big, name, onName, onPlayed }: { photo: string; hero: string; big: boolean; name: string; onName?: (t: string) => void; onPlayed: () => void }) {
   const [side, setSide] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1662,7 +1641,7 @@ function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero:
       {big && (
         <>
           <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={cn(FREDOKA, "mb-2 text-center text-[26px] font-bold leading-tight")}>
-            {name ? <>Look at you, <span className="text-[#C2185B]">{name}</span>!</> : <>Look at <span className="text-[#C2185B]">you</span>!</>}
+            {name ? <>Look at you, <span className="text-[#C2185B]"><NameEdit name={name} onChange={onName} /></span>{onName ? "" : "!"}</> : <>Look at <span className="text-[#C2185B]">you</span>!</>}
           </motion.p>
           {Array.from({ length: 12 }, (_, i) => (
             <motion.span
@@ -1999,8 +1978,7 @@ export function EmptySpot() {
 type Pick = { id: string; label: string; img: string | null; opts: { style?: string; styleId?: number; label: string } };
 
 /** Create: the camera looking at them, styles below; nothing is drawn until they tap the shutter (3-2-1, flash). */
-export function Create({ left, sheets, styles, busy, sheetName, onShot, onDesign }: {
-  sheetName: SheetName;
+export function Create({ left, sheets, styles, busy, onShot, onDesign }: {
   left: number; sheets: HomeSheet[]; styles: CustomStyle[]; busy: boolean;
   onShot: (data: string, o: { style?: string; styleId?: number; label: string }) => void; onDesign: () => void;
 }) {
@@ -2100,7 +2078,7 @@ export function Create({ left, sheets, styles, busy, sheetName, onShot, onDesign
 
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))] pt-2">
-      <div className={cn("relative mx-auto w-full max-w-full overflow-hidden", camOn && !camErr ? "aspect-[4/5] max-h-[calc(100svh-432px)] w-auto" : "h-[clamp(214px,calc(100svh-432px),430px)] max-w-[330px]", "rounded-[28px] bg-[#1E1B2E] shadow-[0_14px_40px_rgba(30,27,46,0.22)]")}>
+      <div className={cn("relative mx-auto w-full max-w-full overflow-hidden", camOn && !camErr ? "aspect-[4/5] max-h-[calc(100svh-396px)] w-auto" : "h-[clamp(214px,calc(100svh-396px),430px)] max-w-[330px]", "rounded-[28px] bg-[#1E1B2E] shadow-[0_14px_40px_rgba(30,27,46,0.22)]")}>
         {!camErr && <video ref={videoRef} playsInline muted autoPlay onLoadedData={() => setReady(true)} className="h-full w-full -scale-x-100 object-cover" />}
         {camErr && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white">
@@ -2130,19 +2108,18 @@ export function Create({ left, sheets, styles, busy, sheetName, onShot, onDesign
         {camOn && !camErr && <span className="absolute left-3 top-3 rounded-full bg-black/45 px-3 py-1 text-[12px] font-bold text-white backdrop-blur">{chosen.label}</span>}
       </div>
 
-      <div className="mt-2.5 flex items-center justify-center gap-6">
+      <div className="mt-3 flex items-center justify-center gap-6">
         <button onClick={() => fileRef.current?.click()} disabled={busy} className="flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-black/5 disabled:opacity-50" aria-label="Upload a photo">
           <Upload size={20} />
         </button>
-        <button onClick={shoot} disabled={busy || !ready || count !== null || left <= 0} className="flex h-[66px] w-[66px] items-center justify-center rounded-full bg-white p-1.5 shadow-[0_8px_24px_rgba(194,24,91,0.35)] ring-4 ring-[#C2185B] disabled:opacity-50" aria-label="Take the photo">
+        <button onClick={shoot} disabled={busy || !ready || count !== null || left <= 0} className="flex h-[74px] w-[74px] items-center justify-center rounded-full bg-white p-1.5 shadow-[0_8px_24px_rgba(194,24,91,0.35)] ring-4 ring-[#C2185B] disabled:opacity-50" aria-label="Take the photo">
           <span className="h-full w-full rounded-full bg-[#C2185B]" />
         </button>
         <span className="h-12 w-12" aria-hidden="true" />
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
 
-      <SheetNameField {...sheetName} className="mt-3" />
-      <div className="mt-3 flex items-baseline justify-between">
+      <div className="mt-4 flex items-baseline justify-between">
         <h2 className={cn(FREDOKA, "text-[18px] font-semibold")}>Pick a style</h2>
         {left < 900 && <span className="text-[12px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left</span>}
       </div>

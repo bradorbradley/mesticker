@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { LoaderCircle, LogOut, ShoppingBag } from "lucide-react";
-import { Create, CreateTile, EmptySpot, Panel, SLIDE, START_NAME, TabBar, TopBar, type View } from "@/components/sticker-home";
+import { Create, CreateTile, EmptySpot, Panel, SLIDE, TabBar, TopBar, type View } from "@/components/sticker-home";
 import { post } from "@/lib/net";
 import { cn } from "@/lib/utils";
 
@@ -28,16 +28,12 @@ export default function AccountStart({ name, email, via, left }: { name: string 
   const [starting, setStarting] = useState<string | null>(null); // the photo, while their page is being made
   const [err, setErr] = useState<string | null>(null);
   const first = name?.trim().split(/\s+/)[0] || null;
-  const [sheetName, setSheetName] = useState<string | null>(null); // the name lettered on the sheet, when it isn't theirs
 
   const start = async (photo: string, o: { style?: string }) => {
     setErr(null);
     setStarting(photo);
     try {
       const j = await post<{ k: string }>("/api/make", { photo }, { tries: 5, timeoutMs: 60_000 });
-      try {
-        if (sheetName?.trim()) sessionStorage.setItem(START_NAME, sheetName.trim());
-      } catch {}
       // remember the new page on this phone, then carry on there (it opens on the countdown)
       await fetch("/api/me/remember", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k: j.k }) }).catch(() => {});
       window.location.replace(`/me/${j.k}${o.style ? `?style=${encodeURIComponent(o.style)}` : ""}`);
@@ -58,7 +54,7 @@ export default function AccountStart({ name, email, via, left }: { name: string 
                 {first ? <>Hi <b className="text-[#1E1B2E]">{first}</b>! </> : null}Snap a selfie to make your first sticker sheet.
               </p>
               {err && <p className="mx-auto mt-2 max-w-md px-4 text-[14px] font-semibold text-[#C2185B]">{err}</p>}
-              <Create left={left} sheets={[]} styles={[]} busy={!!starting} sheetName={{ value: sheetName ?? first ?? "", own: first ?? "", set: setSheetName }} onShot={(data, o) => void start(data, o)} onDesign={() => setOverlay("custom")} />
+              <Create left={left} sheets={[]} styles={[]} busy={!!starting} onShot={(data, o) => void start(data, o)} onDesign={() => setOverlay("custom")} />
             </>
           )}
           {view === "library" && (
