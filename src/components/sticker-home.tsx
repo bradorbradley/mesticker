@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUp, Camera, Check, Copy, MessageCircle, Send, ChevronLeft, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
+import { AnimatePresence, motion, useDragControls } from "framer-motion";
+import { ArrowUp, Camera, Check, Copy, MessageCircle, Send, ChevronLeft, ChevronRight, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import GoogleButton from "@/components/google-button";
 import SheetCheckout from "@/components/sheet-checkout";
@@ -58,9 +58,12 @@ const nameFromLabel = (label: string | null | undefined) => (label ?? "").split(
 type Current = { kind: "sheet"; id: number } | { kind: "party"; orderId: string } | null;
 type MakeOpts = { style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; label?: string; preview?: string | null; versionOf?: number; feedback?: string };
 interface Making { label: string; preview: string | null; phase: "hero" | "poses" | "finishing" | "error"; sheet: HomeSheet | null; error?: string }
-export type View = "library" | "create" | "shop" | "thanks";
-/** left to right: Library · Create (make it and see it) · Shop (the bag and paying) */
-const TABS: View[] = ["library", "create", "shop"];
+/** "sheet" = one sheet, opened inside the Library tab */
+export type View = "library" | "sheet" | "create" | "shop" | "thanks";
+/** left to right: Library (and a sheet opened from it) · Create (make a new one) · Shop (the bag and paying) */
+const TABS: View[] = ["library", "sheet", "create", "shop"];
+/** what a sheet is called in the phone's history: all its versions share one key */
+const keyOfSheet = (x: HomeSheet) => `s${x.groupId ?? x.id}`;
 interface Pay { clientSecret: string; paymentIntentId: string; amount: number; sheets: number }
 /** one sheet in the bag */
 interface BagLine { key: string; sheet?: number; party?: string; qty: number; label: string; preview: string | null }
@@ -151,9 +154,11 @@ export default function StickerHome(p: Props) {
     if (p.party[0]) return { kind: "party", orderId: p.party[0].orderId };
     return null;
   });
-  const [view, setViewRaw] = useState<View>(p.paid ? "thanks" : p.tab === "library" ? "library" : p.tab === "shop" || p.tab === "checkout" ? "shop" : "create");
-  // Create shows the camera (to make a new one) or the sheet being looked at
-  const [snap, setSnap] = useState(p.tab === "create");
+  // a link opens on the tab it asks for; else on their sheet (inside Library), or Create when there's none yet
+  const [view, setViewRaw] = useState<View>(() =>
+    p.paid ? "thanks" : p.tab === "library" ? "library" : p.tab === "shop" || p.tab === "checkout" ? "shop" : p.tab === "create" || !current || p.sheets.some((s) => !s.sheetUrl && s.hero && s.theme && s.active !== false) ? "create" : "sheet"
+  );
+  const [firstView] = useState(view);
   const [dir, setDir] = useState(0); // which way the tabs slide
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -162,8 +167,6 @@ export default function StickerHome(p: Props) {
     setDir(a < 0 || b < 0 ? 1 : Math.sign(b - a));
     setViewRaw(v);
   }, []);
-  // the photo → cartoon slider plays for a sheet just made, or one opened from the library
-  const [, setRevealFor] = useState<number | string | null>(null);
   const [qty, setQty] = useState(1);
   // a first visit from the website starts straight on the countdown (no flash of an empty page)
   const [making, setMaking] = useState<Making | null>(() => (p.start && !p.sheets.length && !p.party.length ? { label: OFFERED_STYLES().find((x) => x.id === p.startStyle)?.name ?? "MeSticker", preview: p.linkPhoto, phase: "hero", sheet: null } : null));
@@ -209,24 +212,105 @@ export default function StickerHome(p: Props) {
   const [needInfo, setNeedInfo] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
 
-  // views live in the browser history, so the phone's back button works too
+  // everything in the Library, in its order: what the arrows and swipes on a sheet go through
+  const items: { key: string; c: NonNullable<Current> }[] = [
+    ...finished.map((x) => ({ key: keyOfSheet(x), c: { kind: "sheet" as const, id: x.id } })),
+    ...partyList.map((x) => ({ key: `p${x.orderId}`, c: { kind: "party" as const, orderId: x.orderId } })),
+  ];
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const curSheet = current?.kind === "sheet" ? sheets.find((x) => x.id === current.id) : undefined;
+  const curKey = current?.kind === "party" ? `p${current.orderId}` : curSheet ? keyOfSheet(curSheet) : null;
+  const curKeyRef = useRef(curKey);
+  curKeyRef.current = curKey;
+  const libScroll = useRef(0); // where they were in the Library, to come back to the same spot
+
+  // views live in the browser history, so the phone's back button works too. A sheet always sits on
+  // top of the Library there: back = sheet → Library → the tab before.
+  const push = (state: { v: View; g?: string | null }) => window.history.pushState(state, "");
+  const swap = (state: { v: View; g?: string | null }) => window.history.replaceState({ ...window.history.state, g: undefined, ...state }, "");
+  const show = useCallback((c: NonNullable<Current>) => {
+    setCurrent(c);
+    setQty(1);
+    setPay(null);
+    setFresh(null);
+    setFocusVersion(null);
+    setEditNote(null);
+  }, []);
   const setView = useCallback((v: View) => {
     if (v === viewRef.current) return;
     setError(null);
+    if (v === "library" && viewRef.current === "sheet") return window.history.back();
     setViewState(v);
     window.scrollTo({ top: 0 });
-    window.history.pushState({ v }, "");
+    push({ v });
   }, [setViewState]);
+  /** Open one of their sheets, inside the Library tab. */
+  const openSheet = (c: NonNullable<Current>) => {
+    const key = c.kind === "party" ? `p${c.orderId}` : `s${sheets.find((x) => x.id === c.id)?.groupId ?? c.id}`;
+    setError(null);
+    show(c);
+    if (viewRef.current === "library") libScroll.current = window.scrollY;
+    else {
+      libScroll.current = 0;
+      if (viewRef.current !== "sheet") push({ v: "library" });
+    }
+    if (viewRef.current === "sheet") swap({ v: "sheet", g: key });
+    else push({ v: "sheet", g: key });
+    setViewState("sheet");
+    window.scrollTo({ top: 0 });
+  };
+  const at = items.findIndex((x) => x.key === curKey);
+  /** The next (1) or previous (-1) sheet in the Library. */
+  const step = (d: 1 | -1) => {
+    const to = items[at + d];
+    if (at < 0 || !to) return;
+    setError(null);
+    show(to.c);
+    setDir(d);
+    swap({ v: "sheet", g: to.key });
+    window.scrollTo({ top: 0 });
+  };
+  /** A new sheet is done: it's now in the Library, on the very same screen (only the tab changes). */
+  const settleInLibrary = useCallback((key: string) => {
+    if (viewRef.current !== "create") return;
+    libScroll.current = 0;
+    swap({ v: "library" });
+    push({ v: "sheet", g: key });
+    setViewState("sheet");
+  }, [setViewState]);
+  const historyReady = useRef(false);
+  useEffect(() => {
+    if (historyReady.current) return;
+    // after the router has set up its own history entry
+    const t = setTimeout(() => {
+      historyReady.current = true;
+      if (viewRef.current === "sheet") {
+        swap({ v: "library" });
+        push({ v: "sheet", g: curKeyRef.current });
+      } else swap({ v: viewRef.current });
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
-      const v = (e.state as { v?: View } | null)?.v;
-      setViewState(v && (TABS.includes(v) || v === "thanks") ? v : "create");
+      const st = e.state as { v?: View; g?: string } | null;
+      let v = st?.v && (TABS.includes(st.v) || st.v === "thanks") ? st.v : firstView === "sheet" ? "library" : firstView;
+      if (v === "sheet") {
+        const it = itemsRef.current.find((x) => x.key === st?.g);
+        if (!it) v = "library"; // deleted since
+        else if (it.key !== curKeyRef.current) show(it.c);
+      }
+      const back = v === "library" && viewRef.current === "sheet";
+      if (v !== viewRef.current) setViewState(v);
+      if (back) [0, 60].forEach((ms) => setTimeout(() => window.scrollTo({ top: libScroll.current }), ms));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [setViewState]);
+  }, [setViewState, show, firstView]);
 
-  const building = making && making.phase !== "hero" && making.sheet ? making.sheet : null;
+  // the sheet being drawn shows in Create; Library shows the one they opened
+  const building = view === "create" && making && making.phase !== "hero" && making.sheet ? making.sheet : null;
   const cur = current?.kind === "sheet" ? sheets.find((s) => s.id === current.id) ?? null : null;
   const curParty = current?.kind === "party" ? partyList.find((x) => x.orderId === current.orderId) ?? null : null;
   const shown = building ?? cur;
@@ -238,12 +322,13 @@ export default function StickerHome(p: Props) {
   const madeAny = sheets.some((s) => s.look !== "gift");
   // the tab bar shows once they have something to look at
   const hasStuff = finished.length > 0 || p.party.length > 0 || !!making;
-  const hasSheet = !!(image || building || cur || curParty);
-  const showCamera = snap || !hasSheet;
+  // one screen for a sheet being drawn and a sheet opened: same key, so a finished sheet stays put
+  const sheetScreen = (view === "sheet" && !!(cur || curParty)) || !!building;
+  const screen = sheetScreen ? `sheet-${building ? keyOfSheet(building) : curKey}` : view;
 
   // ---------------------------------------------------------------- drawing a sheet
 
-  const upsert = useCallback((s: HomeSheet) => setSheets((all) => [s, ...all.filter((x) => x.id !== s.id)]), []);
+  const upsert = useCallback((s: HomeSheet) => setSheets((all) => (all.some((x) => x.id === s.id) ? all.map((x) => (x.id === s.id ? s : x)) : [s, ...all])), []);
 
   /** Draw a sheet's missing poses, then lay it out (also resumes one left half-drawn). */
   const fill = useCallback(
@@ -274,14 +359,17 @@ export default function StickerHome(p: Props) {
         if (!r.sheetUrl) throw new Error("A few stickers are still drawing. Give it a minute and open the page again.");
         const done = { ...s, sheetUrl: r.sheetUrl, title: r.title ?? title ?? s.title };
         upsert(done);
-        setCurrent({ kind: "sheet", id: done.id });
-        setQty(1);
+        if (viewRef.current === "create") {
+          setCurrent({ kind: "sheet", id: done.id });
+          setQty(1);
+          settleInLibrary(keyOfSheet(done));
+        }
         setMaking(null);
       } catch (e) {
         setMaking((m) => (m ? { ...m, phase: "error", error: (e as Error).message } : m));
       }
     },
-    [p.k, upsert]
+    [p.k, upsert, settleInLibrary]
   );
 
   const make = useCallback(
@@ -295,7 +383,6 @@ export default function StickerHome(p: Props) {
       setOverlay(null);
       setPay(null);
       setViewState("create");
-      setSnap(false);
       window.scrollTo({ top: 0 });
       setMaking({ label: o.label ?? "Your sheet", preview: o.preview ?? null, phase: "hero", sheet: null });
       try {
@@ -661,7 +748,7 @@ export default function StickerHome(p: Props) {
       {overlay === "limit" && (
         <Panel onClose={() => setOverlay(null)} title="You've used your free sheets">
           <p className="text-[15px] text-[#4A4560]">Order a sheet and you unlock 5 more styles to try. Everything you made is saved under My stickers.</p>
-          <button onClick={() => { setOverlay(null); setSnap(false); setView("create"); }} disabled={!image} className="mt-4 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-60">
+          <button onClick={() => { setOverlay(null); const c = current ?? items[0]?.c; if (c) openSheet(c); }} disabled={!items.length} className="mt-4 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white disabled:opacity-60">
             Order this sheet
           </button>
         </Panel>
@@ -675,7 +762,7 @@ export default function StickerHome(p: Props) {
 
       <AnimatePresence mode="popLayout" initial={false} custom={dir}>
         <motion.div
-          key={view}
+          key={screen}
           custom={dir}
           variants={SLIDE}
           initial="enter"
@@ -691,21 +778,13 @@ export default function StickerHome(p: Props) {
               left={left}
               account={account}
               onEdit={(t) => { setEditing(t); setEditLabel(t.label); }}
-              onOpen={(c) => {
-                setCurrent(c);
-                setQty(1);
-                setPay(null);
-                setFresh(null);
-                setRevealFor(c?.kind === "sheet" ? c.id : c?.kind === "party" ? c.orderId : null);
-                setSnap(false);
-                setView("create");
-              }}
-              onNew={() => { setSnap(true); setView("create"); }}
+              onOpen={openSheet}
+              onNew={() => setView("create")}
               onAccount={() => setOverlay("contact")}
             />
           )}
 
-          {view === "create" && showCamera && (
+          {view === "create" && !building && (
             <Create
               left={left}
               sheets={sheets}
@@ -713,7 +792,6 @@ export default function StickerHome(p: Props) {
               busy={!!making}
               onShot={(data, o) => make({ ...o, photo: data, preview: data })}
               onDesign={() => setDesign({ photoUrl: activePhoto })}
-              onBack={hasSheet ? () => setSnap(false) : undefined}
             />
           )}
 
@@ -722,17 +800,35 @@ export default function StickerHome(p: Props) {
               k={p.k}
               image={image}
               instagram={p.instagram}
-              onMore={() => { setSnap(true); setView("create"); }}
+              onMore={() => setView("create")}
             />
           )}
 
-          {view === "create" && !showCamera && (
+          {sheetScreen && (
         <main className="mx-auto max-w-md px-4 pb-[calc(120px+env(safe-area-inset-bottom))]">
-          <div className="flex justify-end pt-1">
-            <button onClick={() => setSnap(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-bold shadow-sm ring-1 ring-black/5">
-              <Camera size={15} /> New photo
-            </button>
+          {/* back to the Library, and through its sheets (same row while a new one is drawn, so nothing jumps) */}
+          <div className="flex h-12 items-center justify-between">
+            {building ? (
+              making!.phase === "error" ? (
+                <button onClick={() => setMaking(null)} className="flex h-10 items-center gap-1 rounded-full bg-white pl-2 pr-3.5 text-[14px] font-bold shadow-sm ring-1 ring-black/5"><ChevronLeft size={18} /> Start over</button>
+              ) : null
+            ) : (
+              <>
+                <button onClick={() => setView("library")} className="flex h-10 items-center gap-1 rounded-full bg-white pl-2 pr-3.5 text-[14px] font-bold shadow-sm ring-1 ring-black/5">
+                  <ChevronLeft size={18} /> Library
+                </button>
+                {items.length > 1 && at >= 0 && (
+                  <div className="flex items-center gap-1">
+                    <button onClick={() => step(-1)} disabled={at === 0} aria-label="Previous sheet" className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-black/5 disabled:opacity-35"><ChevronLeft size={20} /></button>
+                    <span className="min-w-[60px] text-center text-[13px] font-bold tabular-nums text-[#6B6580]">{at + 1} of {items.length}</span>
+                    <button onClick={() => step(1)} disabled={at === items.length - 1} aria-label="Next sheet" className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-black/5 disabled:opacity-35"><ChevronRight size={20} /></button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
+          {/* swipe the name or the cartoon: the next sheet (the sheet below swipes through its versions) */}
+          <SwipeArea onStep={building ? undefined : step} prev={at > 0} next={at >= 0 && at < items.length - 1}>
           {p.gift?.from && cur?.id === p.gift.sheetId && !building && (
             <p className="mb-2 flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#6B6580]">
               <Gift size={14} className="text-[#C2185B]" /> Made for you by {p.gift.from}{freeGift ? " · your first sheet is free" : ""}
@@ -740,9 +836,10 @@ export default function StickerHome(p: Props) {
           )}
 
           {/* the sheet's name (tap the pencil to rename), and whether it's been printed */}
+          {building && <div className="pb-2 pt-1"><p className="h-8 text-center text-[14px] font-semibold leading-8 text-[#6B6580]">Your new sheet</p></div>}
           {(cur || curParty) && !building && (
             <div className="flex items-center justify-center gap-2 pb-2 pt-1">
-              <h1 className={cn(FREDOKA, "truncate text-[24px] font-bold leading-tight")}>{cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event}</h1>
+              <h1 className={cn(FREDOKA, "line-clamp-2 min-w-0 text-balance text-[22px] font-bold leading-[1.15]")}>{cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event}</h1>
               <button
                 onClick={() => {
                   const label = cur ? cur.label ?? styleById(cur.look)?.name ?? "My sheet" : curParty!.event;
@@ -791,6 +888,7 @@ export default function StickerHome(p: Props) {
           ) : (
             <BigCartoon key={`p${curParty.orderId}`} src={curParty.hero} />
           ))}
+          </SwipeArea>
 
           {/* the whole sheet below it */}
           <section ref={sheetRef} className="scroll-mt-[64px] pt-4" aria-label="Your sticker sheet">
@@ -811,12 +909,7 @@ export default function StickerHome(p: Props) {
                   </button>
                 )}
               </div>
-            ) : (
-              <div className="flex flex-col items-center gap-3 py-16 text-center">
-                <p className={cn(FREDOKA, "text-2xl font-semibold")}>Let&apos;s make your sheet</p>
-                <button onClick={() => setSnap(true)} className="h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">Take a selfie</button>
-              </div>
-            )}
+            ) : null}
           </section>
 
           {/* buying lives in Shop: one button here drops this sheet in the bag */}
@@ -850,8 +943,8 @@ export default function StickerHome(p: Props) {
                 <div className="mt-6 rounded-[24px] bg-white p-6 text-center shadow-sm ring-1 ring-black/5">
                   <ShoppingBag className="mx-auto text-[#C2185B]" size={34} />
                   <p className="mt-2 text-[16px] font-bold">Your bag is empty</p>
-                  <p className="text-[14px] text-[#6B6580]">Open a sheet in Create and tap Add to bag.</p>
-                  <button onClick={() => setView("create")} className="mt-4 h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">Go to Create</button>
+                  <p className="text-[14px] text-[#6B6580]">{items.length ? "Open a sheet in your Library and tap Add to bag." : "Make a sheet to order it."}</p>
+                  <button onClick={() => setView(items.length ? "library" : "create")} className="mt-4 h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">{items.length ? "Go to Library" : "Go to Create"}</button>
                 </div>
               ) : (
                 <div className="mt-4 rounded-[24px] bg-white p-4 shadow-sm ring-1 ring-black/5">
@@ -872,7 +965,7 @@ export default function StickerHome(p: Props) {
                     <div className={cn(FREDOKA, "text-[28px] font-bold leading-none")}>{dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}</div>
                   </div>
                   {bagQty(bag) < 3 && (
-                    <button onClick={() => setView("create")} className="mt-3 w-full rounded-2xl bg-[#E7F6EC] px-3 py-2.5 text-left text-[13px] font-semibold text-[#2E7D4F]">
+                    <button onClick={() => setView("library")} className="mt-3 w-full rounded-2xl bg-[#E7F6EC] px-3 py-2.5 text-left text-[13px] font-semibold text-[#2E7D4F]">
                       Add 1 more sheet: {bagQty(bag) + 1} for {dollars(sheetTotal(bagQty(bag) + 1))} (save {dollars((bagQty(bag) + 1) * sheetTotal(1) - sheetTotal(bagQty(bag) + 1))}) →
                     </button>
                   )}
@@ -884,7 +977,7 @@ export default function StickerHome(p: Props) {
                   {error && !needInfo && !pay && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
                 </div>
               )}
-              <button onClick={() => setView("create")} className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-[#E2DCEB] bg-white text-[15px] font-bold">
+              <button onClick={() => setView(items.length ? "library" : "create")} className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-[#E2DCEB] bg-white text-[15px] font-bold">
                 <Plus size={17} /> Add another sheet
               </button>
             </main>
@@ -894,7 +987,7 @@ export default function StickerHome(p: Props) {
 
       {/* added: a little note above the tabs that points at Shop */}
       <AnimatePresence>
-        {added && view === "create" && (
+        {added && view === "sheet" && (
           <motion.button
             initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
             onClick={() => setView("shop")}
@@ -994,14 +1087,17 @@ export default function StickerHome(p: Props) {
               if (sh.groupId && sh.groupId !== sh.id) setCurrent({ kind: "sheet", id: sh.id });
             }}
             onOrder={(id) => {
-              if (window.history.state?.design) window.history.back();
+              // the chat's own history entry becomes the Library, with the sheet on top of it
+              const own = !!window.history.state?.design;
               setDesign(null);
-              setCurrent({ kind: "sheet", id });
-              setQty(1);
-              setPay(null);
-              setFresh(null);
-              setSnap(false);
-              setView("create");
+              if (own) {
+                swap({ v: "library" });
+                push({ v: "sheet", g: `s${sheets.find((x) => x.id === id)?.groupId ?? id}` });
+                libScroll.current = 0;
+                show({ kind: "sheet", id });
+                setViewState("sheet");
+                window.scrollTo({ top: 0 });
+              } else openSheet({ kind: "sheet", id });
             }}
             onAccount={() => setOverlay("contact")}
             onClose={() => setDesign(null)}
@@ -1029,6 +1125,38 @@ export function TopBar({ onProfile }: { onProfile: () => void }) {
   );
 }
 
+/** Swipe left/right here for the next/previous sheet. The before/after slider's own handle keeps its drag. */
+function SwipeArea({ children, onStep, prev, next }: { children: React.ReactNode; onStep?: (d: 1 | -1) => void; prev: boolean; next: boolean }) {
+  const drag = useDragControls();
+  const moved = useRef(false);
+  return (
+    <motion.div
+      drag={onStep ? "x" : false}
+      dragListener={false}
+      dragControls={drag}
+      dragDirectionLock
+      dragSnapToOrigin
+      dragConstraints={{ left: 0, right: 0 }}
+      dragElastic={{ left: next ? 0.6 : 0.12, right: prev ? 0.6 : 0.12 }}
+      style={{ touchAction: "pan-y" }}
+      onPointerDown={(e) => {
+        moved.current = false;
+        if (onStep && !(e.target as Element).closest("[data-handle]")) drag.start(e);
+      }}
+      onDragStart={() => { moved.current = true; }}
+      onDragEnd={(_, i) => {
+        if (!onStep || Math.abs(i.offset.x) < Math.abs(i.offset.y)) return;
+        if ((i.offset.x < -60 || i.velocity.x < -450) && next) onStep(1);
+        else if ((i.offset.x > 60 || i.velocity.x > 450) && prev) onStep(-1);
+      }}
+      // a swipe isn't a tap on the slider or a button
+      onClickCapture={(e) => { if (moved.current) { e.stopPropagation(); e.preventDefault(); moved.current = false; } }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 /** Tabs slide in from the side they're on. */
 export const SLIDE = {
   enter: (d: number) => ({ x: d === 0 ? 0 : `${d * 100}%`, opacity: d === 0 ? 0 : 1 }),
@@ -1047,7 +1175,7 @@ export function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => v
     <nav className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(14px,env(safe-area-inset-bottom))]" aria-label="Sections">
       <div className="mx-auto flex max-w-[360px] rounded-full bg-[#1E1B2E]/95 p-1.5 shadow-[0_12px_32px_rgba(30,27,46,0.35)] backdrop-blur-md">
         {TAB_ITEMS.map(({ v, label, Icon }) => {
-          const on = view === v;
+          const on = view === v || (v === "library" && view === "sheet");
           return (
             <button key={v} onClick={() => onTab(v)} aria-current={on ? "page" : undefined} className="relative flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full text-[14px] font-bold">
               {on && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-white" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
@@ -1686,7 +1814,7 @@ function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data
 type EditTarget = { kind: "sheet" | "party"; id: string; label: string; mode: "menu" | "rename" | "delete" };
 function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdit }: {
   sheets: HomeSheet[]; party: PartySheetCard[]; left: number; account: boolean;
-  onOpen: (c: Current) => void; onNew: () => void; onAccount: () => void; onEdit: (t: EditTarget) => void;
+  onOpen: (c: NonNullable<Current>) => void; onNew: () => void; onAccount: () => void; onEdit: (t: EditTarget) => void;
 }) {
   const cards = [
     ...sheets.map((s) => ({ key: `s${s.id}`, printed: s.printed ?? 0, edit: { kind: "sheet" as const, id: String(s.id) }, c: { kind: "sheet" as const, id: s.id }, photo: s.hero || s.sheetUrl!, label: s.label ?? styleById(s.look)?.name ?? "Sheet", sheet: s.sheetUrl })),
@@ -1703,6 +1831,8 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
         </button>
       )}
       <div className="mt-4 grid grid-cols-2 gap-3">
+        <CreateTile onClick={onNew} />
+        {!cards.length && <EmptySpot />}
         {cards.map((x, i) => (
           <motion.div key={x.key} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.03 }} className="relative">
           <button
@@ -1718,21 +1848,39 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
           </button>
           </motion.div>
         ))}
-        <button onClick={onNew} className="flex aspect-[4/5] flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-[#C9BFD8] text-[14px] font-bold text-[#6B6580]">
-          <Camera size={26} /> New photo
-        </button>
       </div>
       {left < 900 && <p className="mt-6 text-center text-[13px] font-semibold text-[#6B6580]">{left} free {left === 1 ? "sheet" : "sheets"} left · every order unlocks 5 more</p>}
     </main>
   );
 }
 
+/** Always the Library's first tile (the size of a sheet card): opens Create. */
+export function CreateTile({ onClick }: { onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex w-full flex-col overflow-hidden rounded-2xl border-2 border-dashed border-[#C2185B] bg-[#FDE8EF] text-[#C2185B] active:scale-[0.98]">
+      <span className="flex aspect-[4/5] w-full items-center justify-center">
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#C2185B] text-white shadow-[0_8px_20px_rgba(194,24,91,0.3)]"><Plus size={32} strokeWidth={2.6} /></span>
+      </span>
+      <span className="w-full py-2 text-center text-[14px] font-bold">Create new</span>
+    </button>
+  );
+}
+/** Where their first sheet will go. */
+export function EmptySpot() {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-2xl bg-white p-4 text-center shadow-sm ring-1 ring-black/5">
+      <p className="text-[15px] font-bold">No sheets yet</p>
+      <p className="mt-0.5 text-[13px] text-[#6B6580]">Your first one will show up here.</p>
+    </div>
+  );
+}
+
 type Pick = { id: string; label: string; img: string | null; opts: { style?: string; styleId?: number; label: string } };
 
 /** Create: the camera looking at them, styles below; nothing is drawn until they tap the shutter (3-2-1, flash). */
-export function Create({ left, sheets, styles, busy, onShot, onDesign, onBack }: {
+export function Create({ left, sheets, styles, busy, onShot, onDesign }: {
   left: number; sheets: HomeSheet[]; styles: CustomStyle[]; busy: boolean;
-  onShot: (data: string, o: { style?: string; styleId?: number; label: string }) => void; onDesign: () => void; onBack?: () => void;
+  onShot: (data: string, o: { style?: string; styleId?: number; label: string }) => void; onDesign: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1830,11 +1978,6 @@ export function Create({ left, sheets, styles, busy, onShot, onDesign, onBack }:
 
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))] pt-2">
-      {onBack && (
-        <button onClick={onBack} className="mb-2 flex h-9 items-center gap-1 rounded-full bg-white px-3 text-[13px] font-bold shadow-sm ring-1 ring-black/5">
-          <ChevronLeft size={16} /> Back to my sheet
-        </button>
-      )}
       <div className="relative mx-auto aspect-[4/5] max-h-[calc(100svh-450px)] w-auto max-w-full overflow-hidden rounded-[28px] bg-[#1E1B2E] shadow-[0_14px_40px_rgba(30,27,46,0.22)]">
         {!camErr && <video ref={videoRef} playsInline muted autoPlay onLoadedData={() => setReady(true)} className="h-full w-full -scale-x-100 object-cover" />}
         {camErr && (

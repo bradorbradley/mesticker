@@ -2,8 +2,8 @@
 
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Camera, LoaderCircle, LogOut, ShoppingBag, Sparkles } from "lucide-react";
-import { Create, Panel, SLIDE, TabBar, TopBar, type View } from "@/components/sticker-home";
+import { LoaderCircle, LogOut, ShoppingBag } from "lucide-react";
+import { Create, CreateTile, EmptySpot, Panel, SLIDE, TabBar, TopBar, type View } from "@/components/sticker-home";
 import { cn } from "@/lib/utils";
 
 const FREDOKA = "font-['Fredoka',system-ui]";
@@ -61,11 +61,9 @@ export default function AccountStart({ name, email, via, left }: { name: string 
           {view === "library" && (
             <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
               <h1 className={cn(FREDOKA, "pt-3 text-[30px] font-bold")}>Library</h1>
-              <div className="mt-6 rounded-[24px] bg-white p-6 text-center shadow-sm ring-1 ring-black/5">
-                <Sparkles className="mx-auto text-[#7C5CFC]" size={34} />
-                <p className="mt-2 text-[16px] font-bold">No sheets yet</p>
-                <p className="text-[14px] text-[#6B6580]">Your first one will show up here.</p>
-                <button onClick={() => setView("create")} className="mt-4 inline-flex h-12 items-center gap-2 rounded-2xl bg-[#C2185B] px-6 font-bold text-white"><Camera size={18} /> Make my first sheet</button>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <CreateTile onClick={() => setView("create")} />
+                <EmptySpot />
               </div>
             </main>
           )}
