@@ -1,3 +1,4 @@
+import { pageUrl } from "@/lib/page-slug";
 import { getDb } from "@/lib/db";
 import { meKey } from "@/lib/me-link";
 import { getPartyEvent } from "@/lib/party-events";
@@ -56,7 +57,7 @@ export interface PersonHit {
 }
 
 /** People whose name (or email, when the query is one) matches. */
-export async function findPeople(query: string, limit = 20): Promise<PersonHit[]> {
+async function findPeopleRaw(query: string, limit = 20): Promise<PersonHit[]> {
   await ensureAccountTables();
   const sql = getDb();
   const q = query.trim();
@@ -137,7 +138,7 @@ async function ownersOf(personId: string) {
  * Sheets for a person and/or matching some text (title, label, theme, style, ideas, project name).
  * `person` is a person_id from findPeople, or a name (every matching person is included).
  */
-export async function listSheets(o: { person?: string | null; query?: string | null; event?: string | null; limit?: number }): Promise<SheetHit[]> {
+async function listSheetsRaw(o: { person?: string | null; query?: string | null; event?: string | null; limit?: number }): Promise<SheetHit[]> {
   await ensureAccountTables();
   const sql = getDb();
   const limit = Math.min(Math.max(o.limit ?? 50, 1), 200);
@@ -271,7 +272,7 @@ async function projectPhotos(projectId: number, photoIds: number[]): Promise<str
 }
 
 /** Everything about one sheet: every image needed to make a video from it. */
-export async function getSheet(id: string) {
+async function getSheetRaw(id: string) {
   await ensureAccountTables();
   const sql = getDb();
   const [kind, raw] = [id.split(":")[0], id.slice(id.indexOf(":") + 1)];
@@ -357,4 +358,29 @@ export async function getSheet(id: string) {
     };
   }
   return null;
+}
+
+// page links are shown friendly (mesticker.fun/<name>-<code>); the /me/<key> form still works
+const ME_LINK = /^https:\/\/mesticker\.fun\/me\/([\w-]{8,64})\.[\w-]+$/;
+async function friendly<T>(v: T, key = ""): Promise<T> {
+  if (typeof v === "string") {
+    const m = key === "page" ? v.match(ME_LINK) : null;
+    return (m ? await pageUrl(m[1]) : v) as T;
+  }
+  if (Array.isArray(v)) return (await Promise.all(v.map((x) => friendly(x, key)))) as T;
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) out[k] = await friendly(x, k);
+    return out as T;
+  }
+  return v;
+}
+export async function findPeople(query: string, limit = 20): Promise<PersonHit[]> {
+  return friendly(await findPeopleRaw(query, limit));
+}
+export async function listSheets(o: Parameters<typeof listSheetsRaw>[0]): Promise<SheetHit[]> {
+  return friendly(await listSheetsRaw(o));
+}
+export async function getSheet(id: string) {
+  return friendly(await getSheetRaw(id));
 }

@@ -48,6 +48,8 @@ interface Props {
   shares?: ShareInfo[];
   /** the style picked on the account screen before this page existed (their first sheet uses it) */
   startStyle?: string | null;
+  /** their friendly page link, for Profile → Copy my link */
+  myLink?: string | null;
 }
 export interface ShareInfo { groupId: number; name: string; url: string; text: string; claimed: boolean }
 /** "Indigo - Wonder Woman" → "Indigo": who a sheet is probably of */
@@ -731,6 +733,7 @@ export default function StickerHome(p: Props) {
               <ContactForm k={p.k} name={name} setName={setName} onSaved={(nm) => onContactSaved(nm)} cta="Save my stickers" />
             </>
           )}
+          {p.myLink && <CopyLink url={p.myLink} />}
           <button
             onClick={async () => {
               await fetch("/api/me/remember", { method: "DELETE" }).catch(() => {});
@@ -2065,5 +2068,30 @@ export function Panel({ children, onClose, title, tall }: { children: React.Reac
         {children}
       </motion.div>
     </motion.div>
+  );
+}
+
+/** Profile: their friendly page link, with a copy button */
+function CopyLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mt-4 rounded-2xl border-2 border-[#E2DCEB] bg-white p-3">
+      <p className="text-[12px] font-semibold text-[#6B6580]">Your page link (keep it to yourself)</p>
+      <div className="mt-1 flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-[14px] font-bold">{url.replace(/^https:\/\//, "")}</span>
+        <button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1800);
+            } catch {}
+          }}
+          className="shrink-0 rounded-full bg-[#1E1B2E] px-3 py-1.5 text-[13px] font-bold text-white"
+        >
+          {copied ? "Copied ✓" : "Copy"}
+        </button>
+      </div>
+    </div>
   );
 }

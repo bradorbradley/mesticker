@@ -1,4 +1,4 @@
-import { meKey } from "@/lib/me-link";
+import { pageUrl } from "@/lib/page-slug";
 import { latestOrderForEmail } from "@/lib/me-account";
 import { LEGAL } from "@/lib/legal";
 import { acctToken } from "@/lib/account-link";
@@ -15,7 +15,7 @@ export async function sendPageLink(email: string, o: { heading?: string; intro?:
   if (!key || !FROM()) return false;
   const orderId = await latestOrderForEmail(email);
   if (!orderId) return false;
-  const url = `${SITE}/me/${meKey(orderId)}`;
+  const url = await pageUrl(orderId);
   const html = `<div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:auto;text-align:center;color:#1a1a2e;padding:8px">
   <h1 style="font-size:24px;margin:20px 0 8px">${o.heading ?? "Your stickers are waiting ✨"}</h1>
   <p style="color:#5d5b72;margin:0 0 20px">${o.intro ?? "Tap below to open your MeSticker page: every sheet you've made, ready to order or remix."}</p>
