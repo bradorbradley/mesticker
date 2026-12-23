@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { pageOwner } from "@/lib/studio-guest";
-import { addGuestPhoto, dropSheet, getStudioSheet, setSheetPose, guestPhotos, joinVersions, reserveSheet, setSheetHero, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
+import { addGuestPhoto, dropSheet, getStudioSheet, setSheetPose, guestPhotos, joinVersions, reserveSheet, setSheetHero, setSheetIdeas, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { DEFAULT_STYLE_ID, customLook, styleById, type CustomStyle } from "@/lib/sticker-styles";
-import { PARTY_THEMES } from "@/lib/party-themes";
+import { PARTY_THEMES, isSceneTheme } from "@/lib/party-themes";
+import { conceptFromPhoto } from "@/lib/scene-theme";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
 import { getStyle, markPrefetch, prefetchFailed, saveStyle, setSheetExtras, setStylePreview, sheetExtras } from "@/lib/me-account";
 import { drawPose, outfitLock } from "@/lib/sheet-poses";
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
   // a new version of one of their sheets: same photo, same look, same name, plus what they want changed
   let base: Awaited<ReturnType<typeof getStudioSheet>> = null;
   let feedback: string | null = null;
+  let kept: { theme: string; decor: [string, string] | null } | null = null;
   if (b.versionOf) {
     base = await getStudioSheet(Number(b.versionOf), o.ownerId, o.orderId);
     if (!base?.hero) return NextResponse.json({ error: "Couldn't find that sheet" }, { status: 404 });
@@ -52,6 +54,8 @@ export async function POST(req: NextRequest) {
     b.photo = undefined;
     b.photoUrl = base.photoUrl;
     b.title = bx?.title ?? b.title;
+    // a sheet themed after its photo keeps that theme (and its poses) in every version
+    if (bx?.theme && isSceneTheme(bx.theme)) kept = { theme: bx.theme, decor: bx.decor };
   }
   // what they asked to change, folded into our recipe (it never overrides flattering, cute and recognizable)
   const change = feedback ? ` Change requested for this version: "${feedback}". Apply it while keeping the same cute, flattering, recognizable sticker style; no brand or character names, nothing unkind.` : "";
@@ -104,20 +108,41 @@ export async function POST(req: NextRequest) {
   // in parallel (they're quick): how many people, and what they're wearing in the photo, so the main
   // sticker and all 11 poses can start together and still match (styles with their own costume skip it)
   const keepsClothes = !!preset && ["default", "chibi", "yellow"].includes(preset.id) && !preset.prompt.includes("Outfit: a ");
+  const t0 = Date.now();
+  // the sheet's concept from the photo (trim, lettering, corner stickers, poses that fit the scene). It takes a
+  // few seconds longer than the rest, so the main sticker starts without it and only the poses wait for it
+  const scene = keepsClothes && !kept
+    ? Promise.race([conceptFromPhoto(source), new Promise<null>((r) => setTimeout(() => r(null), 12_000))])
+    : null;
   const [people, photoOutfit] = await Promise.all([
     countPeople(source).catch(() => 1),
     keepsClothes ? Promise.race([describeOutfit(source), new Promise<null>((r) => setTimeout(() => r(null), 6000))]) : Promise.resolve(null),
   ]);
   const look = preset ? preset.prompt : customLook(custom!);
-  const poses = preset ? preset.poses : custom!.poses.map((p) => `${p}. Full body, just the character and their props.`);
-  const theme = preset ? preset.theme : custom!.partyTheme;
-  const decor = preset ? preset.decor : custom!.decor;
+  let poses = kept && base!.ideas.length === 11 ? base!.ideas : preset ? preset.poses : custom!.poses.map((p) => `${p}. Full body, just the character and their props.`);
+  let theme = kept?.theme ?? (preset ? preset.theme : custom!.partyTheme);
+  let decor = kept?.decor ?? (preset ? preset.decor : custom!.decor);
   const guest = o.guestId ? await getGuest(o.guestId).catch(() => null) : null;
   const title = (typeof b.title === "string" ? b.title.trim() : guest?.name?.split(" ")[0] ?? "").slice(0, 24) || null;
   const id = await reserveSheet({ guestId: o.ownerId, orderId: o.orderId, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, ideas: poses });
   if (id === null) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
-  await setSheetExtras(id, { theme, decor, title, styleId: custom?.id ?? null, ...(photoOutfit ? { outfit: photoOutfit } : {}) });
+  // the theme stays empty until the concept is in, so nothing is lettered in the wrong colours meanwhile
+  await setSheetExtras(id, { ...(scene ? {} : { theme }), decor, title, styleId: custom?.id ?? null, ...(photoOutfit ? { outfit: photoOutfit } : {}) });
   if (base) await joinVersions(id, base.id, feedback);
+  const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable. Never leave anyone out.` : "";
+  const heroRun = drawSticker(source, look + (preset ? preset.hero : " The main sticker: waving hello with a big happy smile, showing off the outfit.") + crowd + outfitLock(photoOutfit) + change);
+  heroRun.catch(() => {}); // handled below, where it's awaited
+  if (scene) {
+    const c = await scene;
+    if (c) {
+      theme = c.stored;
+      decor = c.decor;
+      poses = [...c.poses.map((p) => `${p}. Full body, just the character and their props.`), ...poses].slice(0, 11);
+      await setSheetIdeas(id, poses);
+    }
+    await setSheetExtras(id, { theme, decor });
+    console.log(`[me/make] scene ${id} ${Date.now() - t0} ms:`, c ? c.theme.name : "none, using the style's own");
+  }
   // the 11 poses start NOW, alongside the main sticker (like the booth): each lands in the sheet as it's drawn,
   // and the page's pose calls just pick them up
   const reserved = await getStudioSheet(id, o.ownerId, o.orderId).catch(() => null);
@@ -133,11 +158,11 @@ export async function POST(req: NextRequest) {
     );
   }
   // the corner decor and the title logo get drawn while the stickers are
-  after(() => Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {}));
+  const artRun = Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {});
+  after(() => artRun);
 
   try {
-    const crowd = people > 1 ? ` There are ${people} people in the photo: draw ALL ${people} of them together, each one recognizable. Never leave anyone out.` : "";
-    const hero = await drawSticker(source, look + (preset ? preset.hero : " The main sticker: waving hello with a big happy smile, showing off the outfit.") + crowd + outfitLock(photoOutfit) + change);
+    const hero = await heroRun;
     await setSheetHero(id, hero);
     // the poses keep drawing after we answer (the page picks each one up as it lands)
     if (posesRun) after(() => posesRun);

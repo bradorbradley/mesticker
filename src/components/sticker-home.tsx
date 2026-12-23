@@ -10,6 +10,7 @@ import SheetCheckout from "@/components/sheet-checkout";
 import DesignChat, { type DesignOpen } from "@/components/design-chat";
 import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, OFFERED_STYLES, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
 import { MAX_SHEETS, dollars, sheetTotal } from "@/lib/studio-price";
+import { isSceneTheme, partyTheme } from "@/lib/party-themes";
 import { cn } from "@/lib/utils";
 
 export interface HomeSheet {
@@ -1578,13 +1579,15 @@ function RevealCard({ photo, hero, big, name, onPlayed }: { photo: string; hero:
 function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeSheet; name: string; phase: Making["phase"]; error?: string; onRetry: () => void }) {
   const all = [sheet.hero, ...sheet.poses].slice(0, 12);
   const done = all.filter(Boolean).length;
+  const { frame, tag } = partyTheme(sheet.theme);
+  const css = (c: number[]) => `rgb(${c.join(",")})`;
   return (
     <div className="mx-auto w-full max-w-[340px]">
-      <div className="relative aspect-[1170/2010] w-full rounded-[22px] bg-[#7C5CFC] p-[3.5%] shadow-[0_14px_40px_rgba(30,27,46,0.18)]">
-        <div className="pointer-events-none absolute inset-[1.4%] rounded-[19px] border-[3px] border-dotted border-white/90" />
+      <div className="relative aspect-[1170/2010] w-full rounded-[22px] p-[3.5%] shadow-[0_14px_40px_rgba(30,27,46,0.18)]" style={{ background: css(frame.outer) }}>
+        <div className="pointer-events-none absolute inset-[1.4%] rounded-[19px] border-[3px] border-dotted" style={{ borderColor: css(frame.dot) }} />
         <div className="relative flex h-full flex-col rounded-[16px] bg-white px-[4%] pb-[4%] pt-[3%]">
           <div className="flex h-[12%] items-center justify-center">
-            <span className={cn(FREDOKA, "bg-gradient-to-b from-[#FF6BB5] to-[#C2185B] bg-clip-text text-[34px] font-bold text-transparent [-webkit-text-stroke:1px_rgba(255,255,255,0.6)]")}>{name || "Your name"}</span>
+            <span className={cn(FREDOKA, "bg-gradient-to-b from-[#FF6BB5] to-[#C2185B] bg-clip-text text-[34px] font-bold text-transparent [-webkit-text-stroke:1px_rgba(255,255,255,0.6)]")} style={isSceneTheme(sheet.theme) ? { backgroundImage: "none", backgroundColor: css(frame.outer) } : undefined}>{name || "Your name"}</span>
           </div>
           <div className="grid flex-1 grid-cols-3 grid-rows-4 gap-[2%]">
             {all.map((u, i) => (
@@ -1597,7 +1600,7 @@ function SheetBuilding({ sheet, name, phase, error, onRetry }: { sheet: HomeShee
               </div>
             ))}
           </div>
-          <div className="mx-auto mt-[2%] rounded-full bg-[#1E1B2E] px-3 py-0.5 text-[10px] font-bold text-white">@mesticker.fun</div>
+          <div className="mx-auto mt-[2%] rounded-full px-3 py-0.5 text-[10px] font-bold" style={{ background: css(tag.fill), color: css(tag.text) }}>@mesticker.fun</div>
         </div>
       </div>
       <div className="mt-3 text-center" aria-live="polite">

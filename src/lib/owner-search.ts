@@ -1,3 +1,4 @@
+import { isSceneTheme, partyTheme } from "@/lib/party-themes";
 import { pageUrl } from "@/lib/page-slug";
 import { getDb } from "@/lib/db";
 import { meKey } from "@/lib/me-link";
@@ -313,7 +314,7 @@ async function getSheetRaw(id: string) {
       title_on_sheet: (r.title as string) ?? null,
       person: first(g?.name),
       style: String(r.look),
-      theme: (r.theme as string) ?? null,
+      theme: isSceneTheme(r.theme as string) ? partyTheme(r.theme).name : (r.theme as string) ?? null,
       created: iso(r.created_at),
       sheet_image: (r.sheet_url as string) ?? null,
       print_frame: (r.frame as string) ?? null,

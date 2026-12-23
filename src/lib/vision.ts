@@ -430,7 +430,7 @@ export async function stickerCaptions(urls: string[]): Promise<string[]> {
  * matching the description), a new name on top, or a whole new look. Ideas never name brands,
  * characters or celebrities (described as original look-alikes instead).
  */
-export async function planSheetEdit(text: string, stickers: string[], title: string | null): Promise<{ changes: { n: number; idea: string }[]; title?: string | null; restyle?: string | null; reply: string }> {
+export async function planSheetEdit(text: string, stickers: string[], title: string | null): Promise<{ changes: { n: number; idea: string }[]; title?: string | null; restyle?: string | null; theme?: string | null; reply: string }> {
   const r = await openai.chat.completions.create({
     model: "gpt-4o-mini",
     temperature: 0.3,
@@ -439,13 +439,13 @@ export async function planSheetEdit(text: string, stickers: string[], title: str
       {
         role: "system",
         content: `You edit a printed sheet of 12 cartoon stickers of a person. Stickers are numbered 1-12 in reading order (1 is the main one, top left). Turn the guest's request into JSON:
-{"changes": [{"n": <1-12>, "idea": "<the new sticker: a single moment, under 18 words>"}], "title": <new name on top as a string, or omit if unchanged; null to remove it>, "restyle": <a short description of a whole new look ONLY if they want every sticker changed, else null>, "reply": "<one short friendly sentence saying what you're changing>"}
-Find stickers by number ("sticker 6", "the 3rd one") or by matching their description against the list. "Add X" with no slot named: replace the sticker that fits least. Keep everything else. Never use names of brands, characters, teams or celebrities in ideas: describe an original look-alike. Family-friendly only.`,
+{"changes": [{"n": <1-12>, "idea": "<the new sticker: a single moment, under 18 words>"}], "title": <new name on top as a string, or omit if unchanged; null to remove it>, "restyle": <a short description of a whole new look ONLY if they want every sticker changed, else null>, "theme": <what the sheet's printed trim, border, background theme, colors, corner stickers or title lettering should become, in a few words, if they ask to change any of those or give the sheet a new theme; else null>, "reply": "<one short friendly sentence saying what you're changing>"}
+Find stickers by number ("sticker 6", "the 3rd one") or by matching their description against the list. "Add X" with no slot named: replace the sticker that fits least. "Make it X themed" means BOTH restyle and theme; "make the border blue" is theme only, with no changes. Keep everything else. Never use names of brands, characters, teams or celebrities in ideas: describe an original look-alike. Family-friendly only.`,
       },
       { role: "user", content: `Current name on top: ${title ?? "(none)"}\nStickers:\n${stickers.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nRequest: ${text}` },
     ],
   });
-  const j = JSON.parse(r.choices[0]?.message?.content || "{}") as { changes?: { n?: number; idea?: string }[]; title?: string | null; restyle?: string | null; reply?: string };
+  const j = JSON.parse(r.choices[0]?.message?.content || "{}") as { changes?: { n?: number; idea?: string }[]; title?: string | null; restyle?: string | null; theme?: string | null; reply?: string };
   const changes = (j.changes ?? []).map((c) => ({ n: Math.floor(Number(c.n)), idea: String(c.idea ?? "").trim().slice(0, 200) })).filter((c) => c.n >= 1 && c.n <= 12 && c.idea);
-  return { changes, ...(j.title !== undefined ? { title: j.title } : {}), restyle: j.restyle ? String(j.restyle).slice(0, 300) : null, reply: String(j.reply ?? "On it!").slice(0, 200) };
+  return { changes, ...(j.title !== undefined ? { title: j.title } : {}), restyle: j.restyle ? String(j.restyle).slice(0, 300) : null, theme: j.theme ? String(j.theme).slice(0, 200) : null, reply: String(j.reply ?? "On it!").slice(0, 200) };
 }
