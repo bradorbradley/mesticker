@@ -1,3 +1,4 @@
+import { pageUrl } from "@/lib/page-slug";
 import { NextRequest, NextResponse } from "next/server";
 import { ownerAuthorized } from "@/lib/owner-auth";
 import { getCreation } from "@/lib/guests";
@@ -5,7 +6,6 @@ import { setSheetLabelPrompt, clearSheet, deleteSheet, getStudioSheet, claimDeck
 import { DECK, SAFE_POSES, customPosePrompt, customPrompt, deckLook, deckPosePrompt } from "@/lib/studio-themes";
 import { drawSticker, fillRefusedPose, finishSheet, studioSource } from "@/lib/studio-draw";
 import { countPeople, describeWithoutNames } from "@/lib/vision";
-import { meKey } from "@/lib/me-link";
 
 export const maxDuration = 300;
 
@@ -101,5 +101,5 @@ export async function POST(req: NextRequest) {
       }
     })
   );
-  return NextResponse.json({ url: `https://mesticker.fun/me/${meKey(orderId)}`, sheets: results });
+  return NextResponse.json({ url: await pageUrl(orderId), sheets: results });
 }

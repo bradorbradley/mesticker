@@ -1,3 +1,4 @@
+import { pageUrl } from "@/lib/page-slug";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
@@ -8,7 +9,6 @@ import { createFreeSheetCode, saveGift } from "@/lib/gifts";
 import { borderSticker, loadImageBuffer, renderSheet } from "@/lib/sheet-render";
 import { slotPlacement } from "@/lib/booth-print";
 import { uploadImage } from "@/lib/storage";
-import { meKey } from "@/lib/me-link";
 import { perSheet } from "@/lib/studio-price";
 
 export const maxDuration = 180;
@@ -56,5 +56,5 @@ export async function POST(req: NextRequest) {
 
   const { promoId, code } = await createFreeSheetCode(name, perSheet(1));
   await saveGift({ orderId, name, from: (b.from ?? "").slice(0, 40) || null, promoId, code });
-  return NextResponse.json({ url: `https://mesticker.fun/me/${meKey(orderId)}`, code, sheetUrl });
+  return NextResponse.json({ url: await pageUrl(orderId), code, sheetUrl });
 }

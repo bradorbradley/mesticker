@@ -1,5 +1,5 @@
+import { pageUrl } from "@/lib/page-slug";
 import { NextRequest, NextResponse } from "next/server";
-import { meKey } from "@/lib/me-link";
 import { getCreation } from "@/lib/guests";
 import { ownerAuthorized } from "@/lib/owner-auth";
 import { mailAdminUrl } from "@/lib/studio-notify";
@@ -12,5 +12,5 @@ export async function POST(req: NextRequest) {
   if (mail) return NextResponse.json({ url: mailAdminUrl() });
   if (studio) return NextResponse.json({ url: `https://mesticker.fun/studio/${designKey()}` });
   if (typeof orderId !== "string" || !(await getCreation(orderId))) return NextResponse.json({ error: "no such order" }, { status: 404 });
-  return NextResponse.json({ url: `https://mesticker.fun/me/${meKey(orderId)}` });
+  return NextResponse.json({ url: await pageUrl(orderId) });
 }

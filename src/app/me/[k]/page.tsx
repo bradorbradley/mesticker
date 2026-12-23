@@ -11,6 +11,7 @@ import { contactOf, guestIdsForEmail, partyPageInfo, sheetsExtras, stylesOf } fr
 import StickerHome, { type HomeSheet, type PartySheetCard } from "@/components/sticker-home";
 import { getGift, giftStillFree } from "@/lib/gifts";
 import { sharesOf, shareUrl } from "@/lib/sheet-share";
+import { pageUrl } from "@/lib/page-slug";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your stickers · MeSticker", robots: { index: false, follow: false } };
@@ -61,6 +62,8 @@ export default async function MePage({ params, searchParams }: { params: Promise
   // the sheets they've sent to the people on them (only theirs: a copy they received is a different group)
   const groups = [...new Set(raw.map((s) => s.groupId))];
   const shares = on ? (await sharesOf(groups).catch(() => [])).filter((x) => ownerIds.includes(x.senderOwner)).map((x) => ({ groupId: x.groupId, name: x.name, url: shareUrl(x.code), text: `${x.name}! ${x.senderName ? `${x.senderName} made` : "I made"} you a sticker sheet 🎉 See it and make more: ${shareUrl(x.code)}`, claimed: !!x.claimedAt })) : [];
+  // their friendly link (mesticker.fun/<name>-<code>), made the first time the page opens
+  const myLink = await pageUrl(orderId, guest?.name ?? gift?.name ?? null).catch(() => null);
   const linkPhoto = (on ? await studioPhoto(orderId).catch(() => null) : null) ?? creation.photoUrl;
   return (
     <StickerHome
@@ -82,6 +85,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       landParty={creation.event !== "web" && creation.event !== "gift" && party.some((c) => c.orderId === orderId) ? orderId : null}
       shares={shares}
       startStyle={sp.style ?? null}
+      myLink={myLink}
       gift={gift ? { from: gift.from, free: giftFree, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
     />
   );
