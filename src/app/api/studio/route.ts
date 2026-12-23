@@ -167,8 +167,7 @@ export async function POST(req: NextRequest) {
       case "concept": {
         // what a new sheet of this photo would look like (trim, lettering, corners, poses); draws and saves nothing
         const t0 = Date.now();
-        const buf = await sharp(await loadImageBuffer(String(b.photoUrl))).rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
-        const c = await conceptFromPhoto(`data:image/jpeg;base64,${buf.toString("base64")}`, ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o"].includes(String(b.model)) ? String(b.model) : undefined);
+        const c = await conceptFromPhoto(String(b.photoUrl), ["gpt-4.1-mini", "gpt-4.1", "gpt-4o"].includes(String(b.model)) ? String(b.model) : undefined);
         return NextResponse.json({ ms: Date.now() - t0, concept: c });
       }
       case "lookup": {
