@@ -74,8 +74,10 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   const change = feedback ? ` Change requested for this version: "${feedback}". Apply it while keeping the same cute, flattering, recognizable sticker style; no brand or character names, nothing unkind.` : "";
 
   const left0 = await sheetsLeft(o.ownerId);
-  if (left0.used >= 1 && !o.hasContact) return NextResponse.json({ error: "Add your email to save your stickers and make more", needAccount: true }, { status: 403 });
-  if (left0.used >= left0.allowed) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
+  // an Instagram chat is its own account: no email to ask for, and the chat has its own daily limit (src/lib/ig)
+  const inChat = o.creation.event === "instagram";
+  if (left0.used >= 1 && !o.hasContact && !inChat) return NextResponse.json({ error: "Add your email to save your stickers and make more", needAccount: true }, { status: 403 });
+  if (left0.used >= left0.allowed && !inChat) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
 
   // the look: a preset, one of their saved styles, or their own words (made into a saved style)
   let preset = styleById(b.style ?? (b.styleId || b.idea ? undefined : DEFAULT_STYLE_ID));
