@@ -1,0 +1,31 @@
+appId: fun.mesticker.booth
+productName: MeSticker Booth
+directories: { buildResources: build, output: dist }
+# plain files: the keeper, the station, its USB driver and the robot's Python all run straight from the folder
+asar: false
+# usb ships ready-made for Windows (N-API, the same file for Node and Electron): nothing to compile
+npmRebuild: false
+publish: null
+files:
+  - src/**
+  - ui/**
+  - package.json
+  - "!node_modules/usb/{libusb,src,test,test_deps,prebuilds}/**"
+  - node_modules/usb/prebuilds/win32-x64/**
+  - from: ../station
+    to: station
+    filter: [box/*, pixcut/*.mjs, "!pixcut/*.test.mjs", windows/uninstall-unattended.ps1]
+  - from: vendor/button
+    to: vendor/button
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: build/icon.png
+  artifactName: MeSticker-Booth-Setup-${version}.${ext}
+electronLanguages: [en-US]
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh

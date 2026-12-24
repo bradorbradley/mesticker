@@ -210,8 +210,8 @@ export class FakeSite {
   }
 }
 
-const T = { poll: 15, jobPoll: 5, claimBusy: 10, claimIdle: 20, goneGrace: 40, idleWait: 80, relinkPause: 10, relink: 200, normalPrint: 500, chunk: 1, off: 80, settle: 15, boot: 120, plugOff: 20, helpAgain: 60_000, retryAfterHelp: 60, downloadGiveUp: 200, report: 30, usbCall: 120 };
-const LIMITS = { upload: 300, 3016: 120, default: 200 };
+export const T = { poll: 15, jobPoll: 5, claimBusy: 10, claimIdle: 20, goneGrace: 40, idleWait: 80, relinkPause: 10, relink: 200, normalPrint: 500, chunk: 1, off: 80, settle: 15, boot: 120, plugOff: 20, helpAgain: 60_000, retryAfterHelp: 60, downloadGiveUp: 200, report: 30, usbCall: 120 };
+export const LIMITS = { upload: 300, 3016: 120, default: 200 };
 
 /** A station with everything fake. `boot()` again = the program was restarted on the same disk. */
 export function rig({ button = true, plug = false, tray = 18, cfg = {} } = {}) {

@@ -1,0 +1,24 @@
+{
+  "name": "mesticker-booth",
+  "productName": "MeSticker Booth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The MeSticker photo booth and its print station on one Windows laptop",
+  "author": "MeSticker",
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/unit.test.mjs test/keeper.test.mjs",
+    "test:app": "xvfb-run -a -s \"-screen 0 1280x800x24\" node --test test/app.test.mjs",
+    "button": "node build/fetch-button.mjs",
+    "dist": "npm run button && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "usb": "2.19.1"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}
