@@ -12,6 +12,29 @@ What it does on its own:
 - Never prints a sheet twice by guessing. If it can't tell whether a sheet came out, it asks you.
 - Tells you by email when it needs you, and the booth shows "Back in a minute".
 
+## The easy way: the MeSticker Booth app
+
+One installer, no Node, Git, Python or Chrome.
+
+1. Close the old print page (`/booth/admin`) everywhere, and quit StixCut and the Liene app.
+2. Open `MeSticker-Booth-Setup-….exe`. It isn't signed yet, so Windows may say "Windows protected your PC":
+   **More info** → **Run anyway**. It takes over from the older setup below and uses its settings.
+3. Pick an owner PIN, then follow the setup screen: station key, printer, button robot, tests.
+4. Later: hold the booth's **top left corner for 3 seconds** and type the PIN. There you see the printer, paper, ribbon,
+   orders and today's sales, and switch **Guests pay / Free party**.
+
+Setup's optional **speed test** sends a sheet at 120, 60, 30, 10 and 0 ms between pieces, never the last piece, and cancels
+each one. It should use no paper, but that isn't proven on the real printer: take the tray out first. The normal speed is
+120 ms. A second try of a sheet always goes at 120 ms. The log shows how long each step of an order took.
+
+A guest with a keyboard can still press the Windows key, and an edge swipe can still open Windows' own panels. Put the
+keyboard out of reach, and turn on Windows' *assigned access* if that isn't enough.
+
+Building it (developers): `cd hardware/booth-app && npm ci && npm run dist` on Windows, or the GitHub action
+*Booth app (Windows installer)*. `npm test` and `npm run test:app` run it with a pretend printer.
+
+The rest of this page is the older setup, without the app.
+
 ## What you need
 
 | | |

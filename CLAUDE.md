@@ -125,6 +125,13 @@ npm run lint         # ESLint
 - The station's report has `pause` (what a person must do); the booth opened with `?kiosk=1` shows "back in a minute" from it (`kiosk-helper.tsx`). Queue action `alert` (station key always required) → `tellOwner`.
 - Tests (pretend printer, a few seconds): `node --test hardware/station/box/test/*.test.mjs`.
 
+### MeSticker Booth app (Windows, Electron) — `hardware/booth-app/`
+- Own package.json; the website build never touches it. `src/main.mjs` = the kiosk window + owner window, `src/keeper.mjs` = a separate process that runs the station (`hardware/station/box`, unchanged entry `run()`) and reopens a frozen or closed app, `src/settings.mjs` = PIN (scrypt) and the station key (sealed with Electron `safeStorage`). Never log or pass the key on a command line.
+- Exactly one station: the keeper holds a named pipe, the station holds its port. The station's local page needs the app's token.
+- The app opens the booth with `?app=1` (`src/lib/booth-screen.ts`): no staff panel or free switch in the page itself. Turning free mode ON always needs the station key; an order first seen unpaid stays unpaid when it is resent.
+- Look: `ui/brand/` (brand kit: "Fresh peel" for PIN/setup/admin, "Flash" for `offline.html`).
+- `npm test`, `npm run test:app` (needs Playwright; `PLAYWRIGHT=<path>`), `npm run dist` (installer; also the manual GitHub action).
+
 ### Weak signal (phones on LTE)
 - On screen, show our images with `<SmartImage src w={320|480|800}>` (`src/components/smart-image.tsx`): a small webp from `/api/images/<id>?w=` (made once, kept in R2 as `w<w>-<id>`), a shimmer while loading, retries, then "Tap to load". Print, layout and zoom use the original URL; never save a `?w=` URL.
 - Guest-page calls use `post` from `src/lib/net.ts` (never raw `fetch`): kind wording, and `tries` for calls that are safe to repeat. `/api/me/make` is safe because the page sends a `req` id (`src/lib/make-once.ts`, table `make_requests`): the same id never draws or counts twice, also after a reload.
