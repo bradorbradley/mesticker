@@ -47,7 +47,7 @@ export default function GalleryPage() {
               <ArrowLeft size={16} />
             </motion.div>
           </Link>
-          <h1 className="font-display text-xl font-bold gradient-text">
+          <h1 className="font-display text-xl font-extrabold">
             My Stickers
           </h1>
           <div className="w-9" />
@@ -86,7 +86,7 @@ export default function GalleryPage() {
                   className="w-full h-full object-contain p-2"
                 />
                 <div className="absolute bottom-0 left-0 right-0 p-2 bg-gradient-to-t from-black/60 to-transparent">
-                  <p className="text-white text-[10px] font-semibold capitalize">
+                  <p className="text-white text-[13px] font-semibold capitalize">
                     {creation.stylePreset}
                   </p>
                 </div>

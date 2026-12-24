@@ -215,7 +215,7 @@ function CheckoutInner({
               />
               <div className="flex-1 min-w-0">
                 <p className="font-display font-bold text-sm">{productLabel}</p>
-                <p className="text-xs text-muted-foreground">{productSubtitle}</p>
+                <p className="text-[13px] text-muted-foreground">{productSubtitle}</p>
               </div>
               <p className="font-bold text-sm">{formatPrice(subtotalCents)}</p>
             </div>
@@ -229,7 +229,7 @@ function CheckoutInner({
                 <span className="text-muted-foreground">Shipping</span>
                 <span>
                   {shippingCents === 0 ? (
-                    <span className="text-green-600 font-semibold">FREE</span>
+                    <span className="text-ok font-semibold">FREE</span>
                   ) : (
                     formatPrice(shippingCents)
                   )}
@@ -318,7 +318,7 @@ function CheckoutInner({
             }}
           />
           {!expressAvailable && (
-            <p className="text-xs text-muted-foreground text-center mt-2">
+            <p className="text-[13px] text-muted-foreground text-center mt-2">
               Express checkout not available in this browser
             </p>
           )}
@@ -436,7 +436,7 @@ function CheckoutInner({
                 </div>
               )}
               {elementError && (
-                <p className="text-sm text-red-500 text-center py-4">{elementError}</p>
+                <p className="text-sm text-problem text-center py-4">{elementError}</p>
               )}
               <div className={elementReady ? "" : "sr-only"}>
                 <PaymentElement
@@ -476,7 +476,7 @@ export default function UnifiedCheckout(props: UnifiedCheckoutProps) {
     return (
       <Card>
         <CardContent className="pt-6">
-          <div className="flex items-center gap-2 text-red-500 text-sm">
+          <div className="flex items-center gap-2 text-problem text-sm">
             <AlertCircle size={16} />
             <p>Payment system unavailable. Please try again later.</p>
           </div>
@@ -492,7 +492,7 @@ export default function UnifiedCheckout(props: UnifiedCheckoutProps) {
         clientSecret: props.clientSecret,
         appearance: {
           theme: "stripe",
-          variables: { colorPrimary: "#6C63FF" },
+          variables: { colorPrimary: "#D90F5B", colorText: "#3A0A1E" },
         },
       }}
     >

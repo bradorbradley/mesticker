@@ -27,16 +27,16 @@ export default function InquiryForm() {
 
   if (state === "sent") {
     return (
-      <div className="rounded-3xl border-2 border-primary/30 bg-primary/5 p-8 text-center">
-        <PartyPopper className="mx-auto mb-3 text-primary" size={36} />
-        <h3 className="font-display text-2xl font-bold">Got it, thank you!</h3>
+      <div className="ms-card p-8 text-center">
+        <PartyPopper className="mx-auto mb-3 text-ink" size={36} />
+        <h3 className="font-display text-2xl font-extrabold">Got it, thank you!</h3>
         <p className="mt-2 text-muted-foreground">We&apos;ll get back to you within 1–2 business days with availability and a quote.</p>
       </div>
     );
   }
 
-  const field = "w-full rounded-xl border-2 border-border bg-white px-4 py-3 text-base outline-none transition-colors focus:border-primary";
-  const label = "mb-1 block text-sm font-semibold";
+  const field = "ms-input";
+  const label = "mb-1.5 block text-[15px] font-bold";
   return (
     <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
       {/* honeypot */}
@@ -93,7 +93,7 @@ export default function InquiryForm() {
         {state === "sending" ? <Loader2 className="animate-spin" size={20} /> : null}
         {state === "sending" ? "Sending…" : "Check availability"}
       </button>
-      <p className="text-center text-xs text-muted-foreground sm:col-span-2">
+      <p className="text-center text-[13px] text-muted-foreground sm:col-span-2">
         No commitment. We reply within 1–2 business days. By sending this you agree to our{" "}
         <a href="/privacy" className="underline">Privacy Policy</a> and <a href="/events/terms" className="underline">Event Booking Terms</a>.
       </p>

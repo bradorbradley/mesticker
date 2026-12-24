@@ -38,9 +38,9 @@ export const STICKERS_PER_SHEET = 12;
 
 /**
  * Price by how many sheets: 1 / 2 / 3. Override with
- * NEXT_PUBLIC_BOOTH_BUNDLE_PRICES="1000,1800,2400" (cents).
+ * NEXT_PUBLIC_BOOTH_BUNDLE_PRICES="1000,1800,2700" (cents).
  */
-const DEFAULT_BUNDLE = [1000, 1800, 2400];
+const DEFAULT_BUNDLE = [1000, 1800, 2700];
 export const BUNDLE_PRICES: number[] = (() => {
   const parts = (process.env.NEXT_PUBLIC_BOOTH_BUNDLE_PRICES || "").split(",").map((s) => Math.round(Number(s.trim())));
   return parts.length === 3 && parts.every((c) => c > 0) ? parts : DEFAULT_BUNDLE;

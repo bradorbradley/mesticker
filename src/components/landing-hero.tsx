@@ -1,164 +1,111 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { Camera, Sparkles, Package, ChevronDown } from "lucide-react";
+import { motion, MotionConfig } from "framer-motion";
+import { Camera, Sparkles, Package, ChevronDown, User } from "lucide-react";
+import { LogoOnBullseye, Wordmark } from "@/components/brand";
 import { hapticMedium } from "@/lib/haptics";
-import { stylePresets } from "@/lib/presets";
+import { OFFERED_STYLES } from "@/lib/sticker-styles";
+import { dollars, perSheet, sheetTotal } from "@/lib/studio-price";
 
 interface LandingHeroProps {
   onStart: () => void;
 }
 
-// Floating decorations kept minimal — hero image does the talking
-const floatingStickers = [
-  { emoji: "✨", x: "5%", y: "25%", delay: 0, size: "text-2xl", rotate: -12 },
-  { emoji: "✨", x: "88%", y: "30%", delay: 0.5, size: "text-2xl", rotate: 15 },
-];
+/** our own drawing in each style we offer, on a brand colour (the countdown's characters) */
+const STYLE_TILE: Record<string, string> = { default: "bg-sky-brand", chibi: "bg-bubble", yellow: "bg-blush", retro: "bg-sunshine" };
 
 const steps = [
   {
     icon: Camera,
     title: "Snap a selfie",
+    color: "bg-sky-brand",
     desc: "Take a photo or upload from your gallery",
-    color: "from-primary to-primary-light",
   },
   {
     icon: Sparkles,
     title: "Pick a style",
-    desc: "Pixar, SpongeBob, Simpsons, and more",
-    color: "from-accent-pink to-accent-orange",
+    color: "bg-bubble",
+    desc: "MeSticker, Chibi, Yellow Toon, and more",
   },
   {
     icon: Package,
     title: "Get stickers",
+    color: "bg-sunshine",
     desc: "Real kiss-cut stickers shipped to your door",
-    color: "from-accent-cyan to-primary",
   },
 ];
 
-export default function LandingHero({ onStart }: LandingHeroProps) {
+const MINI = ["default", "chibi", "yellow", "retro"];
+
+/** a little sheet of 12, drawn from our own characters */
+function MiniSheet({ className = "" }: { className?: string }) {
   return (
-    <div className="min-h-dvh flex flex-col relative overflow-hidden max-w-lg mx-auto">
-      {/* Floating decorative elements */}
-      {floatingStickers.map((s, i) => (
-        <motion.div
-          key={i}
-          className={`absolute ${s.size} pointer-events-none select-none`}
-          style={{ left: s.x, top: s.y }}
-          initial={{ opacity: 0, scale: 0 }}
-          animate={{
-            opacity: 0.6,
-            scale: 1,
-            y: [0, -12, 0],
-            rotate: [s.rotate, s.rotate + 5, s.rotate],
-          }}
-          transition={{
-            opacity: { delay: s.delay, duration: 0.5 },
-            scale: { delay: s.delay, duration: 0.5, type: "spring" },
-            y: { delay: s.delay + 0.5, duration: 4, repeat: Infinity, ease: "easeInOut" },
-            rotate: { delay: s.delay + 0.5, duration: 5, repeat: Infinity, ease: "easeInOut" },
-          }}
-        >
-          {s.emoji}
-        </motion.div>
+    <div aria-hidden="true" className={`grid h-24 w-[62px] grid-cols-3 grid-rows-4 gap-0.5 rounded-lg border-2 border-pop bg-white p-1 shadow-soft ${className}`}>
+      {Array.from({ length: 12 }, (_, i) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={i} src={`/styles/dancer-${MINI[(i + Math.floor(i / 3)) % 4]}.webp`} alt="" loading="lazy" className="h-full min-h-0 w-full object-contain" />
       ))}
+    </div>
+  );
+}
 
-      {/* Hero section */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 pt-16 pb-8">
-        {/* Logo / brand */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="mb-2"
-        >
-          <span className="text-sm font-semibold tracking-widest uppercase text-primary/60">
-            Introducing
-          </span>
-        </motion.div>
+/** Reduce Motion on: things simply appear */
+export default function LandingHero(p: LandingHeroProps) {
+  return (
+    <MotionConfig reducedMotion="user">
+      <LandingHeroScreen {...p} />
+    </MotionConfig>
+  );
+}
 
-        <motion.h1
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.1 }}
-          className="font-display text-5xl font-bold tracking-tight text-center leading-tight"
-        >
-          <span className="gradient-text">MeSticker</span>
-        </motion.h1>
+function LandingHeroScreen({ onStart }: LandingHeroProps) {
+  return (
+    <div className="relative mx-auto flex min-h-dvh max-w-lg flex-col overflow-hidden">
+      <header className="flex items-center justify-between px-5 pt-4">
+        <Wordmark className="-ml-1" />
+        <a href="/mine" className="ms-pill">
+          <User size={16} strokeWidth={2.2} aria-hidden="true" /> Log in
+        </a>
+      </header>
 
-        {/* Before → After hero visual */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="mt-5 flex items-center justify-center gap-4"
-        >
-          <div className="w-28 h-28 rounded-2xl overflow-hidden shadow-card border-2 border-border">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/presets/hero-before.jpg"
-              alt="Your selfie"
-              className="w-full h-full object-cover"
-            />
-          </div>
-          <motion.div
-            animate={{ x: [0, 6, 0] }}
-            transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
-            className="text-3xl text-primary font-bold"
-          >
-            →
-          </motion.div>
-          <motion.div
-            className="w-28 h-28 rounded-2xl overflow-hidden shadow-card border-2 border-primary/30"
-            animate={{ rotate: [-2, 2, -2] }}
-            transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/presets/hero-after.jpg"
-              alt="Cartoon sticker result"
-              className="w-full h-full object-cover"
-            />
-          </motion.div>
-        </motion.div>
+      {/* Hero section: the logo on the rings it comes from. No entrance fades here, so it paints at once on weak signal. */}
+      <div className="flex flex-col px-5 pb-8 pt-3">
+        <h1 className="font-display text-[38px] font-extrabold leading-none tracking-[-0.4px]">Turn yourself into a cartoon sticker</h1>
+        <p className="mt-2 text-[17px] font-medium leading-snug text-ink-soft">
+          Turn your selfie into a cartoon sticker. <span className="font-bold text-ink">For real.</span> We print &amp; ship it to you.
+        </p>
 
-        <motion.p
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.3 }}
-          className="mt-4 text-center text-lg text-muted-foreground max-w-xs leading-relaxed"
-        >
-          Turn your selfie into a cartoon sticker.
-          <br />
-          <span className="font-semibold text-foreground">For real.</span> We print &amp; ship it to you.
-        </motion.p>
+        <LogoOnBullseye className="mx-auto my-5 w-[min(100%,340px,calc(100svh-374px))] min-w-[230px]" />
 
         {/* CTA Button */}
-        <motion.button
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.5, delay: 0.45, type: "spring", stiffness: 200 }}
-          whileTap={{ scale: 0.95 }}
+        <button
           onClick={() => {
             hapticMedium();
             onStart();
           }}
-          className="mt-8 btn-gradient px-10 py-4 rounded-2xl text-lg font-bold shadow-glow"
+          className="ms-btn w-full"
         >
           Try it free
-        </motion.button>
-
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.7 }}
-          className="mt-3 text-xs text-muted-foreground"
-        >
-          Free shipping in the US · ships in 3–5 days
-        </motion.p>
-        <a href="/mine" className="mt-2 text-sm font-semibold text-muted-foreground">
-          Already made stickers? <span className="font-bold text-primary underline-offset-2 hover:underline">Log in</span>
+        </button>
+        <p className="mt-4 text-center text-[14px] text-ink-soft">Free shipping in the US · ships in 3–5 days</p>
+        <a href="/mine" className="ms-hit mt-3 text-center text-[15px] font-semibold text-ink-soft">
+          Already made stickers? <span className="font-bold text-pop underline-offset-2 hover:underline">Log in</span>
         </a>
+
+        {/* Before → After */}
+        <div className="mt-9 flex items-center justify-center gap-4">
+          <div className="h-32 w-32 overflow-hidden rounded-[20px] border-4 border-white shadow-card">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/presets/hero-before.jpg" alt="Your selfie" loading="lazy" className="h-full w-full object-cover" />
+          </div>
+          <span className="text-3xl font-bold" aria-hidden="true">
+            →
+          </span>
+          <div className="h-32 w-32 rotate-2 overflow-hidden rounded-[20px] border-4 border-white shadow-card">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/presets/hero-after.jpg" alt="Cartoon sticker result" loading="lazy" className="h-full w-full object-cover" />
+          </div>
+        </div>
       </div>
 
       {/* Style preview marquee */}
@@ -168,9 +115,7 @@ export default function LandingHero({ onStart }: LandingHeroProps) {
         transition={{ delay: 0.6 }}
         className="overflow-hidden py-4"
       >
-        <p className="text-xs text-center text-muted-foreground font-semibold uppercase tracking-wider mb-3">
-          Styles you can try
-        </p>
+        <h2 className="mb-3 px-5 font-display text-[24px] font-extrabold leading-tight">Styles you can try</h2>
         <div className="relative">
           {/* Fade edges */}
           <div className="absolute left-0 top-0 bottom-0 w-12 bg-gradient-to-r from-background to-transparent z-10" />
@@ -187,21 +132,16 @@ export default function LandingHero({ onStart }: LandingHeroProps) {
               },
             }}
           >
-            {/* Double the items for seamless loop */}
-            {[...stylePresets.filter(p => p.id !== "random"), ...stylePresets.filter(p => p.id !== "random")].map((preset, i) => (
+            {/* Four sets, sliding by two, so the loop never shows its end */}
+            {[0, 1, 2, 3].flatMap((set) => OFFERED_STYLES().filter((st) => STYLE_TILE[st.id]).map((st) => ({ st, set }))).map(({ st, set }) => (
               <div
-                key={`${preset.id}-${i}`}
-                className="relative flex-shrink-0 w-24 h-24 rounded-xl overflow-hidden shadow-card border-2 border-border"
+                key={`${st.id}-${set}`}
+                aria-hidden={set > 0 || undefined}
+                className={`flex h-[148px] w-28 flex-shrink-0 flex-col items-center overflow-hidden rounded-[18px] border-[3px] border-white shadow-soft ${STYLE_TILE[st.id]}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={preset.previewImage}
-                  alt={preset.name}
-                  className="w-full h-full object-cover object-top"
-                />
-                <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-1.5">
-                  <p className="text-[10px] text-white font-semibold text-center">{preset.name}</p>
-                </div>
+                <img src={`/styles/dancer-${st.id}.webp`} alt="" loading="lazy" className="min-h-0 w-full flex-1 object-contain p-1.5" />
+                <p className="w-full bg-white py-1 text-center font-display text-[15px] font-extrabold leading-tight">{st.name}</p>
               </div>
             ))}
           </motion.div>
@@ -213,70 +153,28 @@ export default function LandingHero({ onStart }: LandingHeroProps) {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.7 }}
-        className="px-6 py-6"
+        className="px-5 py-6"
       >
-        <p className="text-xs text-center text-muted-foreground font-semibold uppercase tracking-wider mb-4">
-          What you get
-        </p>
+        <h2 className="mb-3 font-display text-[24px] font-extrabold leading-tight">What you get</h2>
         <div className="grid grid-cols-2 gap-3">
-          {/* Sticker Pack Card */}
-          <div className="glass-strong rounded-2xl p-4 shadow-soft flex flex-col items-center text-center gap-2">
-            <div className="relative w-full h-24 flex items-center justify-center">
-              {/* Fan layout: 3 overlapping copies */}
-              {[-12, 0, 12].map((rotate, i) => (
-                <div
-                  key={i}
-                  className="absolute w-16 h-16 rounded-lg overflow-hidden shadow-card border border-border"
-                  style={{
-                    transform: `rotate(${rotate}deg)`,
-                    zIndex: i,
-                    left: `calc(50% - 32px + ${(i - 1) * 6}px)`,
-                  }}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/presets/hero-after.jpg"
-                    alt="Sticker"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ))}
-            </div>
+          <div className="ms-card flex flex-col items-center gap-2 p-4 text-center">
+            <div className="flex h-28 w-full items-center justify-center"><MiniSheet /></div>
             <div>
-              <p className="font-display font-bold text-sm">Stack of Me</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5">
-                $14.99 · 6 of one sticker
-              </p>
+              <p className="font-display text-[18px] font-extrabold">Your sheet</p>
+              <p className="text-[14px] text-ink-soft">{dollars(sheetTotal(1))} · 12 stickers of you, printed and mailed</p>
             </div>
           </div>
 
-          {/* Variation Sheet Card */}
-          <div className="glass-strong rounded-2xl p-4 shadow-soft flex flex-col items-center text-center gap-2">
-            <div className="relative w-full h-24 flex items-center justify-center">
-              {/* Mini 2x3 grid */}
-              <div className="grid grid-cols-3 grid-rows-2 gap-1">
-                {[...Array(6)].map((_, i) => (
-                  <div
-                    key={i}
-                    className="w-7 h-7 rounded-md overflow-hidden border border-border bg-muted/30"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/presets/hero-after.jpg"
-                      alt={`Variation ${i + 1}`}
-                      className="w-full h-full object-cover"
-                      style={{
-                        filter: `hue-rotate(${i * 40}deg)`,
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
+          <div className="ms-card flex flex-col items-center gap-2 p-4 text-center">
+            <div className="relative flex h-28 w-full items-center justify-center">
+              <MiniSheet className="absolute -translate-x-5 -rotate-12" />
+              <MiniSheet className="absolute translate-x-5 rotate-12" />
+              <MiniSheet className="relative" />
             </div>
             <div>
-              <p className="font-display font-bold text-sm">Pack of Me</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5">
-                $14.99 · 6 unique poses
+              <p className="font-display text-[18px] font-extrabold">More sheets</p>
+              <p className="text-[14px] text-ink-soft">
+                {dollars(sheetTotal(2))} for 2 · {dollars(sheetTotal(3))} for 3, then {dollars(perSheet(4))} each
               </p>
             </div>
           </div>
@@ -284,15 +182,15 @@ export default function LandingHero({ onStart }: LandingHeroProps) {
       </motion.div>
 
       {/* How it works */}
-      <div className="px-6 pb-10">
+      <div className="px-5 pb-10">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.9 }}
-          className="flex items-center justify-center gap-1 mb-6 text-muted-foreground"
+          className="mb-3 flex items-center gap-1.5"
         >
-          <span className="text-xs font-semibold uppercase tracking-wider">How it works</span>
-          <ChevronDown size={14} className="animate-bounce" />
+          <h2 className="font-display text-[24px] font-extrabold leading-tight">How it works</h2>
+          <ChevronDown size={18} aria-hidden="true" />
         </motion.div>
 
         <div className="flex flex-col gap-4">
@@ -302,16 +200,16 @@ export default function LandingHero({ onStart }: LandingHeroProps) {
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 1.0 + i * 0.15, duration: 0.4 }}
-              className="flex items-center gap-4 glass-strong rounded-2xl p-4 shadow-soft"
+              className="ms-card flex items-center gap-4 p-4"
             >
               <div
-                className={`w-12 h-12 rounded-xl bg-gradient-to-br ${step.color} flex items-center justify-center flex-shrink-0 shadow-md`}
+                className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-[14px] ${step.color}`}
               >
-                <step.icon size={22} className="text-white" />
+                <step.icon size={22} className="text-ink" />
               </div>
               <div>
-                <p className="font-display font-bold text-sm">{step.title}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{step.desc}</p>
+                <p className="font-display text-[18px] font-extrabold leading-tight">{step.title}</p>
+                <p className="text-[15px] text-ink-soft mt-0.5">{step.desc}</p>
               </div>
             </motion.div>
           ))}

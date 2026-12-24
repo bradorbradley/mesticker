@@ -46,7 +46,7 @@ export default function LoadingState({ photo, className }: LoadingStateProps) {
         <motion.div
           className="absolute inset-0 rounded-full"
           style={{
-            background: "conic-gradient(from 0deg, #7C5CFC, #FF6B9D, #FF9F43, #7C5CFC)",
+            background: "conic-gradient(from 0deg, rgb(var(--c-primary)), rgb(var(--c-accent-pink)), rgb(var(--c-accent-orange)), rgb(var(--c-primary)))",
             padding: 3,
           }}
           animate={{ rotate: 360 }}
@@ -91,7 +91,7 @@ export default function LoadingState({ photo, className }: LoadingStateProps) {
             key={i}
             className="absolute w-2 h-2 rounded-full"
             style={{
-              background: ["#7C5CFC", "#FF6B9D", "#FF9F43", "#45E3FF", "#FECA57", "#2ED573"][i],
+              background: `rgb(var(--c-${["primary", "accent-pink", "accent-orange", "accent-cyan", "accent-yellow", "accent-green"][i]}))`,
             }}
             animate={{
               x: [0, Math.cos((i * 60 * Math.PI) / 180) * 80],

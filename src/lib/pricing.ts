@@ -6,9 +6,10 @@
  *   - "pack" = sheet of 6 character variations
  *   - "stack" = sheet of 6 copies of the same sticker
  *
- * Pricing clears $5+ profit/order after Printful (~$5/sheet wholesale),
- * shipping (~$3.99 inbound to us), and Stripe fees (2.9% + $0.30).
+ * The prices themselves live in studio-price.ts, shared with the guest page.
  */
+
+import { sheetTotal } from "@/lib/studio-price";
 
 export const VARIANT_KISS_CUT_SHEET = 12917; // 5.83x8.27 kiss-cut sheet
 
@@ -16,9 +17,9 @@ export type ProductType = "sticker-sheet";
 export type SheetVariant = "pack" | "stack";
 
 export const SHEET_TIERS = [
-  { id: "sheet-1", qty: 1, priceCents: 1499, label: "1 Sheet", subtitle: "6 stickers" },
-  { id: "sheet-2", qty: 2, priceCents: 2499, label: "2 Sheets", subtitle: "12 stickers", tag: "Save $5" },
-  { id: "sheet-3", qty: 3, priceCents: 3499, label: "3 Sheets", subtitle: "18 stickers", tag: "Best Value" },
+  { id: "sheet-1", qty: 1, priceCents: sheetTotal(1), label: "1 Sheet", subtitle: "6 stickers" },
+  { id: "sheet-2", qty: 2, priceCents: sheetTotal(2), label: "2 Sheets", subtitle: "12 stickers", tag: "Save $2" },
+  { id: "sheet-3", qty: 3, priceCents: sheetTotal(3), label: "3 Sheets", subtitle: "18 stickers", tag: "Best Value" },
 ] as const;
 
 // Free US shipping baked into the price. No threshold logic — just always free.
@@ -39,10 +40,7 @@ export function calculateCartTotal(items: CartPricingItem[]): {
   shippingCents: number;
   totalCents: number;
 } {
-  const subtotalCents = items.reduce(
-    (sum, i) => sum + getTier(i.tierId).priceCents,
-    0
-  );
+  const subtotalCents = sheetTotal(items.reduce((n, i) => n + getTier(i.tierId).qty, 0));
   const shippingCents = getShipping();
   return { subtotalCents, shippingCents, totalCents: subtotalCents + shippingCents };
 }

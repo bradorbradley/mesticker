@@ -49,18 +49,18 @@ export default function SheetCheckout(p: Props) {
       {wallets !== false && (
         <div className="relative min-h-[54px]">
           <Group amount={p.amount}><Wallets {...shared} onReady={setWallets} /></Group>
-          {wallets === null && <div className="absolute inset-x-0 top-0 h-[54px] animate-pulse rounded-xl bg-[#F1ECF5]" />}
+          {wallets === null && <div className="absolute inset-x-0 top-0 h-[54px] animate-pulse rounded-xl bg-hairline" />}
         </div>
       )}
       {wallets && (
-        <button type="button" onClick={() => setCard((c) => !c)} className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 text-[14px] font-bold text-[#4A4560]" aria-expanded={card}>
+        <button type="button" onClick={() => setCard((c) => !c)} className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 text-[15px] font-bold text-ink-soft" aria-expanded={card}>
           <CreditCard size={16} /> Pay with card instead <ChevronDown size={16} className={card ? "rotate-180 transition-transform" : "transition-transform"} />
         </button>
       )}
       {showCard && <Group amount={p.amount}><CardForm {...shared} /></Group>}
-      {busy && !showCard && <p className="mt-2 flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#6B6580]"><LoaderCircle className="animate-spin" size={14} /> Placing your order…</p>}
-      {err && <p role="alert" className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{err}</p>}
-      <p className="mt-2 flex items-center justify-center gap-1.5 text-[12px] text-[#6B6580]"><Lock size={12} /> Secure checkout by Stripe · free US shipping</p>
+      {busy && !showCard && <p className="mt-2 flex items-center justify-center gap-1.5 text-[13px] font-semibold text-ink-soft"><LoaderCircle className="animate-spin" size={14} /> Placing your order…</p>}
+      {err && <p role="alert" className="ms-oops mt-2">{err}</p>}
+      <p className="mt-2 flex items-center justify-center gap-1.5 text-[13px] text-ink-soft"><Lock size={12} /> Secure checkout by Stripe · free US shipping</p>
     </div>
   );
 }
@@ -76,9 +76,10 @@ function Group({ amount, children }: { amount: number; children: React.ReactNode
         paymentMethodTypes: ["card", "link"], // must match /api/me/pay
         appearance: {
           theme: "stripe",
-          variables: { colorPrimary: "#C2185B", colorText: "#1E1B2E", borderRadius: "12px", fontFamily: "Nunito, system-ui, sans-serif", fontSizeBase: "16px" },
+          // the brand kit's colours (Stripe draws these fields itself, so no CSS variables here)
+          variables: { colorPrimary: "#D90F5B", colorText: "#3A0A1E", colorTextSecondary: "#6B2A45", colorTextPlaceholder: "#6B2A45", colorDanger: "#A83200", borderRadius: "14px", fontFamily: "Figtree, system-ui, sans-serif", fontSizeBase: "16px" },
         },
-        fonts: [{ cssSrc: "https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700&display=swap" }],
+        fonts: [{ cssSrc: "https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" }],
       }}
     >
       {children}
@@ -180,7 +181,7 @@ function CardForm(p: Shared) {
       <LinkAuthenticationElement options={knownEmail ? { defaultValues: { email: knownEmail } } : undefined} onChange={(e) => setEmail(e.value.email)} />
       <AddressElement options={{ mode: "shipping", allowedCountries: ["US"] }} />
       <PaymentElement options={{ layout: "tabs", wallets: { applePay: "never", googlePay: "never" } }} />
-      <button type="submit" disabled={busy || !stripe} className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white disabled:opacity-60">
+      <button type="submit" disabled={busy || !stripe} className="ms-btn w-full">
         {busy ? <LoaderCircle className="animate-spin" size={20} /> : <Lock size={17} />} Pay {dollars(amount)}
       </button>
     </form>

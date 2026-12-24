@@ -108,8 +108,8 @@ export const DECK: DeckLook[] = [
   },
   {
     id: "simpsons",
-    name: "Simpsons",
-    tagline: "Welcome to Springfield",
+    name: "Yellow Toon",
+    tagline: "Bright yellow, big round eyes",
     // described, not named: naming the show gets refused by the image model's safety filter
     prompt:
       "Transform this photo into a classic yellow-skinned 2D TV-sitcom cartoon character: bright yellow skin, big round white bulging eyes with small black pupils, a slight overbite, simple rounded shapes, bold black outlines and flat colors. Keep them recognizable: their real hairstyle and hair color, face shape and any facial hair or glasses." +

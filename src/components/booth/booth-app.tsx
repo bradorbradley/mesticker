@@ -1319,7 +1319,7 @@ function Attract({ onStart, outOfPaper, freeMode, qrPath = "/booth" }: { onStart
             Step up. <br className="portrait:hidden" />
             Get stuck.
           </h1>
-          <p className="booth-caption">A sticker sheet of you in about 5 minutes</p>
+          <p className="booth-caption">A sticker sheet of you in under 10 minutes</p>
           {outOfPaper ? (
             <div className="t-h3 card w-fit" style={{ padding: `${u(1.2)} ${u(2.4)}` }}>
               Out of stickers. Back in a minute!

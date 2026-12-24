@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  getStripe,
   createPaymentIntent,
   updatePaymentIntentMetadata,
   updatePaymentIntentAmount,
@@ -7,8 +8,9 @@ import {
 import { uploadImage, uploadJson } from "@/lib/storage";
 import { auth } from "@/lib/auth";
 import { getSessionIdFromCookie } from "@/lib/session";
-import { ShippingAddress } from "@/types";
+import type { ShippingAddress } from "@/types";
 import { getTier, getShipping } from "@/lib/pricing";
+import { sheetTotal } from "@/lib/studio-price";
 
 // Bumped from default 10s — image uploads + Stripe PI creation can occasionally
 // brush up against the limit on cold starts.
@@ -78,7 +80,16 @@ async function buildCartBlob(items: CartItemInput[]): Promise<{
   return { cartUrl, totalQty, itemCount: blobItems.length };
 }
 
+/**
+ * The old 6-sticker checkout is closed: at today's prices it costs more than it earns, and no page links to it.
+ * Payments already made are still fulfilled (/api/order/confirm). OLD_CHECKOUT=on opens it again.
+ */
+const closed = () =>
+  process.env.OLD_CHECKOUT === "on" ? null : NextResponse.json({ error: "This checkout has moved. Start at mesticker.fun/make" }, { status: 410 });
+
 export async function POST(request: NextRequest) {
+  const gone = closed();
+  if (gone) return gone;
   try {
     const session = await auth();
     const sessionId = getSessionIdFromCookie(request.headers.get("cookie"));
@@ -87,12 +98,10 @@ export async function POST(request: NextRequest) {
       email,
       items,
       address,
-      totalCents,
     }: {
       email?: string;
       items: CartItemInput[];
       address?: ShippingAddress;
-      totalCents?: number;
     } = await request.json();
 
     if (!items?.length) {
@@ -104,15 +113,8 @@ export async function POST(request: NextRequest) {
 
     const { cartUrl, totalQty, itemCount } = await buildCartBlob(items);
 
-    let subtotalCents: number;
-    if (typeof totalCents === "number" && totalCents > 0) {
-      subtotalCents = totalCents;
-    } else {
-      subtotalCents = items.reduce(
-        (sum, i) => sum + getTier(i.tierId).priceCents,
-        0
-      );
-    }
+    // the price always comes from the number of sheets, never from the browser
+    const subtotalCents = sheetTotal(totalQty);
     const shippingCents = getShipping();
     const total = subtotalCents + shippingCents;
 
@@ -154,18 +156,18 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const gone = closed();
+  if (gone) return gone;
   try {
     const {
       paymentIntentId,
       email,
       address,
-      totalCents,
       items,
     }: {
       paymentIntentId: string;
       email?: string;
       address?: ShippingAddress;
-      totalCents?: number;
       items?: CartItemInput[];
     } = await request.json();
 
@@ -176,7 +178,15 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    // Only this checkout's own payments: one from another checkout (guest page, booth)
+    // has its own price and must not be changed from here.
+    const existing = await getStripe().paymentIntents.retrieve(paymentIntentId);
+    if (!existing.metadata?.cartUrl || existing.metadata.source) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
     const metadata: Record<string, string> = {};
+    let amount: number | undefined; // no items sent: the price stays as it is
     if (email) metadata.email = email;
     if (address) {
       metadata.addressName = address.name;
@@ -193,19 +203,20 @@ export async function PATCH(request: NextRequest) {
       metadata.cartUrl = cartUrl;
       metadata.totalQty = String(totalQty);
       metadata.itemCount = String(itemCount);
+      amount = sheetTotal(totalQty) + getShipping();
     }
 
-    if (typeof totalCents === "number" && totalCents > 0) {
+    if (amount !== undefined) {
       await updatePaymentIntentAmount(
         paymentIntentId,
-        totalCents,
+        amount,
         Object.keys(metadata).length ? metadata : undefined
       );
     } else if (Object.keys(metadata).length) {
       await updatePaymentIntentMetadata(paymentIntentId, metadata);
     }
 
-    return NextResponse.json({ updated: true, amount: totalCents });
+    return NextResponse.json({ updated: true, amount });
   } catch (error) {
     console.error("Order PATCH error:", error);
     return NextResponse.json(
