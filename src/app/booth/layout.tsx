@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import KioskHelper from "@/components/booth/kiosk-helper";
 import "./booth.css";
 
 export const metadata: Metadata = {
@@ -22,5 +23,10 @@ export const viewport: Viewport = {
 
 // Fonts (Fredoka + Nunito) come from the root layout.
 export default function BoothLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return (
+    <>
+      {children}
+      <KioskHelper />
+    </>
+  );
 }

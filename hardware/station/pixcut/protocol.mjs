@@ -201,9 +201,10 @@ export class PixCut {
   }
 
   /** Upload one file to job `jobId`, waiting for each chunk's OK. */
-  async upload(payload, jobId, onProgress = () => {}) {
+  async upload(payload, jobId, onProgress = () => {}, beforeLast = null) {
     const chunks = [...frameData(payload, jobId)];
     for (let i = 0; i < chunks.length; i++) {
+      if (beforeLast && i === chunks.length - 1) await beforeLast();
       await this.io.write(DATA.out, chunks[i]);
       let ack = '';
       const deadline = Date.now() + 10000;
@@ -225,8 +226,10 @@ export class PixCut {
   /**
    * Run a full print-and-cut: declare, upload PLT then JPEG, poll until done.
    * `onStatus({phase, text, progress})` reports along the way. `signal` (AbortSignal) cancels.
+   * `beforeCommit(jobId)` runs just before the last piece of the image goes out: until then the printer
+   * can't print the sheet, after it the sheet may come out whatever happens to us. If it throws, nothing prints.
    */
-  async printAndCut(jpeg, plt, { onStatus = () => {}, signal } = {}) {
+  async printAndCut(jpeg, plt, { onStatus = () => {}, signal, beforeCommit = null } = {}) {
     if (jpeg.length > MAX_JPEG_BYTES) throw new Error(`print image is ${jpeg.length} bytes; the printer takes at most 1 MiB`);
     const pre = await this.status();
     if (pre.state === 60 || pre.alerts.length) throw new Error(`printer not ready: ${describeAlerts(pre.alerts) || pre.subLabel}`);
@@ -240,7 +243,7 @@ export class PixCut {
       onStatus({ phase: 'upload', text: `job ${jobId}: sending cut path`, progress: 0, jobId });
       await this.upload(plt, jobId, (f) => onStatus({ phase: 'upload', text: `job ${jobId}: sending cut path`, progress: (f * plt.length) / total, jobId }));
       onStatus({ phase: 'upload', text: `job ${jobId}: sending image`, progress: plt.length / total, jobId });
-      await this.upload(jpeg, jobId, (f) => onStatus({ phase: 'upload', text: `job ${jobId}: sending image`, progress: (plt.length + f * jpeg.length) / total, jobId }));
+      await this.upload(jpeg, jobId, (f) => onStatus({ phase: 'upload', text: `job ${jobId}: sending image`, progress: (plt.length + f * jpeg.length) / total, jobId }), beforeCommit && (() => beforeCommit(jobId)));
     } catch (e) {
       // a half-sent job leaves the printer stuck in "busy · decoding" until a power cycle; drop it
       await this.cancel(jobId).catch(() => {});
@@ -248,7 +251,11 @@ export class PixCut {
     } finally {
       clearInterval(heartbeat);
     }
+    return this.watchJob(jobId, { onStatus, signal });
+  }
 
+  /** Follow a job the printer already has until it's done (also after our own restart). */
+  async watchJob(jobId, { onStatus = () => {}, signal } = {}) {
     let sawCut = false;
     let idleAfterDone = 0;
     let missed = 0;
@@ -257,7 +264,7 @@ export class PixCut {
         await this.cancel(jobId).catch(() => {});
         throw new Error(`job ${jobId} cancelled`);
       }
-      await sleep(2000);
+      await sleep(this.pollMs ?? 2000);
       let st, info;
       try {
         st = await this.status();
@@ -273,7 +280,7 @@ export class PixCut {
       if (jsub >= 3028 && jsub <= 3031 || Number(info?.['cut-contours']) > 0) sawCut = true;
       const cut = info?.['cut-contours'] ? ` · cut ${info['cutting-progress'] ?? 0}/${info['cut-contours']}` : '';
       const alert = st.alerts.length ? ` · ${describeAlerts(st.alerts)}` : '';
-      onStatus({ phase: 'run', text: `job ${jobId}: ${JOB_STATE[js] ?? st.label} · ${SUB_STATE[jsub] ?? st.subLabel}${cut}${alert}`, jobId, alerts: st.alerts });
+      onStatus({ phase: 'run', text: `job ${jobId}: ${JOB_STATE[js] ?? st.label} · ${SUB_STATE[jsub] ?? st.subLabel}${cut}${alert}`, jobId, alerts: st.alerts, state: st.state, sub: st.sub, jobState: js || 0, jobSub: jsub || 0, known: !!info, cutDone: Number(info?.['cutting-progress']) || 0 });
 
       if (st.state === 60 && st.alerts.some((c) => !(c in ALERTS))) throw new Error(`printer error: ${describeAlerts(st.alerts)}`);
       if (js === 8 || js === 7) throw new Error(`job ${jobId} ${JOB_STATE[js]}`);

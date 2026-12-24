@@ -462,6 +462,8 @@ export interface StationReport {
   nextBeat?: number;
   /** what the printer says about its ribbon and paper */
   supplies?: string;
+  /** the unattended station can't print until someone does this (the booth screen says "back in a minute") */
+  pause?: string | null;
 }
 let stationTable: Promise<unknown> | null = null;
 const stationMem = () => {
