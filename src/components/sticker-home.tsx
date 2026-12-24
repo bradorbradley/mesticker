@@ -1323,7 +1323,7 @@ export function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => v
 
 // ---------------------------------------------------------------- the countdown while we draw them
 
-const LINES = ["The crew is warming up…", "Sketching your smile…", "Finding your best angle…", "Drawing you twelve ways at once…", "Mixing the colors…", "Adding the sparkle…", "The crew wants to meet you…", "Almost time for the big reveal…"];
+const LINES = ["The crew is warming up…", "Sketching your smile…", "Finding your best angle…", "Making twelve of you at once…", "Mixing the colors…", "Adding the sparkle…", "The crew wants to meet you…", "Almost time for the big reveal…"];
 
 function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack, onRetry }: {
   k: string; making: Making; account: boolean; mustSave?: boolean; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; onBack: () => void; onRetry?: () => void;
@@ -1380,7 +1380,7 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
           </div>
         ) : !account && !saved ? (
           <section className="ms-card mt-5 p-4">
-            <h2 className={cn(DISPLAY, "text-[21px] leading-tight")}>{mustSave ? (ready ? "Add your name and email to see it" : "While we draw you: who's it for?") : "Add your name to put it on your sheet"}</h2>
+            <h2 className={cn(DISPLAY, "text-[21px] leading-tight")}>{mustSave ? (ready ? "Add your name and email to see it" : "While we make you: who's it for?") : "Add your name to put it on your sheet"}</h2>
             <p className="mt-1 text-[14px] leading-snug text-ink-soft">{mustSave ? "Your name goes on top of your sheet, and your email keeps your stickers saved." : "And your email so we can save your stickers and send your order."}</p>
             <GoogleButton k={k} className="mt-3" />
             <div className="my-2 text-center text-[13px] font-semibold text-ink-soft">or type it in</div>
@@ -1426,8 +1426,8 @@ function NameEdit({ name, onChange }: { name: string; onChange?: (t: string) => 
   );
 }
 
-/** Their photo in a spinning rainbow ring, with cartoon characters (invented people, our style previews) dancing around it like the booth's hosts, and sticker shapes in between. */
-const DANCERS = ["/styles/dancer-default.webp", "/styles/dancer-chibi.webp", "/styles/dancer-yellow.webp", "/styles/dancer-retro.webp"];
+/** Their photo in a spinning rainbow ring, with cartoon characters (invented people, the home page's cast) dancing around it like the booth's hosts, and sticker shapes in between. */
+const DANCERS = ["/home/c-astro.webp", "/home/c-duo-wave.webp", "/home/c-rock.webp", "/home/c-sofia-fly.webp"];
 function Orbit({ photo }: { photo: string | null }) {
   const shapes = [Star, Heart, Sparkle, Note];
   const ring: ({ kind: "dancer"; src: string } | { kind: "shape"; S: typeof Star })[] = DANCERS.flatMap((src, i) => [{ kind: "dancer" as const, src }, { kind: "shape" as const, S: shapes[i] }]);
@@ -1596,7 +1596,7 @@ function DraftCard({ v }: { v: HomeSheet }) {
   return (
     <div className="relative h-full w-full overflow-hidden rounded-[22px] bg-white p-[5%] shadow-lift">
       <motion.div className="absolute inset-0 bg-gradient-to-r from-transparent via-blush/70 to-transparent" animate={{ x: ["-100%", "100%"] }} transition={{ duration: 1.6, repeat: Infinity, ease: "linear" }} />
-      <p className={cn(DISPLAY, "relative text-center text-[19px] text-ink")}>{done >= 12 ? "Laying it out…" : `Drawing ${done}/12…`}</p>
+      <p className={cn(DISPLAY, "relative text-center text-[19px] text-ink")}>{done >= 12 ? "Laying it out…" : `Making ${done}/12…`}</p>
       <div className="relative mt-[4%] grid grid-cols-3 grid-rows-4 gap-[3%]" style={{ height: "86%" }}>
         {all.map((u, i) => (
           <div key={i} className="flex items-center justify-center">
@@ -1777,7 +1777,7 @@ function SheetBuilding({ sheet, name, phase, error, weak, onRetry }: { sheet: Ho
             <div className="mx-auto h-4 w-52 overflow-hidden rounded-full border-[2.5px] border-ink bg-white">
               <motion.div className="h-full rounded-full bg-pop" animate={{ width: `${phase === "finishing" ? 100 : Math.round((done / 12) * 92)}%` }} transition={{ duration: 0.6 }} />
             </div>
-            <p className="mt-2 text-[15px] font-bold text-ink">{weak ? WEAK : phase === "finishing" ? "Putting your sheet together…" : `Drawing sticker ${Math.min(12, done + 1)} of 12…`}</p>
+            <p className="mt-2 text-[15px] font-bold text-ink">{weak ? WEAK : phase === "finishing" ? "Putting your sheet together…" : `Making sticker ${Math.min(12, done + 1)} of 12…`}</p>
           </>
         )}
       </div>
