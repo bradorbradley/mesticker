@@ -21,6 +21,9 @@ const TABS = [
 type Tab = (typeof TABS)[number]["id"];
 const tabFrom = (url: string): Tab => TABS.find((t) => t.id === new URL(url, location.origin).searchParams.get("tab"))?.id ?? "now";
 
+// eslint-disable-next-line @next/next/no-img-element
+const Wordmark = ({ className }: { className: string }) => <img src="/admin/wordmark.webp" alt="MeSticker" width={420} height={152} className={cn("h-auto", className)} />;
+
 export type Act = (body: { on: "order" | "mail"; id: string; action: string; nothingCameOut?: boolean; confirmed?: boolean }) => Promise<boolean>;
 export type Open = { kind: "order" | "mail" | "tray"; id: string } | null;
 
@@ -102,34 +105,34 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
 
   const nav = (side: boolean) =>
     TABS.map(({ id, name, Icon }) => (
-      <button key={id} onClick={() => go(id)} aria-current={tab === id ? "page" : undefined} className={cn("relative flex items-center justify-center rounded-full font-extrabold outline-none transition focus-visible:ring-4 focus-visible:ring-[#C2185B]/40", side ? "h-12 justify-start gap-3 px-4 text-[16px]" : "h-[52px] flex-1 flex-col gap-0.5 text-[12px]", tab === id ? (side ? "bg-[#1E1B2E] text-white" : "bg-white text-[#1E1B2E]") : side ? "text-[#4A4560] hover:bg-black/[0.04]" : "text-white/75")}>
-        <Icon size={side ? 20 : 19} strokeWidth={2.4} />
+      <button key={id} onClick={() => go(id)} aria-current={tab === id ? "page" : undefined} className={cn("relative flex items-center justify-center rounded-[20px] font-bold", side ? "h-12 justify-start gap-3 px-4 text-[16px]" : "h-[52px] min-w-0 flex-1 flex-col gap-1 text-[13px] leading-none", tab === id ? "bg-[color:var(--pop-pink)] text-[color:var(--paper)]" : cn("text-[color:var(--ink-soft)]", side && "hover:bg-[color:var(--blush)]"))}>
+        <Icon size={side ? 20 : 19} strokeWidth={2.2} />
         {name}
-        {id === "queue" && badge > 0 && <span className={cn("flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C2185B] px-1.5 text-[12px] font-extrabold text-white", side ? "ml-auto" : "absolute right-[calc(50%-26px)] top-0.5")}>{badge}</span>}
+        {id === "queue" && badge > 0 && <span className={cn("flex h-5 min-w-5 items-center justify-center rounded-full bg-[color:var(--sunshine)] px-1.5 text-[13px] text-[color:var(--ink)]", side ? "ml-auto" : "absolute right-[calc(50%-26px)] top-0.5")}>{badge}</span>}
       </button>
     ));
 
   return (
-    <div className="ph-no-capture min-h-dvh bg-[#FFF7EC] text-[#1E1B2E] lg:flex">
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-1 border-r border-black/[0.05] p-5 lg:flex">
-        <p className="mb-6 px-4 font-display text-[25px] font-bold tracking-tight text-[#C2185B]">mesticker</p>
+    <div className="ms-admin ph-no-capture min-h-dvh lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-1 border-r border-[color:var(--hairline)] p-5 lg:flex">
+        <Wordmark className="mb-6 ml-2 w-[150px]" />
         <nav className="flex flex-col gap-1">{nav(true)}</nav>
       </aside>
       <main className="mx-auto w-full max-w-md px-4 pb-32 pt-[max(14px,env(safe-area-inset-top))] lg:max-w-5xl lg:px-10 lg:pb-12 lg:pt-10">
-        <p className="mb-3 px-1 font-display text-[23px] font-bold tracking-tight text-[#C2185B] lg:hidden">mesticker</p>
-        {lost && <p role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-[#FFF0CC] px-4 py-3 text-[15px] font-bold text-[#7A4B00]"><WifiOff size={18} className="shrink-0" /> {lost}</p>}
+        <Wordmark className="mb-4 w-[118px] lg:hidden" />
+        {lost && <p role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-[color:var(--sunshine)] px-4 py-3 text-[15px] font-bold "><WifiOff size={18} className="shrink-0" /> {lost}</p>}
         {tab === "now" && <Now head={head} station={live} queue={queue} now={now} onOpen={setOpen} act={act} goQueue={() => go("queue")} />}
         {tab === "queue" && <Queue queue={queue} now={now} onOpen={setOpen} act={act} />}
         {tab === "numbers" && <Numbers />}
         {tab === "alerts" && <Alerts email={email} logOut={logOut} />}
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-30 px-4 pb-[max(14px,env(safe-area-inset-bottom))] lg:hidden">
-        <div className="mx-auto flex max-w-[400px] rounded-full bg-[#1E1B2E]/95 p-1.5 shadow-[0_12px_32px_rgba(30,27,46,0.35)] backdrop-blur-md">{nav(false)}</div>
+        <div className="mx-auto flex max-w-[400px] gap-1 rounded-[26px] bg-[color:var(--paper)] p-[5px] [box-shadow:var(--shadow-card)]">{nav(false)}</div>
       </nav>
       {open?.kind === "order" && order && <OrderPanel order={order} now={now} act={act} onClose={() => setOpen(null)} onTray={() => setOpen({ kind: "tray", id: order.id })} />}
       {open?.kind === "tray" && order && <TrayQuestion order={order} act={act} onClose={() => setOpen(null)} />}
       {mail && <MailPanel mail={mail} act={act} onClose={() => setOpen(null)} />}
-      {toast && <p role="alert" popover="manual" ref={(el) => { if (el && !el.matches(":popover-open")) el.showPopover(); }} className="fixed inset-x-4 bottom-28 top-auto m-auto max-w-md rounded-2xl bg-[#1E1B2E] px-5 py-3.5 text-center text-[15px] font-bold text-white shadow-xl lg:bottom-8">{toast}</p>}
+      {toast && <p role="alert" popover="manual" ref={(el) => { if (el && !el.matches(":popover-open")) el.showPopover(); }} className="fixed inset-x-4 bottom-28 top-auto m-auto max-w-md rounded-2xl bg-[color:var(--ink)] px-5 py-3.5 text-center text-[15px] font-bold text-[color:var(--paper)] shadow-xl lg:bottom-8">{toast}</p>}
     </div>
   );
 }

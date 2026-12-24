@@ -136,6 +136,7 @@ npm run lint         # ESLint
 - `get_sheet {id}` → sheet image, print frame, original photo(s), main sticker, every sticker URL in reading order (from the laid-out items, else hero+poses), title, style/theme, versions, page link.
 
 ### Owner admin (/admin) — `src/app/admin`, `src/components/admin/*`, `src/lib/admin/*`, `/api/admin/*`
+- Look: the brand kit's quiet "Fresh peel" mood, scoped to `.ms-admin` (`src/app/admin/admin.css`: tokens, fonts, buttons, badges; pictures in `public/admin/`). One pink `main` button per screen, the rest `second` / `row`; a status is always an icon and a word (`Badge`).
 - Phone-first app for the owner: **Now** (one big status, failed prints, what's printing, paper and ribbon), **Queue** (booth + mail orders in one list; tap a row for actions), **Numbers**, **Alerts**. Separate from /booth/admin (the print page) and /booth/mail, which work as before.
 - Login: Google + an allowlist (`gate.ts`: `ADMIN_EMAILS`, else `OWNER_EMAIL`, else `LEGAL.email`; fails closed). Every `/api/admin/*` route starts with `denied(req)`; POSTs must be same-origin JSON.
 - Never print twice by accident: `rules.ts` `refuse()` runs on the server. A failure that may have come out (`mayHaveComeOut`) needs the owner's answer to "Did it come out?"; every status change is one conditional UPDATE, so double taps do nothing. Mail orders print through the `/api/me/mail` code.

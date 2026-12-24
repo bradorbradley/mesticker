@@ -8,7 +8,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   let m = {};
   try { m = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(m.title || "MeSticker", { body: m.body || "", tag: m.tag || "mesticker", renotify: true, icon: "/booth/icon-192.png", data: { url: m.url || "/admin" } }));
+  e.waitUntil(self.registration.showNotification(m.title || "MeSticker", { body: m.body || "", tag: m.tag || "mesticker", renotify: true, icon: "/admin/icon-192.png", data: { url: m.url || "/admin" } }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

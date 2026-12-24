@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { ImageIcon, Loader2, X } from "lucide-react";
+import { Check, CircleAlert, Clock, ImageIcon, Loader2, X } from "lucide-react";
 import SmartImage from "@/components/smart-image";
 import { cn } from "@/lib/utils";
 
@@ -30,35 +30,38 @@ export async function call<T>(url: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
-const LOOKS = {
-  main: "bg-[#C2185B] text-white",
-  dark: "bg-[#1E1B2E] text-white",
-  soft: "bg-[#F4F0FA] text-[#1E1B2E]",
-  danger: "bg-[#FDECEC] text-[#B3261E]",
-};
+/** One "main" per screen, everything else is quieter (brand kit). "row" is the small one inside a list. */
+const LOOKS = { main: "ms-btn px-5", second: "ms-btn2 px-5", stop: "ms-btn2 ms-stop px-5", row: "ms-pill px-4" };
 export function Button({ look = "main", busy, className, children, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof LOOKS; busy?: boolean }) {
   return (
-    <button {...p} disabled={p.disabled || busy} className={cn("flex h-12 items-center justify-center gap-2 rounded-full px-5 text-[16px] font-extrabold outline-none transition focus-visible:ring-4 focus-visible:ring-[#C2185B]/30 active:scale-[0.98] disabled:opacity-60", LOOKS[look], className)}>
+    <button {...p} disabled={p.disabled || busy} aria-busy={busy || undefined} className={cn("relative flex items-center justify-center gap-2 transition-transform duration-100", LOOKS[look], className)}>
       {busy ? <Loader2 size={18} className="animate-spin" aria-label="Working" /> : children}
     </button>
   );
 }
 
-export const Card = ({ className, ...p }: React.HTMLAttributes<HTMLElement>) => <section {...p} className={cn("rounded-[26px] bg-white p-5 shadow-[0_2px_14px_rgba(30,27,46,0.06)]", className)} />;
+const MARKS = { ok: Check, wait: Clock, problem: CircleAlert };
+/** A status is always an icon and a word, never colour alone. */
+export function Badge({ is, children }: { is: keyof typeof MARKS; children: React.ReactNode }) {
+  const Icon = MARKS[is];
+  return <span className={cn("ms-badge", is)}><Icon size={14} strokeWidth={2.6} aria-hidden="true" />{children}</span>;
+}
+
+export const Card = ({ className, ...p }: React.HTMLAttributes<HTMLElement>) => <section {...p} className={cn("rounded-3xl bg-[color:var(--paper)] p-5 [box-shadow:var(--shadow-card)]", className)} />;
 export const Title = ({ children, n }: { children: React.ReactNode; n?: number }) => (
-  <h2 className="mb-2.5 flex items-baseline gap-2 px-1 font-display text-[19px] font-semibold">
+  <h2 className="mb-2.5 flex items-baseline gap-2 px-1 font-display text-[19px] font-extrabold">
     {children}
-    {n != null && <span className="text-[15px] font-medium text-[#6B6580]">{n}</span>}
+    {n != null && <span className="text-[15px] font-medium text-[color:var(--ink-soft)]">{n}</span>}
   </h2>
 );
 
 export const Pic = ({ src, className, w = 320 }: { src: string | null; className?: string; w?: 320 | 480 | 800 }) =>
-  src ? <SmartImage src={src} w={w} className={cn("shrink-0 overflow-hidden rounded-xl bg-[#F8F5FC]", className)} /> : <span className={cn("flex shrink-0 items-center justify-center rounded-xl bg-[#F4F0FA] text-[#A79FBC]", className)}><ImageIcon size={20} /></span>;
+  src ? <SmartImage src={src} w={w} className={cn("shrink-0 overflow-hidden rounded-xl bg-[color:var(--liner)]", className)} /> : <span className={cn("flex shrink-0 items-center justify-center rounded-xl bg-[color:var(--liner)] text-[color:var(--cut-line)]", className)}><ImageIcon size={20} /></span>;
 
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={cn("relative h-8 w-[52px] shrink-0 rounded-full outline-none transition-colors focus-visible:ring-4 focus-visible:ring-[#C2185B]/30", on ? "bg-[#2E7D4F]" : "bg-[#D5CFE0]")}>
-      <span className={cn("absolute left-1 top-1 h-6 w-6 rounded-full bg-white shadow transition-transform", on && "translate-x-5")} />
+    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={cn("relative h-8 w-[52px] shrink-0 rounded-full transition-colors", on ? "bg-[color:var(--status-ok)]" : "bg-[color:var(--cut-line)]")}>
+      <span className={cn("absolute left-1 top-1 h-6 w-6 rounded-full bg-[color:var(--paper)] shadow transition-transform", on && "translate-x-5")} />
     </button>
   );
 }
@@ -77,12 +80,12 @@ export function Panel({ title, onClose, children }: { title: string; onClose: ()
       aria-label={title}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="ph-no-capture mx-auto mb-0 mt-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[30px] bg-white p-0 font-body text-[#1E1B2E] shadow-2xl backdrop:bg-[#1E1B2E]/45 sm:mb-auto sm:rounded-[30px]"
+      className="ph-no-capture mx-auto mb-0 mt-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-[color:var(--paper)] p-0 font-body text-[color:var(--ink)] shadow-2xl backdrop:bg-[#3a0a1e]/45 sm:mb-auto sm:rounded-3xl"
     >
       <div className="p-5 pb-[max(20px,env(safe-area-inset-bottom))]">
         <div className="mb-3 flex items-start justify-between gap-3">
-          <h2 className="pt-1 font-display text-[23px] font-bold leading-tight">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F4F0FA]"><X size={19} /></button>
+          <h2 className="pt-1 font-display text-[23px] font-extrabold leading-tight">{title}</h2>
+          <button onClick={onClose} aria-label="Close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--liner)]"><X size={19} /></button>
         </div>
         {children}
       </div>

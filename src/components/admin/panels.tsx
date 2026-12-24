@@ -23,8 +23,8 @@ const Confirm = ({ text, yes, busy, onYes, onNo, danger }: { text: string; yes: 
   <div className="mt-5">
     <p className="mb-3 text-[17px] font-bold leading-snug">{text}</p>
     <div className="grid gap-2.5">
-      <Button look={danger ? "danger" : "main"} busy={busy} onClick={onYes}>{yes}</Button>
-      <Button look="soft" disabled={busy} onClick={onNo}>Never mind</Button>
+      <Button look={danger ? "stop" : "main"} busy={busy} onClick={onYes}>{yes}</Button>
+      <Button look="second" disabled={busy} onClick={onNo}>Never mind</Button>
     </div>
   </div>
 );
@@ -37,10 +37,10 @@ export function TrayQuestion({ order: o, act, onClose }: { order: AdminOrder; ac
     <Panel title={many ? `Did all ${o.sheets} sheets come out?` : "Did it come out?"} onClose={onClose}>
       <div className="flex items-center gap-4">
         <Pic src={o.preview} w={480} className="h-36 w-[100px] rounded-2xl" />
-        <p className="text-[17px] leading-snug">Look in the printer&apos;s tray for {o.name ? <b>{o.name}</b> : "this one"}.{many && <span className="mt-2 block text-[15px] text-[#4A4560]">If some are missing, it may print all {o.sheets} again.</span>}</p>
+        <p className="text-[17px] leading-snug">Look in the printer&apos;s tray for {o.name ? <b>{o.name}</b> : "this one"}.{many && <span className="mt-2 block text-[15px] text-[color:var(--ink-soft)]">If some are missing, it may print all {o.sheets} again.</span>}</p>
       </div>
       <div className="mt-5 grid gap-2.5">
-        <Button look="dark" busy={busy === "cameOut"} disabled={!!busy} onClick={() => run("cameOut")}>{many ? `Yes, all ${o.sheets}` : "Yes, it's there"}</Button>
+        <Button look="second" busy={busy === "cameOut"} disabled={!!busy} onClick={() => run("cameOut")}>{many ? `Yes, all ${o.sheets}` : "Yes, it's there"}</Button>
         <Button busy={busy === "retry"} disabled={!!busy} onClick={() => run("retry", { nothingCameOut: true })}>No, print it again</Button>
       </div>
     </Panel>
@@ -59,7 +59,7 @@ export function OrderPanel({ order: o, now, act, onClose, onTray }: { order: Adm
     <Panel title={o.name ?? "No name"} onClose={onClose}>
       <div className="flex items-center gap-4">
         <Pic src={o.preview} w={480} className="h-44 w-[122px] rounded-2xl" />
-        <p className="text-[17px] leading-relaxed">{plural(o.sheets, "sheet")}<br />{from}<br />{state}{o.status === "failed" && <><br /><span className="text-[#6B6580]">{ago(o.doneAt ?? o.createdAt, now)}</span></>}</p>
+        <p className="text-[17px] leading-relaxed">{plural(o.sheets, "sheet")}<br />{from}<br />{state}{o.status === "failed" && <><br /><span className="text-[color:var(--ink-soft)]">{ago(o.doneAt ?? o.createdAt, now)}</span></>}</p>
       </div>
       {sure === "cancel" ? (
         <Confirm danger yes="Yes, cancel it" text={`${o.status === "printing" ? "The sheet on the printer still finishes." : "It won't print."}${o.pay === "card" ? " This doesn't give their money back." : ""}`} busy={busy === "cancel"} onYes={() => run("cancel", { confirmed: true })} onNo={() => setSure(null)} />
@@ -69,9 +69,9 @@ export function OrderPanel({ order: o, now, act, onClose, onTray }: { order: Adm
         <div className="mt-5 grid gap-2.5">
           {o.status === "queued" && o.pay !== "unpaid" && <Button busy={busy === "front"} disabled={!!busy} onClick={() => run("front")}>Print this one next</Button>}
           {o.status === "failed" && o.pay !== "unpaid" && <Button busy={busy === "retry"} disabled={!!busy} onClick={() => (mayHaveComeOut(o) ? onTray() : run("retry"))}>Print again</Button>}
-          {needsDecision(o) && <Button look="soft" busy={busy === "skip"} disabled={!!busy} onClick={() => run("skip")}>Skip</Button>}
-          {o.status === "done" && <Button look="soft" onClick={() => setSure("reprint")}>Print another copy</Button>}
-          {(o.status === "queued" || o.status === "printing") && <Button look="danger" disabled={!!busy} onClick={() => setSure("cancel")}>Cancel this order</Button>}
+          {needsDecision(o) && <Button look="second" busy={busy === "skip"} disabled={!!busy} onClick={() => run("skip")}>Skip</Button>}
+          {o.status === "done" && <Button look="second" onClick={() => setSure("reprint")}>Print another copy</Button>}
+          {(o.status === "queued" || o.status === "printing") && <Button look="stop" disabled={!!busy} onClick={() => setSure("cancel")}>Cancel this order</Button>}
         </div>
       )}
     </Panel>
@@ -93,19 +93,19 @@ export function MailPanel({ mail: m, act, onClose }: { mail: AdminMail; act: Act
           </figure>
         ))}
       </div>
-      <button onClick={copy} disabled={!m.address.length} className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl bg-[#F8F5FC] p-4 text-left outline-none focus-visible:ring-4 focus-visible:ring-[#C2185B]/30">
+      <button onClick={copy} disabled={!m.address.length} className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl bg-[color:var(--liner)] p-4 text-left">
         <span className="whitespace-pre-line text-[17px] font-bold leading-snug">{m.address.join("\n") || "No address"}</span>
-        {m.address.length > 0 && <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-extrabold text-[#C2185B]">{copied ? <><Check size={17} /> Copied</> : <><Copy size={17} /> Copy</>}</span>}
+        {m.address.length > 0 && <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-extrabold text-[color:var(--pop-pink)]">{copied ? <><Check size={17} /> Copied</> : <><Copy size={17} /> Copy</>}</span>}
       </button>
-      {m.email && <a href={`mailto:${m.email}`} className="mt-3 block truncate px-1 text-[15px] font-bold text-[#4A4560] underline underline-offset-2">{m.email}</a>}
+      {m.email && <a href={`mailto:${m.email}`} className="mt-3 block truncate px-1 text-[15px] font-bold text-[color:var(--ink-soft)] underline underline-offset-2">{m.email}</a>}
       {sure === "printAgain" ? (
         <Confirm yes={`Print ${plural(m.sheets, "sheet")}`} text="You already sent this one. This prints another copy." busy={busy === "printAgain"} onYes={() => run("printAgain", { confirmed: true })} onNo={() => setSure(null)} />
       ) : (
         <div className="mt-5 grid gap-2.5">
           {m.status === "paid" && <Button busy={busy === "print"} disabled={!!busy} onClick={() => run("print")}>Print</Button>}
           {m.status === "printing" && <Button busy={busy === "shipped"} disabled={!!busy} onClick={() => run("shipped")}>I shipped it</Button>}
-          {m.status === "printing" && <Button look="soft" disabled={!!busy} onClick={() => setSure("printAgain")}>Print another copy</Button>}
-          {m.status !== "paid" && <Button look="soft" busy={busy === "undo"} disabled={!!busy} onClick={() => run("undo")}>Move back to print</Button>}
+          {m.status === "printing" && <Button look="second" disabled={!!busy} onClick={() => setSure("printAgain")}>Print another copy</Button>}
+          {m.status !== "paid" && <Button look="second" busy={busy === "undo"} disabled={!!busy} onClick={() => run("undo")}>Move back to print</Button>}
         </div>
       )}
     </Panel>

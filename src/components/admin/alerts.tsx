@@ -91,45 +91,45 @@ export default function Alerts({ email, logOut }: { email: string; logOut: () =>
     });
   };
 
-  if (!st) return note ? <Card className="text-[17px]">{note.text}</Card> : <div className="h-72 animate-pulse rounded-[30px] bg-black/[0.05]" aria-label="Loading" />;
+  if (!st) return note ? <Card className="text-[17px]">{note.text}</Card> : <div className="h-72 animate-pulse rounded-3xl bg-[color:var(--blush)]" aria-label="Loading" />;
   const { settings } = st;
   const q = settings.quiet;
   const setQuiet = (p: Partial<typeof q>) => save({ ...settings, quiet: { ...q, ...p, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
   const others = st.phones.filter((p) => p.endpoint !== mine);
   const hours = (label: string, v: number, set: (h: number) => void) => (
-    <label className="flex-1 text-[15px] text-[#4A4560]">{label}
-      <select value={v} onChange={(e) => set(Number(e.target.value))} className="mt-1 h-12 w-full rounded-2xl bg-[#F4F0FA] px-3 text-[17px] font-bold text-[#1E1B2E]">{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourName(h)}</option>)}</select>
+    <label className="flex-1 text-[15px] text-[color:var(--ink-soft)]">{label}
+      <select value={v} onChange={(e) => set(Number(e.target.value))} className="mt-1 h-12 w-full rounded-[18px] border-2 border-dashed border-[color:var(--cut-line)] bg-[color:var(--paper)] px-3 text-[17px] font-bold text-[color:var(--ink)]">{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourName(h)}</option>)}</select>
     </label>
   );
 
   return (
     <>
-      <h1 className="mb-5 px-1 font-display text-[32px] font-bold leading-none">Alerts</h1>
+      <h1 className="mb-5 px-1 font-display text-[32px] font-extrabold leading-none">Alerts</h1>
       <div className="grid items-start gap-5 lg:grid-cols-2 lg:gap-8">
         <div className="grid gap-5">
           <Card className="p-6">
-            {here === "checking" && <div className="h-28 animate-pulse rounded-2xl bg-black/[0.05]" />}
+            {here === "checking" && <div className="h-28 animate-pulse rounded-2xl bg-[color:var(--blush)]" />}
             {here === "home" && (
               <>
-                <h2 className="font-display text-[23px] font-bold leading-tight">Put this on your home screen first</h2>
+                <h2 className="font-display text-[23px] font-extrabold leading-tight">Put this on your home screen first</h2>
                 <p className="mt-1.5 text-[16px] leading-snug">iPhones only send alerts from there.</p>
                 <ol className="mt-4 grid gap-3 text-[17px] font-bold">
-                  <li className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F4F0FA]"><Share size={21} /></span>Tap Share in Safari</li>
-                  <li className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F4F0FA]"><SquarePlus size={21} /></span>Tap Add to Home Screen</li>
-                  <li className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F4F0FA]"><Smartphone size={21} /></span>Open MeSticker from there and come back to Alerts</li>
+                  <li className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--liner)]"><Share size={21} /></span>Tap Share in Safari</li>
+                  <li className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--liner)]"><SquarePlus size={21} /></span>Tap Add to Home Screen</li>
+                  <li className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--liner)]"><Smartphone size={21} /></span>Open MeSticker from there and come back to Alerts</li>
                 </ol>
               </>
             )}
             {here === "no" && <p className="text-[17px] leading-snug">{st.publicKey ? "This browser can't get alerts. Try your phone." : "Alerts need the site's login secret, and it isn't set here."}</p>}
-            {here === "blocked" && <><h2 className="font-display text-[23px] font-bold leading-tight">Alerts are blocked</h2><p className="mt-1.5 text-[16px] leading-snug">Allow notifications for MeSticker in your phone&apos;s settings, then open this page again.</p></>}
-            {here === "off" && <><h2 className="font-display text-[23px] font-bold leading-tight">Get told on this phone</h2><p className="mb-5 mt-1.5 text-[16px] leading-snug">A buzz when the printer or an order needs you.</p><Button className="w-full" busy={busy === "on"} onClick={turnOn}>Turn on alerts</Button></>}
-            {here === "on" && <><h2 className="flex items-center gap-2.5 font-display text-[23px] font-bold leading-tight"><BellRing size={23} className="text-[#2E7D4F]" /> On for this {/Mac|Windows|Browser/.test(deviceName()) ? "computer" : "phone"}</h2><div className="mt-5 flex gap-2.5"><Button className="flex-1" busy={busy === "test"} onClick={() => run("test", async () => { await call("/api/admin/alerts", { action: "test", endpoint: mine }); return "Sent. It should show up in a few seconds."; })}>Send me a test</Button><Button look="soft" busy={busy === "off"} onClick={() => turnOff(mine!)}>Turn off</Button></div></>}
-            {note && <p role="status" className={`mt-4 text-[15px] font-bold leading-snug ${note.ok ? "text-[#2E7D4F]" : "text-[#A3121F]"}`}>{note.text}</p>}
+            {here === "blocked" && <><h2 className="font-display text-[23px] font-extrabold leading-tight">Alerts are blocked</h2><p className="mt-1.5 text-[16px] leading-snug">Allow notifications for MeSticker in your phone&apos;s settings, then open this page again.</p></>}
+            {here === "off" && <><h2 className="font-display text-[23px] font-extrabold leading-tight">Get told on this phone</h2><p className="mb-5 mt-1.5 text-[16px] leading-snug">A buzz when the printer or an order needs you.</p><Button className="w-full" busy={busy === "on"} onClick={turnOn}>Turn on alerts</Button></>}
+            {here === "on" && <><h2 className="flex items-center gap-2.5 font-display text-[23px] font-extrabold leading-tight"><BellRing size={23} className="text-[color:var(--status-ok)]" /> On for this {/Mac|Windows|Browser/.test(deviceName()) ? "computer" : "phone"}</h2><div className="mt-5 flex gap-2.5"><Button className="flex-1" busy={busy === "test"} onClick={() => run("test", async () => { await call("/api/admin/alerts", { action: "test", endpoint: mine }); return "Sent. It should show up in a few seconds."; })}>Send me a test</Button><Button look="second" busy={busy === "off"} onClick={() => turnOff(mine!)}>Turn off</Button></div></>}
+            {note && <p role="status" className={`mt-4 text-[15px] font-bold leading-snug ${note.ok ? "text-[color:var(--status-ok)]" : "text-[color:var(--status-problem)]"}`}>{note.text}</p>}
           </Card>
           {others.length > 0 && (
             <div>
               <Title>Also on</Title>
-              <Card className="grid gap-3">{others.map((p) => <div key={p.endpoint} className="flex items-center justify-between"><b className="text-[17px]">{p.name}</b><Button look="soft" className="h-10 px-4 text-[15px]" onClick={() => turnOff(p.endpoint)}>Remove</Button></div>)}</Card>
+              <Card className="grid gap-3">{others.map((p) => <div key={p.endpoint} className="flex items-center justify-between"><b className="text-[17px]">{p.name}</b><Button look="row" onClick={() => turnOff(p.endpoint)}>Remove</Button></div>)}</Card>
             </div>
           )}
         </div>
@@ -139,7 +139,7 @@ export default function Alerts({ email, logOut }: { email: string; logOut: () =>
             <Card className="grid gap-4">
               {KINDS.map((k) => (
                 <div key={k.id} className="flex items-center justify-between gap-4">
-                  <p className="text-[17px] leading-snug"><b>{k.name}</b><span className="block text-[15px] text-[#6B6580]">{k.more}</span></p>
+                  <p className="text-[17px] leading-snug"><b>{k.name}</b><span className="block text-[15px] text-[color:var(--ink-soft)]">{k.more}</span></p>
                   <Switch label={k.name} on={settings.kinds[k.id]} onChange={(v) => save({ ...settings, kinds: { ...settings.kinds, [k.id]: v } })} />
                 </div>
               ))}
@@ -147,14 +147,14 @@ export default function Alerts({ email, logOut }: { email: string; logOut: () =>
           </div>
           <Card>
             <div className="flex items-center justify-between gap-4">
-              <p className="text-[17px] leading-snug"><b>Quiet hours</b><span className="block text-[15px] text-[#6B6580]">{q.on ? "Emails still come." : "No buzzing at night"}</span></p>
+              <p className="text-[17px] leading-snug"><b>Quiet hours</b><span className="block text-[15px] text-[color:var(--ink-soft)]">{q.on ? "Emails still come." : "No buzzing at night"}</span></p>
               <Switch label="Quiet hours" on={q.on} onChange={(on) => setQuiet({ on })} />
             </div>
             {q.on && <div className="mt-4 flex gap-3">{hours("From", q.from, (from) => setQuiet({ from }))}{hours("Until", q.to, (to) => setQuiet({ to }))}</div>}
           </Card>
           <form action={logOut} className="flex items-center justify-between gap-3 px-1">
-            <span className="min-w-0 truncate text-[15px] text-[#4A4560]">{email}</span>
-            <button className="shrink-0 py-2 text-[15px] font-extrabold text-[#C2185B]">Sign out</button>
+            <span className="min-w-0 truncate text-[15px] text-[color:var(--ink-soft)]">{email}</span>
+            <button className="shrink-0 py-2 text-[15px] font-extrabold text-[color:var(--pop-pink)]">Sign out</button>
           </form>
         </div>
       </div>
