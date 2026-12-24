@@ -123,6 +123,9 @@ function usePay({ k, cart, amount, onPaid, busy, setBusy, setErr }: Shared) {
   };
 }
 
+/** Elsewhere Stripe's Apple Pay button only shows a QR code to scan with an iPhone, and takes Link's place. */
+const onApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+
 function Wallets({ onReady, ...p }: Shared & { onReady: (any: boolean) => void }) {
   const pay = usePay(p);
   const onExpress = async (e: StripeExpressCheckoutElementConfirmEvent) => {
@@ -150,7 +153,7 @@ function Wallets({ onReady, ...p }: Shared & { onReady: (any: boolean) => void }
         onReady(any);
       }}
       onLoadError={() => onReady(false)}
-      options={{ buttonType: { applePay: "buy", googlePay: "buy" }, buttonHeight: 54, layout: { maxColumns: 1, maxRows: 2, overflow: "auto" }, paymentMethodOrder: ["apple_pay", "google_pay", "link"], paymentMethods: { applePay: "always", googlePay: "always", link: "auto", amazonPay: "never", paypal: "never" } }}
+      options={{ buttonType: { applePay: "buy", googlePay: "buy" }, buttonHeight: 54, layout: { maxColumns: 1, maxRows: 2, overflow: "auto" }, paymentMethodOrder: ["apple_pay", "google_pay", "link"], paymentMethods: { applePay: onApple() ? "always" : "never", googlePay: "auto", link: "auto", amazonPay: "never", paypal: "never" } }}
     />
   );
 }
