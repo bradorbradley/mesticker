@@ -123,7 +123,7 @@ export default function StyleGrid({
               maxLength={200}
             />
             {customError && (
-              <p className="text-xs text-red-500 mt-1">{customError}</p>
+              <p className="text-[13px] text-problem mt-1">{customError}</p>
             )}
             <motion.button
               whileTap={{ scale: 0.95 }}
@@ -192,7 +192,7 @@ export default function StyleGrid({
 
               {/* Name overlay */}
               <div className="absolute bottom-0 left-0 right-0 p-1.5 bg-gradient-to-t from-black/70 to-transparent">
-                <p className="text-white text-[11px] font-bold leading-tight drop-shadow-sm truncate">
+                <p className="text-white text-[13px] font-bold leading-tight drop-shadow-sm truncate">
                   {preset.name}
                 </p>
               </div>

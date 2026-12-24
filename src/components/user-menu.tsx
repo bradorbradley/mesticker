@@ -16,7 +16,7 @@ export default function UserMenu() {
       <Button
         variant="ghost"
         size="sm"
-        className="h-8 px-2 text-xs"
+        className="h-11 px-2 text-[14px]"
         onClick={() => signIn("google")}
       >
         <User size={14} className="mr-1" />

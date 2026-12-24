@@ -15,7 +15,7 @@ export default async function MyStickers({ params }: { params: Promise<{ token: 
   const creations = await creationsOf(guest.id);
   return (
     <main className="mx-auto min-h-dvh max-w-2xl px-5 py-8">
-      <h1 className="font-display text-3xl font-bold">{guest.name ? `${guest.name.split(" ")[0]}'s stickers` : "Your stickers"} ✨</h1>
+      <h1 className="font-display text-3xl font-extrabold">{guest.name ? `${guest.name.split(" ")[0]}'s stickers` : "Your stickers"} ✨</h1>
       <p className="mt-1 text-sm text-muted-foreground">Press and hold (or right-click) any image to save it.</p>
       {!creations.length && <p className="mt-8 text-muted-foreground">Your stickers are on their way. Check back in a few minutes.</p>}
       {creations.map((c) => {
@@ -56,7 +56,7 @@ export default async function MyStickers({ params }: { params: Promise<{ token: 
           </section>
         );
       })}
-      <p className="mt-12 text-xs text-muted-foreground">
+      <p className="mt-12 text-[13px] text-muted-foreground">
         Want these on a mug or shirt, or more stickers? <Link href="/" className="text-primary underline">mesticker.fun</Link>. To delete your photos and data, email {LEGAL.email}.
       </p>
     </main>

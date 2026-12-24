@@ -3,7 +3,7 @@ export default function GoogleButton({ k, label = "Continue with Google", classN
   return (
     <a
       href={`/api/me/google${k ? `?k=${encodeURIComponent(k)}` : ""}`}
-      className={`flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-[#E2DCEB] bg-white text-[16px] font-bold text-[#1E1B2E] shadow-sm active:scale-[0.99] ${className}`}
+      className={`ms-focus flex h-[50px] w-full items-center justify-center gap-2.5 rounded-[18px] border-2 border-hairline bg-white text-[16px] font-bold text-ink active:scale-[0.99] ${className}`}
     >
       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
         <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />

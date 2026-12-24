@@ -770,7 +770,7 @@ export default function Home() {
           ) : (
             <div className="w-9" />
           )}
-          <button onClick={() => { setShowLanding(true); handleNewSticker(); }} className="font-display text-xl font-bold gradient-text">
+          <button onClick={() => { setShowLanding(true); handleNewSticker(); }} className="font-display text-xl font-extrabold">
             MeSticker
           </button>
           <div className="flex items-center gap-1">
@@ -781,7 +781,7 @@ export default function Home() {
                 className="relative w-9 h-9 rounded-full glass-strong shadow-soft flex items-center justify-center"
               >
                 <ShoppingCart size={16} />
-                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-primary text-white text-[13px] font-bold flex items-center justify-center">
                   {cart.count}
                 </span>
               </motion.button>
@@ -812,15 +812,15 @@ export default function Home() {
                       </div>
                       <button
                         onClick={() => { setCapturedImage(null); setSelectedStyle(null); setGeneratedImage(null); setGenerateError(null); setStep("capture"); }}
-                        className="flex items-center gap-1 text-xs text-primary font-semibold hover:underline"
+                        className="flex items-center gap-1 text-[13px] text-primary font-semibold hover:underline"
                       >
                         <Camera size={12} /> New photo
                       </button>
                     </div>
                   )}
 
-                  <h2 className="font-display text-lg font-bold text-center">Tap a style to generate</h2>
-                  {generateError && <p className="text-sm text-red-500 text-center">{generateError}</p>}
+                  <h2 className="font-display text-lg font-extrabold text-center">Tap a style to generate</h2>
+                  {generateError && <p className="text-sm text-problem text-center">{generateError}</p>}
 
                   {limitReached ? (
                     <motion.div
@@ -830,7 +830,7 @@ export default function Home() {
                     >
                       <Lock size={28} className="mx-auto mb-2 text-primary" />
                       <p className="font-bold text-base">Order any sheet to keep creating</p>
-                      <p className="text-xs text-muted-foreground mt-2 mb-4">
+                      <p className="text-[13px] text-muted-foreground mt-2 mb-4">
                         You&apos;ve made your free creations. Order a sticker sheet of any
                         style you&apos;ve created and you&apos;ll unlock unlimited new styles
                         and generations forever.
@@ -847,7 +847,7 @@ export default function Home() {
                           <ShoppingCart size={14} /> Go order your sticker
                         </motion.button>
                       ) : (
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-[13px] text-muted-foreground">
                           Take a photo first, then we&apos;ll get you started.
                         </p>
                       )}
@@ -947,17 +947,17 @@ export default function Home() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-bold">Your sticker sheet</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-[13px] text-muted-foreground">
                           6 of this design per sheet · 5.83″ × 8.27″ kiss-cut
                         </p>
-                        <p className="text-[10px] text-green-600 font-semibold mt-0.5">
+                        <p className="text-[13px] text-ok font-semibold mt-0.5">
                           Free US shipping · 3–5 days
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between rounded-xl bg-muted/30 p-2">
-                      <span className="text-xs font-semibold text-muted-foreground ml-2">
+                      <span className="text-[13px] font-semibold text-muted-foreground ml-2">
                         Sheets
                       </span>
                       <div className="flex items-center gap-2">
@@ -986,13 +986,13 @@ export default function Home() {
                     </div>
 
                     <div className="flex items-baseline justify-between border-t border-border pt-3">
-                      <span className="text-xs text-muted-foreground">Total</span>
-                      <span className="font-display text-2xl font-bold gradient-text">
+                      <span className="text-[13px] text-muted-foreground">Total</span>
+                      <span className="font-display text-2xl font-extrabold">
                         {formatPrice(cart.totalCents)}
                       </span>
                     </div>
                     {sheetCount > 1 && (
-                      <p className="text-[10px] text-muted-foreground -mt-1 text-right">
+                      <p className="text-[13px] text-muted-foreground -mt-1 text-right">
                         {formatPrice(FIRST_SHEET_CENTS)} first · {formatPrice(ADDITIONAL_SHEET_CENTS)} each additional
                       </p>
                     )}
@@ -1033,7 +1033,7 @@ export default function Home() {
                   ) : clientSecret && paymentIntentId ? (
                     <div className="flex flex-col gap-2">
                       {paymentError && (
-                        <p className="text-xs text-red-500 text-center">{paymentError}</p>
+                        <p className="text-[13px] text-problem text-center">{paymentError}</p>
                       )}
                       <UnifiedCheckout
                         clientSecret={clientSecret}
@@ -1079,8 +1079,8 @@ export default function Home() {
             <motion.div key="variations" variants={pageVariants} initial="enter" animate="center" exit="exit" transition={{ duration: 0.3, ease: "easeOut" }}>
               <div className="flex flex-col gap-4">
                 <div className="text-center">
-                  <h2 className="font-display text-lg font-bold">More variations of you</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                  <h2 className="font-display text-lg font-extrabold">More variations of you</h2>
+                  <p className="text-[13px] text-muted-foreground mt-0.5">
                     Tap any sticker to add a sheet of that design
                   </p>
                 </div>
@@ -1088,10 +1088,10 @@ export default function Home() {
                 {/* 9-grid sticker pack with skeleton tiles */}
                 <div className="rounded-2xl border border-border bg-card/50 p-3">
                   <div className="flex items-center justify-between mb-2">
-                    <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                    <p className="text-[13px] font-bold text-muted-foreground">
                       Your sticker pack
                     </p>
-                    <span className="text-[10px] text-muted-foreground">
+                    <span className="text-[13px] text-muted-foreground">
                       {variations.filter((v) => v.image).length}/9 ready
                     </span>
                   </div>
@@ -1192,7 +1192,7 @@ export default function Home() {
                         <p className="text-sm font-bold truncate">
                           Variations Pack — {formatPrice(FIRST_SHEET_CENTS)}
                         </p>
-                        <p className="text-[11px] text-muted-foreground truncate">
+                        <p className="text-[13px] text-muted-foreground truncate">
                           {packError
                             ? "Couldn't build pack — tap to retry"
                             : !packSheet
@@ -1237,15 +1237,15 @@ export default function Home() {
                 ) : clientSecret && paymentIntentId ? (
                   <div className="rounded-2xl border border-border bg-card/50 p-3">
                     <div className="flex items-center justify-between mb-2">
-                      <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+                      <p className="text-[13px] font-bold text-muted-foreground flex items-center gap-1.5">
                         <Lock size={12} /> Pay {formatPrice(cart.totalCents)}
                       </p>
-                      <span className="text-[10px] text-muted-foreground">
+                      <span className="text-[13px] text-muted-foreground">
                         {cart.count} {cart.count === 1 ? "sheet" : "sheets"} · free US shipping
                       </span>
                     </div>
                     {paymentError && (
-                      <p className="text-xs text-red-500 text-center mb-2">{paymentError}</p>
+                      <p className="text-[13px] text-problem text-center mb-2">{paymentError}</p>
                     )}
                     <UnifiedCheckout
                       clientSecret={clientSecret}
@@ -1265,12 +1265,12 @@ export default function Home() {
                     />
                   </div>
                 ) : (
-                  <div className="w-full py-3 text-xs text-muted-foreground text-center">
+                  <div className="w-full py-3 text-[13px] text-muted-foreground text-center">
                     {paymentError || "Setting up checkout..."}
                   </div>
                 )}
                 {cart.count > 1 && !paymentComplete && (
-                  <p className="text-[10px] text-muted-foreground text-center -mt-2">
+                  <p className="text-[13px] text-muted-foreground text-center -mt-2">
                     {formatPrice(FIRST_SHEET_CENTS)} first sheet · {formatPrice(ADDITIONAL_SHEET_CENTS)} each additional
                   </p>
                 )}
@@ -1329,12 +1329,12 @@ export default function Home() {
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={item.thumbnail} alt="" className="w-12 h-12 rounded-lg object-contain bg-background" />
                           <div className="flex-1 min-w-0">
-                            <p className="text-xs font-bold truncate">{item.label}</p>
-                            <p className="text-[10px] text-muted-foreground">
+                            <p className="text-[13px] font-bold truncate">{item.label}</p>
+                            <p className="text-[13px] text-muted-foreground">
                               {idx === 0 ? formatPrice(FIRST_SHEET_CENTS) : `${formatPrice(ADDITIONAL_SHEET_CENTS)} (additional sheet)`}
                             </p>
                           </div>
-                          <button onClick={() => cart.removeItem(item.id)} className="w-7 h-7 rounded-full bg-background flex items-center justify-center text-muted-foreground hover:text-red-500">
+                          <button onClick={() => cart.removeItem(item.id)} className="w-7 h-7 rounded-full bg-background flex items-center justify-center text-muted-foreground hover:text-problem">
                             <Trash2 size={12} />
                           </button>
                         </div>
@@ -1343,7 +1343,7 @@ export default function Home() {
 
                     <div className="space-y-1 text-sm border-t border-border pt-3 mb-4">
                       <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{formatPrice(cart.subtotalCents)}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Shipping</span><span className="text-green-600 font-semibold">FREE</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Shipping</span><span className="text-ok font-semibold">FREE</span></div>
                       <div className="flex justify-between pt-2 border-t border-border font-bold text-base"><span>Total</span><span>{formatPrice(cart.totalCents)}</span></div>
                     </div>
 
@@ -1355,7 +1355,7 @@ export default function Home() {
                       <Check size={14} />
                       Looks good — pay below
                     </motion.button>
-                    <p className="text-[10px] text-muted-foreground text-center mt-2">
+                    <p className="text-[13px] text-muted-foreground text-center mt-2">
                       Apple Pay & card on the main screen · free US shipping
                     </p>
                   </>

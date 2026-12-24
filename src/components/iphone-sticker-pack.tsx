@@ -85,7 +85,7 @@ export default function IPhoneStickerPack({ originalImage, variations }: Props) 
         whileTap={{ scale: 0.97 }}
         onClick={() => setOpen(true)}
         disabled={!ready}
-        className="w-full py-2.5 rounded-xl font-semibold text-xs glass-strong border border-border shadow-soft flex items-center justify-center gap-2 disabled:opacity-50"
+        className="w-full py-2.5 rounded-xl font-semibold text-[13px] glass-strong border border-border shadow-soft flex items-center justify-center gap-2 disabled:opacity-50"
       >
         <Smartphone size={14} />
         {unlocked ? "Save iPhone stickers" : "Get these as iPhone stickers — free"}
@@ -147,7 +147,7 @@ export default function IPhoneStickerPack({ originalImage, variations }: Props) 
                       {submitting ? <Loader2 size={14} className="animate-spin" /> : "Unlock"}
                     </motion.button>
                   </form>
-                  <p className="text-[10px] text-muted-foreground mt-2 text-center">
+                  <p className="text-[13px] text-muted-foreground mt-2 text-center">
                     No spam. Just product updates and exclusive sticker drops.
                   </p>
                 </>

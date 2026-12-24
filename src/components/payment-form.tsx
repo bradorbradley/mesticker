@@ -119,7 +119,7 @@ function CheckoutForm({
             >
               <CardTitle className="text-sm text-muted-foreground flex items-center gap-2">
                 Or pay with card
-                <span className="ml-auto text-xs">
+                <span className="ml-auto text-[13px]">
                   {showCardForm ? "▲" : "▼"}
                 </span>
               </CardTitle>
@@ -139,7 +139,7 @@ function CheckoutForm({
               </div>
             )}
             {elementError && (
-              <p className="text-sm text-red-500 text-center py-4">
+              <p className="text-sm text-problem text-center py-4">
                 {elementError}
               </p>
             )}
@@ -186,7 +186,7 @@ export default function PaymentForm(props: PaymentFormProps) {
     return (
       <Card>
         <CardContent className="pt-6">
-          <div className="flex items-center gap-2 text-red-500 text-sm">
+          <div className="flex items-center gap-2 text-problem text-sm">
             <AlertCircle size={16} />
             <p>Payment system unavailable. Please try again later.</p>
           </div>
@@ -202,7 +202,7 @@ export default function PaymentForm(props: PaymentFormProps) {
         clientSecret: props.clientSecret,
         appearance: {
           theme: "stripe",
-          variables: { colorPrimary: "#6C63FF" },
+          variables: { colorPrimary: "#D90F5B", colorText: "#3A0A1E" },
         },
       }}
     >
