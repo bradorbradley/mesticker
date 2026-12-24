@@ -2189,7 +2189,7 @@ export function Create({ left, sheets, styles, busy, onShot, onDesign }: {
           <span className="flex h-[64px] w-[64px] items-center justify-center rounded-2xl border-2 border-dashed border-[#C2185B] bg-[#FDE8EF] text-[#C2185B]">
             <Sparkles size={26} />
           </span>
-          <span className="text-center text-[11px] font-bold leading-tight">Custom</span>
+          <span className="text-center text-[11px] font-bold leading-tight">Design with me</span>
         </button>
       </div>
     </main>
