@@ -130,6 +130,9 @@ function ensureTable() {
   return tableReady;
 }
 
+/** For the owner's admin (src/lib/admin/data.ts), which reads the table with its own slim queries. */
+export const queueTable = () => ensureTable();
+
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
 function fromRow(r: Row): QueueOrder {

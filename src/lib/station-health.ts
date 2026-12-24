@@ -1,3 +1,5 @@
+import { alertPhone } from "@/lib/admin/push";
+import { fixFor } from "@/lib/admin/rules";
 import { loadStationReport, queueStats, type QueueStats } from "@/lib/booth-queue";
 
 /**
@@ -106,8 +108,23 @@ export async function warnIfStationQuiet(why: string) {
   lastQuietCheck = now;
   try {
     const h = await stationHealth();
-    if (h.state === "offline" && (h.queue.waiting > 0 || h.queue.printing > 0)) logHealth(h, why);
+    if (h.state === "offline" && (h.queue.waiting > 0 || h.queue.printing > 0)) {
+      logHealth(h, why);
+      await tellPhone(h);
+    }
   } catch (e) {
     console.error("[station-health] check failed:", e instanceof Error ? e.message : e);
   }
+}
+
+/**
+ * The same bad news on the owner's phone (when they turned alerts on in /admin). A printer that needs a
+ * person is worth it any time; a quiet station only while a paid order waits. Our own words only: the
+ * station's report can be posted by anyone while the queue is open.
+ */
+export async function tellPhone(h: StationHealth) {
+  const held = h.queue.waiting + h.queue.printing;
+  if (h.state === "offline") {
+    if (held) await alertPhone({ kind: "offline", title: "The print station is offline", body: `${held} paid order${held > 1 ? "s are" : " is"} waiting. Wake the booth laptop and open the print page.` });
+  } else if (h.state === "attention" && h.problems[0]) await alertPhone({ kind: "printer", title: "The printer needs you", body: fixFor(h.problems[0]), about: h.problems[0] });
 }

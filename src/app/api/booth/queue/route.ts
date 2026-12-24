@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { awaitingPayment, bumpOrder, claimNext, openCount, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
-import { logHealth, stationHealth } from "@/lib/station-health";
+import { alertPhone } from "@/lib/admin/push";
+import { logHealth, stationHealth, tellPhone } from "@/lib/station-health";
 import { tellOwner } from "@/lib/owner-alert";
 import { queueIdle, readQueueState, settleQueue } from "@/lib/queue-signal";
 
@@ -122,7 +123,7 @@ export async function POST(request: NextRequest) {
         || prev.auto !== report.auto
         || prev.alerts.join() !== report.alerts.join()
         || (prev.current?.id ?? "") !== (report.current?.id ?? "");
-      if (changed) after(() => stationHealth().then((h) => logHealth(h, "station changed")).catch(() => {}));
+      if (changed) after(() => stationHealth().then((h) => (logHealth(h, "station changed"), tellPhone(h))).catch(() => {}));
       return NextResponse.json({ ok: true });
     }
     // the unattended station needs its owner. The queue itself may be open; this never is, or anyone could write to them
@@ -147,6 +148,8 @@ export async function POST(request: NextRequest) {
       }
       const order = await finish(String(body.id), action, body.error ? String(body.error) : undefined);
       if (!order) return NextResponse.json({ error: "No such order" }, { status: 404 });
+      // on the owner's phone too, if they turned alerts on
+      if (action === "failed") after(() => alertPhone({ kind: "failed", title: "A sheet didn't print", body: "Open the admin to print it again or skip it.", about: `order ${order.id.slice(-6)}` }));
       return NextResponse.json({ order });
     }
     return NextResponse.json({ error: "action must be claim, progress, done, failed or requeue" }, { status: 400 });
