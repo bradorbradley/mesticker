@@ -13,6 +13,8 @@ import { MAX_SHEETS, dollars, sheetTotal } from "@/lib/studio-price";
 import { Curl, Rays, Spark, Wordmark } from "@/components/brand";
 import SmartImage from "@/components/smart-image";
 import { small } from "@/lib/small-image";
+import type { Look } from "@/lib/looks";
+import { takeSnap } from "@/lib/snap";
 import { WEAK, isOffline, loadImage, pause, post } from "@/lib/net";
 import { isSceneTheme, partyTheme } from "@/lib/party-themes";
 import { cn } from "@/lib/utils";
@@ -52,7 +54,7 @@ interface Props {
   /** sheets they've sent to the people on them ("Send to Diane"): per sheet group */
   shares?: ShareInfo[];
   /** the style picked on the account screen before this page existed (their first sheet uses it) */
-  startStyle?: string | null;
+  startLook?: Look | null;
   /** their friendly page link, for Profile → Copy my link */
   myLink?: string | null;
 }
@@ -194,7 +196,7 @@ function StickerHomeScreen(p: Props) {
   }, []);
   const [qty, setQty] = useState(1);
   // a first visit from the website starts straight on the countdown (no flash of an empty page)
-  const [making, setMaking] = useState<Making | null>(() => (p.start && !p.sheets.length && !p.party.length ? { label: OFFERED_STYLES().find((x) => x.id === p.startStyle)?.name ?? "MeSticker", preview: p.linkPhoto, phase: "hero", sheet: null } : null));
+  const [making, setMaking] = useState<Making | null>(() => (p.start && !p.sheets.length && !p.party.length ? { label: p.startLook?.name ?? "MeSticker", preview: p.linkPhoto, phase: "hero", sheet: null } : null));
   const [fresh, setFresh] = useState<number | null>(null); // the sheet just made: the big reveal plays for it
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<null | "contact" | "photo" | "zoom" | "video" | "limit" | "profile">(null);
@@ -490,10 +492,10 @@ function StickerHomeScreen(p: Props) {
     if (asked) make({ ...asked, preview: asked.photo ?? asked.photoUrl ?? p.linkPhoto });
     else if (half) fill(half);
     else if (p.start && !p.sheets.length && !p.party.length) {
-      const st = OFFERED_STYLES().find((x) => x.id === p.startStyle) ?? styleById(DEFAULT_STYLE_ID);
-      make({ style: st?.id ?? DEFAULT_STYLE_ID, label: st?.name ?? "MeSticker", preview: p.linkPhoto, req: FIRST_REQ });
+      const l = p.startLook;
+      make({ ...(l?.idea ? { idea: l.idea } : { style: l?.style ?? DEFAULT_STYLE_ID }), label: l?.name ?? "MeSticker", preview: p.linkPhoto, req: FIRST_REQ });
     }
-  }, [p.k, p.sheets, p.party.length, p.start, p.startStyle, p.linkPhoto, fill, make]);
+  }, [p.k, p.sheets, p.party.length, p.start, p.startLook, p.linkPhoto, fill, make]);
 
   // gave up on a bad signal: try again by ourselves when it's back, or when they return to the page
   const againRef = useRef<(() => void) | null>(null);
@@ -886,6 +888,7 @@ function StickerHomeScreen(p: Props) {
 
           {view === "create" && !building && (
             <Create
+              want={p.startLook}
               left={left}
               sheets={sheets}
               styles={styles}
@@ -2060,12 +2063,14 @@ export function EmptySpot() {
   );
 }
 
-type Pick = { id: string; label: string; img: string | null; opts: { style?: string; styleId?: number; label: string } };
+type Pick = { id: string; label: string; img: string | null; opts: { style?: string; styleId?: number; idea?: string; label: string } };
 
 /** Create: the camera looking at them, styles below; nothing is drawn until they tap the shutter (3-2-1, flash). */
-export function Create({ left, sheets, styles, busy, onShot, onDesign }: {
+export function Create({ want, left, sheets, styles, busy, onShot, onDesign }: {
+  /** the look they tapped on the home page: picked already, with the photo they may have just taken */
+  want?: Look | null;
   left: number; sheets: HomeSheet[]; styles: CustomStyle[]; busy: boolean;
-  onShot: (data: string, o: { style?: string; styleId?: number; label: string }) => void; onDesign: () => void;
+  onShot: (data: string, o: { style?: string; styleId?: number; idea?: string; label: string }) => void; onDesign: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -2074,13 +2079,14 @@ export function Create({ left, sheets, styles, busy, onShot, onDesign }: {
   const [count, setCount] = useState<number | null>(null);
   const [flash, setFlash] = useState(false);
   const picks: Pick[] = [
+    ...(want?.idea ? [{ id: want.id, label: want.name, img: want.img || null, opts: { idea: want.idea, label: want.name } }] : []),
     ...OFFERED_STYLES().map((t) => {
       const own = sheets.find((s) => s.look === t.id && s.hero)?.hero ?? null;
       return { id: t.id, label: t.name, img: own ?? `/styles/preview-${t.id}.webp`, opts: { style: t.id, label: t.name } };
     }),
     ...styles.map((c) => ({ id: `style:${c.id}`, label: c.name, img: c.preview, opts: { styleId: c.id, label: c.name } })),
   ];
-  const [sel, setSel] = useState(picks[0].id);
+  const [sel, setSel] = useState(want?.id ?? picks[0].id);
   const chosen = picks.find((x) => x.id === sel) ?? picks[0];
 
   // ask nicely before the phone's own camera prompt (unless they already said yes before)
@@ -2160,6 +2166,15 @@ export function Create({ left, sheets, styles, busy, onShot, onDesign }: {
       setCamErr((e as Error).message);
     }
   };
+
+  // already snapped on the home page: straight on
+  const snapped = useRef(false);
+  useEffect(() => {
+    if (snapped.current || busy) return;
+    snapped.current = true;
+    const snap = takeSnap();
+    if (snap) onShot(snap, chosen.opts);
+  });
 
   return (
     <main className="mx-auto max-w-md px-4 pb-[calc(110px+env(safe-area-inset-bottom))] pt-2">

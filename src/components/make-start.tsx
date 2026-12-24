@@ -1,57 +1,48 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { post } from "@/lib/net";
+import { lookQuery, type Look } from "@/lib/looks";
+import { shrinkPhoto, takeSnap } from "@/lib/snap";
 import { Camera, ImagePlus, LoaderCircle } from "lucide-react";
 import { Wordmark } from "@/components/brand";
 
-function shrink(file: File, max = 1280): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onerror = () => reject(new Error("Couldn't read that photo"));
-    fr.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const s = Math.min(1, max / Math.max(img.width, img.height));
-        const c = document.createElement("canvas");
-        c.width = Math.round(img.width * s);
-        c.height = Math.round(img.height * s);
-        c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL("image/jpeg", 0.88));
-      };
-      img.onerror = () => reject(new Error("Couldn't read that photo, try a JPG or PNG"));
-      img.src = String(fr.result);
-    };
-    fr.readAsDataURL(file);
-  });
-}
-
-/** Snap or upload: no choices to make, our look is picked for you. */
-export default function MakeStart() {
+/** Snap or upload: our look is picked for you, or the one they tapped on the home page. */
+export default function MakeStart({ look = null }: { look?: Look | null }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const go = async (f: File | undefined) => {
+  const go = async (f: File | string | undefined) => {
     if (!f) return;
     setErr(null);
     setBusy(true);
     try {
-      const photo = await shrink(f);
+      const photo = typeof f === "string" ? f : await shrinkPhoto(f);
       setPreview(photo);
       const j = await post<{ k: string }>("/api/make", { photo }, { tries: 5, timeoutMs: 60_000 });
-      window.location.href = `/me/${j.k}`;
+      window.location.href = `/me/${j.k}${look ? `?${lookQuery(look)}` : ""}`;
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
       setPreview(null);
     }
   };
+  // already snapped on the home page: straight on
+  const once = useRef(false);
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    if (once.current) return;
+    once.current = true;
+    const snap = takeSnap();
+    if (snap) void goRef.current(snap);
+  }, []);
   return (
     <main className="mx-auto flex h-[100svh] max-w-md flex-col px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 text-ink">
       <Link href="/" className="ms-focus -ml-1 self-start"><Wordmark /></Link>
-      <h1 className="mt-3 font-display text-[36px] font-extrabold leading-none tracking-[-0.4px]">Turn yourself into a cartoon sticker</h1>
-      <p className="mt-2 text-[16px] font-medium leading-snug text-ink-soft">Snap a selfie and watch 12 stickers of you appear. We print the sheet and mail it to you.</p>
+      <h1 className="mt-3 font-display text-[36px] font-extrabold leading-none tracking-[-0.4px]">{look && look.id !== "mine" ? `Your turn: ${look.name}` : look ? "Your style, your face" : "Turn yourself into a cartoon sticker"}</h1>
+      <p className="mt-2 text-[16px] font-medium leading-snug text-ink-soft">{look?.id === "mine" ? <>&ldquo;{look.idea}&rdquo; Add your photo and watch 12 stickers appear.</> : "Add your photo and watch 12 stickers appear. Order the sheet if you love it."}</p>
       <div className="relative mt-4 flex max-h-[360px] min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[24px] bg-sky-brand p-4 shadow-card">
         {preview ? (
           <img src={preview} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />
@@ -59,11 +50,11 @@ export default function MakeStart() {
           <div className="flex h-full max-h-[300px] w-full items-center justify-center gap-2">
             <img src="/presets/hero-before.jpg" alt="A selfie" className="aspect-square w-[34%] -rotate-3 rounded-2xl object-cover shadow-md ring-4 ring-white" />
             <span className="text-2xl font-bold text-ink" aria-hidden="true">→</span>
-            <div className="relative h-full w-[56%]">
+            {look?.img ? <img src={look.img} alt={look.name} className="max-h-full w-[52%] rounded-[12px] object-contain" /> : <div className="relative h-full w-[56%]">
               {([["suit", "-rotate-[9deg] left-0"], ["toon", "rotate-[9deg] right-0"], ["hat", "left-1/2 -translate-x-1/2"]] as const).map(([id, at]) => (
                 <img key={id} src={`/home/sheet-${id}.webp`} alt="" className={`absolute top-1/2 max-h-full w-[68%] -translate-y-1/2 rounded-[8px] object-contain shadow-lift ${at}`} />
               ))}
-            </div>
+            </div>}
           </div>
         )}
         {busy && (

@@ -7,6 +7,7 @@ import { SHEET_LIMIT, guestPhotos, printedByPreview, sheetsLeft, studioOn, studi
 import { getProject } from "@/lib/design-studio";
 import { getOrder } from "@/lib/booth-queue";
 import { confirmStudioOrder } from "@/lib/studio-notify";
+import { wantedLook } from "@/lib/looks";
 import { contactOf, guestIdsForEmail, partyPageInfo, sheetsExtras, stylesOf } from "@/lib/me-account";
 import StickerHome, { type HomeSheet, type PartySheetCard } from "@/components/sticker-home";
 import { getGift, giftStillFree } from "@/lib/gifts";
@@ -21,7 +22,7 @@ export const metadata = { title: "Your stickers · MeSticker", robots: { index: 
  * Booth links open on their party sheet, invite links on the sheet made for them, and links from
  * mesticker.fun/make start drawing their first sheet right away.
  */
-export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string; tab?: string; style?: string }> }) {
+export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string; tab?: string; style?: string; look?: string; idea?: string }> }) {
   const { k } = await params;
   const sp = await searchParams;
   // ?paid=cs_… after Stripe Checkout; ?paid=pi_…&payment_intent=pi_… after an in-page payment that needed a bank check
@@ -84,7 +85,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       google={(await auth().catch(() => null))?.user?.email ?? null}
       landParty={creation.event !== "web" && creation.event !== "gift" && party.some((c) => c.orderId === orderId) ? orderId : null}
       shares={shares}
-      startStyle={sp.style ?? null}
+      startLook={wantedLook(sp)}
       myLink={myLink}
       gift={gift ? { from: gift.from, free: giftFree, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
     />

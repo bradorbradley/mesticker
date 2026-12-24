@@ -26,7 +26,7 @@ const titan = localFont({ src: "../fonts/titan-one-400.woff2", weight: "400", va
 export const metadata: Metadata = {
   title: "MeSticker — Turn yourself into a cartoon sticker",
   description:
-    "Upload a photo, pick a cartoon style, and get custom kiss-cut stickers shipped to your door. MeSticker, Chibi, Yellow Toon, Groovy, and more!",
+    "Upload a photo, pick a cartoon style, and get custom kiss-cut stickers shipped to your door. MeSticker, Chibi, Simpsons, Groovy, and more!",
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_APP_URL || "https://mesticker.fun"
   ),

@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, MotionConfig, useInView, useReducedMotion, useScroll, useSpring, useTransform } from "framer-motion";
-import { ArrowRight, Camera, Mic, User } from "lucide-react";
+import { ArrowRight, Camera, Pencil, User } from "lucide-react";
 import { LogoOnBullseye, Rays, Spark, Wordmark } from "@/components/brand";
 import { Cut, Peek, PopSheet, type CutName } from "@/components/home/cast";
 import { hapticMedium } from "@/lib/haptics";
 import { dollars, perSheet, sheetTotal } from "@/lib/studio-price";
+import SnapButton from "@/components/home/snap-button";
+import { cleanIdea, lookById, makeHref } from "@/lib/looks";
 import { USE_CASES } from "@/components/home/use-cases";
 import { cn } from "@/lib/utils";
 
@@ -28,7 +30,7 @@ export default function LandingHero({ onStart }: { onStart: () => void }) {
         <Hero onStart={start} />
         <StickerStream />
         <SelfieToSheet />
-        <SayIt onStart={start} />
+        <SayIt />
         <UseCases />
         <StickIt />
         <Printed onStart={start} />
@@ -55,11 +57,11 @@ function Hero({ onStart }: { onStart: () => void }) {
 
       {/* the whole gang comes out from behind the logo */}
       <div className="relative mx-auto mt-4 h-[290px] w-full max-w-[400px]">
-        <Peek eager name="jordan-jump" from="pop" delay={0.35} tilt={-10} say="Party time!" className="left-[-3%] top-[0%] !z-0 w-[33%]" />
+        <Peek eager name="sofia-fly" from="pop" delay={0.35} tilt={-6} say="Up, up and away!" className="left-[-3%] top-[0%] !z-0 w-[33%]" />
         <Peek eager name="astro" from="pop" delay={0.5} tilt={10} say="Any style. Even space." className="right-[-2%] top-[-3%] !z-0 w-[33%]" />
         <LogoOnBullseye className="absolute left-1/2 top-[14px] z-[5] w-[236px] -translate-x-1/2" />
         <Peek eager name="dog-wave" from="pop" delay={0.65} tilt={-6} say="Pets too!" className="bottom-[-3%] left-[-2%] w-[30%]" />
-        <Peek eager name="wed-dance" from="pop" delay={0.8} tilt={6} say="We do!" className="bottom-[-3%] right-[-3%] w-[34%]" />
+        <Peek eager name="duo-wave" from="pop" delay={0.8} tilt={6} say="Simpsons style!" className="bottom-[-3%] right-[-3%] w-[34%]" />
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-3">
@@ -78,7 +80,7 @@ function Hero({ onStart }: { onStart: () => void }) {
           </Link>
         </motion.div>
       </div>
-      <p className="mt-3 text-center text-[14px] text-ink-soft">Free to try · free US shipping</p>
+      <p className="mt-3 text-center text-[14px] text-ink-soft">See your stickers first. Order only if you love them.</p>
     </section>
   );
 }
@@ -93,8 +95,8 @@ function Go({ className }: { className: string }) {
 
 /* ---------- 2. two rows of stickers that slide as you scroll ---------- */
 
-const ROW_A: CutName[] = ["cowgirl", "dog-frisbee", "elders-dance", "jordan-sing", "ski-snow", "chef", "team-five", "maya-float"];
-const ROW_B: CutName[] = ["xmas-sled", "rock", "dog-nap", "wed-kiss", "maya-surf", "jordan-gift", "wizard", "elders-hug"];
+const ROW_A: CutName[] = ["cowgirl", "dog-frisbee", "groovy-disco", "jordan-sing", "duo-leaves", "chef", "crew-five", "maya-float"];
+const ROW_B: CutName[] = ["fam-box", "rock", "king-throne", "ind-dance", "gals-jeep", "jordan-gift", "wizard", "groovy-moto"];
 
 function StickerStream() {
   const ref = useRef<HTMLDivElement>(null);
@@ -120,9 +122,9 @@ function StickerStream() {
 /* ---------- 3. one selfie fills a sheet, live ---------- */
 
 const LOOKS = [
-  { id: "hat", name: "Just you", alt: "A sheet of 12 cartoon stickers of him in his hat, titled Bradley" },
-  { id: "suit", name: "In a suit", alt: "The same man in a black suit and sunglasses, 12 stickers titled Boss Mode" },
-  { id: "toon", name: "Yellow Toon", alt: "The same man as a yellow cartoon, 12 stickers titled Beach Day" },
+  { id: "hat", look: "default", name: "Just you", alt: "A sheet of 12 cartoon stickers of him in his hat, titled Bradley" },
+  { id: "suit", look: "suit", name: "In a suit", alt: "The same man in a black suit and sunglasses, 12 stickers titled Boss Mode" },
+  { id: "toon", look: "yellow", name: "Simpsons", alt: "The same man in Simpsons style, 12 stickers titled Beach Day" },
 ];
 
 function SelfieToSheet() {
@@ -168,6 +170,7 @@ function SelfieToSheet() {
           <Chip key={s.id} on={i === at} onClick={() => snap(i)}>{s.name}</Chip>
         ))}
       </div>
+      <SnapButton selfie look={lookById(LOOKS[at].look) ?? null} className="mt-6">Snap me like this</SnapButton>
     </section>
   );
 }
@@ -180,29 +183,34 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-/* ---------- 4. say it, we draw it ---------- */
+/* ---------- 4. say any style, and snap yourself in it ---------- */
 
-const WISHES: { name: string; text: string; cut: CutName }[] = [
-  { name: "Astronaut", text: "me as an astronaut", cut: "astro" },
-  { name: "Rodeo", text: "a rodeo queen with a lasso", cut: "cowgirl" },
-  { name: "Rock star", text: "a rock star in pink sparkles", cut: "rock" },
-  { name: "Wizard", text: "a wizard casting a spell", cut: "wizard" },
-  { name: "Pizza chef", text: "a pizza chef tossing dough", cut: "chef" },
+const WISHES: { look: string; text: string; cut: CutName }[] = [
+  { look: "astronaut", text: "me as an astronaut", cut: "astro" },
+  { look: "rockstar", text: "a rock star in pink sparkles", cut: "rock" },
+  { look: "wizard", text: "a wizard casting a spell", cut: "wizard" },
+  { look: "pizza", text: "a pizza chef tossing dough", cut: "chef" },
+  { look: "rodeo", text: "a rodeo queen with a lasso", cut: "cowgirl" },
+  { look: "yellow", text: "Simpsons style, both of us", cut: "duo-leaves" },
 ];
 
-function SayIt({ onStart }: { onStart: () => void }) {
+function SayIt() {
   const ref = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const inView = useInView(ref, { amount: 0.4 });
   const still = useReducedMotion();
   const [at, setAt] = useState(0);
   const [typed, setTyped] = useState(0);
   const [auto, setAuto] = useState(true);
+  /** their own words; null while our examples play */
+  const [mine, setMine] = useState<string | null>(null);
   const wish = WISHES[at];
-  const done = typed >= wish.text.length;
+  const own = mine !== null;
+  const done = !own && typed >= wish.text.length;
 
-  // types the wish, then the drawing pops; moves on by itself until someone picks one
+  // types an example, then its sticker pops; moves on by itself until someone picks one or writes their own
   useEffect(() => {
-    if (!inView) return;
+    if (!inView || own) return;
     if (still) return setTyped(wish.text.length);
     if (!done) {
       const t = setTimeout(() => setTyped((n) => n + 1), 42);
@@ -212,56 +220,80 @@ function SayIt({ onStart }: { onStart: () => void }) {
     const t = setTimeout(() => {
       setAt((n) => (n + 1) % WISHES.length);
       setTyped(0);
-    }, 2300);
+    }, 2600);
     return () => clearTimeout(t);
-  }, [inView, still, done, typed, auto, wish.text.length]);
+  }, [inView, own, still, done, typed, auto, wish.text.length]);
 
+  const idea = cleanIdea(mine);
+  const look = own ? (idea ? { id: "mine", name: "Your idea", idea, img: "" } : null) : lookById(wish.look) ?? null;
   return (
     <section ref={ref} className="ms-burst sun relative">
       <Rays />
       <div className={cn(WRAP, "relative pb-14 pt-14 text-center")}>
-        <h2 className={H2}>Say it. We draw it.</h2>
-        <p className="mx-auto mt-3 max-w-[32ch] text-[17px] font-medium leading-snug">Any style you can think of. We match the outfit, the poses, even the border.</p>
+        <h2 className={H2}>Say it. We print it.</h2>
+        <p className="mx-auto mt-3 max-w-[32ch] text-[17px] font-medium leading-snug">Tap a style or type your own, then snap your photo. The outfit, the poses, even the border match.</p>
 
-        <div className="mt-6 flex min-h-[60px] items-center gap-2 rounded-[20px] border-[3px] border-ink bg-white py-2 pl-4 pr-2 text-left shadow-pop">
-          <p className="flex-1 text-[18px] font-semibold leading-tight">
-            <span className="sr-only">{wish.text}</span>
-            <span aria-hidden="true">{wish.text.slice(0, typed)}<span className="ms-caret">|</span></span>
-          </p>
-          <span aria-hidden="true" className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-pop text-white"><Mic size={20} /></span>
+        <div className="mt-6 flex min-h-[60px] items-center gap-2 rounded-[20px] border-[3px] border-ink bg-white py-1.5 pl-4 pr-2 text-left shadow-pop">
+          <span className="relative min-w-0 flex-1">
+            <input
+              ref={field}
+              value={mine ?? ""}
+              onFocus={() => { setAuto(false); if (!own) setMine(""); }}
+              onChange={(e) => setMine(e.target.value)}
+              onBlur={() => { if (!idea) setMine(null); }}
+              maxLength={200}
+              enterKeyHint="done"
+              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+              aria-label="Type your own style"
+              placeholder={own ? "a pirate with a parrot…" : ""}
+              className="h-11 w-full bg-transparent text-[18px] font-semibold outline-none placeholder:text-ink/40"
+            />
+            {!own && (
+              <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center text-[18px] font-semibold leading-tight">
+                <span>{wish.text.slice(0, typed)}<span className="ms-caret">|</span></span>
+              </span>
+            )}
+          </span>
+          <button type="button" onClick={() => field.current?.focus()} aria-label="Write my own" className="ms-focus flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-pop text-white"><Pencil size={19} /></button>
         </div>
 
-        <div className="relative mx-auto mt-5 h-[330px] w-full max-w-[340px]">
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {WISHES.map((w, i) => (
+            <Chip
+              key={w.cut}
+              on={!own && i === at}
+              onClick={() => {
+                hapticMedium();
+                setAuto(false);
+                setMine(null);
+                setAt(i);
+                setTyped(0);
+              }}
+            >
+              {lookById(w.look)?.name}
+            </Chip>
+          ))}
+        </div>
+
+        <div className="relative mx-auto mt-5 h-[300px] w-full max-w-[340px]">
           <AnimatePresence mode="popLayout">
             {done ? (
               <motion.div key={wish.cut} className="absolute inset-0 flex items-center justify-center" initial={{ scale: 0.1, rotate: -160 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.1, rotate: 60, opacity: 0 }} transition={{ type: "spring", stiffness: 190, damping: 15 }}>
                 <Cut name={wish.cut} className="ms-bob max-h-full w-auto max-w-full drop-shadow-[0_14px_12px_rgba(58,10,30,0.3)]" />
               </motion.div>
             ) : (
-              <motion.div key="start" className="absolute inset-0 flex items-center justify-center" initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1, rotate: [0, -4, 4, -4, 0] }} exit={{ scale: 1.4, opacity: 0 }} transition={{ rotate: { duration: 0.6, repeat: Infinity }, duration: 0.25 }}>
-                <img src="/styles/dancer-default.webp" alt="" loading="lazy" className="h-[78%] w-auto" />
+              // a blank sticker, waiting for its picture (theirs, when they write their own)
+              <motion.div key="blank" className="absolute inset-0 flex items-center justify-center" initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1, rotate: [0, -3, 3, -3, 0] }} exit={{ scale: 1.3, opacity: 0 }} transition={{ rotate: { duration: 0.9, repeat: Infinity }, duration: 0.25 }}>
+                <span className="flex h-[210px] w-[190px] items-center justify-center rounded-[56px] border-[4px] border-dashed border-ink/45 bg-white font-display text-[24px] font-extrabold leading-tight">{own ? "You here" : "…"}</span>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {WISHES.map((w, i) => (
-            <Chip
-              key={w.cut}
-              on={i === at}
-              onClick={() => {
-                hapticMedium();
-                setAuto(false);
-                setAt(i);
-                setTyped(0);
-              }}
-            >
-              {w.name}
-            </Chip>
-          ))}
-        </div>
-        <button type="button" onClick={onStart} className="ms-btn mt-7 w-full">Try your own idea</button>
+        <SnapButton selfie look={look} disabled={own && !idea} onBlocked={() => field.current?.focus()} className="mt-5">
+          {own ? "Snap me like that" : `Snap me: ${look?.name}`}
+        </SnapButton>
+        <Link href={makeHref(look)} className="ms-hit mt-5 inline-block text-[16px] font-bold underline underline-offset-4">Use a photo I have</Link>
       </div>
     </section>
   );
@@ -273,8 +305,8 @@ function UseCases() {
   return (
     <section className={cn(WRAP, "relative pb-10 pt-16")}>
       <h2 className={H2}>Who are you sticking?</h2>
-      <p className="mt-3 text-[17px] leading-snug text-ink-soft">Tap one to see a full sheet.</p>
-      <div className="mt-14 grid grid-cols-2 gap-x-3 gap-y-14">
+      <p className="mt-3 text-[17px] leading-snug text-ink-soft">Eight ideas, eight styles. Tap one.</p>
+      <div className="mt-14 grid grid-cols-2 gap-x-3 gap-y-[68px]">
         {USE_CASES.map((u, i) => (
           <motion.div key={u.slug} initial={{ y: 50, opacity: 0, rotate: i % 2 ? 4 : -4 }} whileInView={{ y: 0, opacity: 1, rotate: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ type: "spring", stiffness: 160, damping: 16 }} whileTap={{ scale: 0.95, rotate: i % 2 ? 2 : -2 }}>
             <Link href={u.href} className={cn("ms-focus group relative block h-[218px] rounded-[26px] border-4 border-white p-4 shadow-card", u.bg)}>
@@ -282,6 +314,7 @@ function UseCases() {
               <motion.span className="absolute inset-x-0 -top-12 flex h-[168px] items-end justify-center" initial={{ y: 70, scale: 0.6 }} whileInView={{ y: 0, scale: 1 }} viewport={{ once: true, amount: 0.3 }} transition={{ type: "spring", stiffness: 220, damping: 12, delay: 0.12 + (i % 2) * 0.12 }}>
                 <Cut name={u.cast[0]} className="ms-bob max-h-full w-auto max-w-[94%] drop-shadow-[0_8px_7px_rgba(58,10,30,0.22)]" />
               </motion.span>
+              <span className="absolute -bottom-3.5 right-2 z-10 -rotate-2 rounded-[11px] border-2 border-ink bg-white px-2 py-0.5 text-[13px] font-bold">{lookById(u.look)?.name}</span>
               <span className="absolute inset-x-4 bottom-3 block">
                 <span className="flex items-center justify-between font-display text-[23px] font-extrabold leading-none">
                   {u.name} <ArrowRight aria-hidden="true" size={20} strokeWidth={2.8} className="transition-transform group-hover:translate-x-1" />
@@ -302,7 +335,7 @@ const PEELS: { cut: CutName; to: [number, number]; tilt: number }[] = [
   { cut: "dog-frisbee", to: [6, 10], tilt: -8 },
   { cut: "rock", to: [70, 2], tilt: 9 },
   { cut: "jordan-sing", to: [8, 58], tilt: 6 },
-  { cut: "maya-float", to: [64, 60], tilt: -7 },
+  { cut: "sofia-fly", to: [64, 60], tilt: -7 },
   { cut: "wizard", to: [38, 34], tilt: 4 },
 ];
 
@@ -390,7 +423,7 @@ function Printed({ onStart }: { onStart: () => void }) {
       <h2 className={H2}>Real stickers. In your mailbox.</h2>
       <div className="relative mt-7">
         <motion.img initial={{ rotate: -9, y: 50 }} whileInView={{ rotate: -2, y: 0 }} viewport={{ once: true, amount: 0.3 }} transition={{ type: "spring", stiffness: 130, damping: 13 }} src="/home/in-hand.webp" width={900} height={760} alt="Two people holding their printed sticker sheets" loading="lazy" className="h-auto w-full rounded-[26px] border-[6px] border-white shadow-lift" />
-        <Peek name="team-pizza" from="right" tilt={8} say="Now stick me on something" className="-bottom-12 -right-6 w-[31%]" />
+        <Peek name="chef" from="right" tilt={8} say="Now stick me on something" className="-bottom-12 -right-6 w-[31%]" />
       </div>
       <div className="mt-16 grid grid-cols-3 gap-2.5 text-center">
         {[1, 2, 3].map((n) => (
@@ -400,8 +433,8 @@ function Printed({ onStart }: { onStart: () => void }) {
           </motion.div>
         ))}
       </div>
-      <p className="mt-4 text-center text-[15px] text-ink-soft">12 stickers a sheet · {dollars(perSheet(4))} each after that · free US shipping</p>
-      <button type="button" onClick={onStart} className="ms-btn mt-6 w-full">Make mine free</button>
+      <p className="mt-4 text-center text-[15px] text-ink-soft">12 stickers a sheet · {dollars(perSheet(4))} each after that · shipping included</p>
+      <button type="button" onClick={onStart} className="ms-btn mt-6 w-full">Make my stickers</button>
     </section>
   );
 }
@@ -421,7 +454,7 @@ function BookUs() {
         </div>
         <Peek name="jordan-sing" say="One more song!" delay={0.05} className="-left-2 bottom-3 w-[37%]" />
         <Peek name="jordan-friends" say="Squad!" delay={0.2} className="bottom-0 left-[30%] w-[43%]" />
-        <Peek name="wed-kiss" say="Mwah" delay={0.35} className="-right-2 bottom-4 w-[36%]" />
+        <Peek name="ind-wave" say="We did it!" delay={0.35} className="-right-2 bottom-4 w-[36%]" />
       </div>
     </section>
   );
@@ -434,10 +467,10 @@ function Curtain({ onStart }: { onStart: () => void }) {
     <section className={cn(WRAP, "relative -mb-16 pb-[170px] pt-16 text-center")}>
       <h2 className={H2}>Your turn.</h2>
       <button type="button" onClick={onStart} className="ms-btn mt-6 w-full"><Camera size={21} /> Take a selfie</button>
-      <Peek name="dog-roll" say="Belly rubs?" className="-left-3 bottom-0 w-[31%]" />
-      <Peek name="maya-jump" say="See you on a sheet!" delay={0.12} className="bottom-0 left-[24%] w-[29%]" />
+      <Peek name="dog-roll" say="Belly rubs?" className="-left-3 bottom-0 w-[29%]" />
+      <Peek name="sofia-cake" say="Save me a slice!" delay={0.12} className="bottom-0 left-[24%] w-[29%]" />
       <Peek name="jordan-balloons" say="Bye!" delay={0.24} className="bottom-0 left-[49%] w-[29%]" />
-      <Peek name="elders-wave" say="Call us!" delay={0.36} className="-right-3 bottom-0 w-[29%]" />
+      <Peek name="groovy-disco" say="Groovy!" delay={0.36} className="-right-3 bottom-0 w-[29%]" />
     </section>
   );
 }

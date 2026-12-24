@@ -39,7 +39,7 @@ export const stylePresets: StylePreset[] = [
   },
   {
     id: "simpsons",
-    name: "Yellow Toon",
+    name: "Simpsons",
     description: "Yellow skin, big round eyes",
     previewImage: "/presets/simpsons.jpg",
     prompt:

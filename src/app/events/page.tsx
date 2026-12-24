@@ -17,20 +17,20 @@ export const metadata = {
 
 const STEPS = [
   { icon: Camera, title: "Snap", body: "Guests take a photo at the booth, or scan a QR code and use their own phone." },
-  { icon: Sparkles, title: "Become a cartoon", body: "In about 15 seconds they see themselves as a chibi character, plus sheets of poses and expressions." },
+  { icon: Sparkles, title: "Become a cartoon", body: "In about 15 seconds they see themselves as a cartoon, with a full sheet of 12 stickers to match." },
   { icon: Printer, title: "Peel & stick", body: "Each 12-sticker sheet prints and cuts right there in about 2 minutes. They play a game while it prints." },
 ];
 
 const SHEETS = [
-  { file: "/events/sheet-pose-party.webp", name: "Pose Party", blurb: "You + 7 poses" },
-  { file: "/events/sheet-big-feelings.webp", name: "Big Feelings", blurb: "You + 7 expressions" },
-  { file: "/events/sheet-best-of.webp", name: "Best Of", blurb: "A big you + the best of both" },
+  { file: "/home/sheet-jordan.webp", name: "Birthdays", blurb: "Balloons, cake and confetti" },
+  { file: "/home/sheet-indian.webp", name: "Weddings", blurb: "Everyone in their best outfit" },
+  { file: "/home/sheet-crew.webp", name: "Company events", blurb: "The whole team, any theme" },
 ];
 
 const STYLES = [
   { file: "/events/styles/chibi.webp", name: "Chibi" },
   { file: "/events/styles/pixar.webp", name: "Storybook 3D" },
-  { file: "/events/styles/simpsons.webp", name: "Yellow Toon" },
+  { file: "/events/styles/simpsons.webp", name: "Simpsons" },
   { file: "/events/styles/vangogh.webp", name: "Van Gogh painting" },
 ];
 
@@ -57,7 +57,7 @@ const FAQS = [
   { q: "Who pays for the stickers?", a: "Your choice. You can cover it so every guest gets stickers free, or guests can buy their own sheets on their phones (Apple Pay, Google Pay, card) while you pay a smaller booking fee." },
   { q: "How many guests can it handle?", a: "Each sheet takes about 2 minutes to print and cut, so roughly 25 sheets an hour. Guests get their cartoon in seconds and play a game while their sheet prints, so the line keeps moving." },
   { q: "What do you need from the venue?", a: "A table about 6 ft wide, a power outlet and Wi-Fi (we can bring a hotspot). Setup takes about 30 minutes." },
-  { q: "What does a sheet look like?", a: "Twelve kiss-cut stickers on a 4×7\" sheet: a big hero sticker of the guest plus poses or expressions. Guests can pick up to three different sheets." },
+  { q: "What does a sheet look like?", a: "Twelve kiss-cut stickers of the guest on a 4×7\" sheet, each in a different pose, with their name on top and a border that fits your event." },
   { q: "Can we try it first?", a: "Yes. Make your own cartoon stickers online right now and see what your guests will get." },
 ];
 
@@ -112,16 +112,16 @@ export default function EventsPage() {
         </div>
       </section>
 
-      {/* the three sheets */}
+      {/* real sheets */}
       <section className="bg-blush py-14">
         <div className="mx-auto max-w-6xl px-6">
-          <h2 className="font-display text-3xl font-extrabold md:text-4xl">Three sheets to choose from</h2>
-          <p className="mt-2 text-muted-foreground">Every sheet has 12 stickers on 4×7&quot; kiss-cut paper. Guests can take one, two or all three.</p>
+          <h2 className="font-display text-3xl font-extrabold md:text-4xl">What guests take home</h2>
+          <p className="mt-2 text-muted-foreground">12 stickers of them on a 4×7&quot; kiss-cut sheet, with their name on top and a theme that fits your event.</p>
           <div className="mt-8 grid gap-6 sm:grid-cols-3">
             {SHEETS.map((sh) => (
               <figure key={sh.file} className="flex flex-col items-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={sh.file} alt={`${sh.name} sticker sheet`} loading="lazy" className="w-full max-w-[300px] rounded-xl bg-white shadow-[0_14px_36px_rgba(150,10,70,0.22)]" style={{ aspectRatio: "3.9 / 6.7" }} />
+                <img src={sh.file} alt={`${sh.name} sticker sheet`} loading="lazy" className="w-full max-w-[300px] rounded-xl bg-white shadow-[0_14px_36px_rgba(150,10,70,0.22)]" style={{ aspectRatio: "600 / 1031" }} />
                 <figcaption className="mt-4 text-center">
                   <div className="font-display text-xl font-extrabold">
                     {sh.name}

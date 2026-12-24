@@ -11,14 +11,8 @@ import { cn } from "@/lib/utils";
 export type CutName = keyof typeof CUTS;
 
 /** Who's who: the same few characters turn up all over the site. */
-function whoIs(name: CutName) {
-  if (name.startsWith("dog-")) return "Biscuit";
-  if (name.startsWith("elders-")) return "Nana & Pop";
-  if (name === "jordan-friends") return "Jordan & crew";
-  if (name.startsWith("jordan-")) return "Jordan";
-  if (/^(ski|wed-dance|wed-kiss|xmas|team-five)/.test(name)) return "Maya & Jordan";
-  return "Maya";
-}
+const WHO: [string, string][] = [["dog", "Biscuit"], ["king", "King Biscuit"], ["groovy", "Nana & Pop"], ["duo", "Min & Rafa"], ["fam", "The Brooks family"], ["sofia", "Sofia"], ["ind", "Priya & Dev"], ["gals", "The Wild Ones"], ["crew", "Launch Team"], ["jordan-friends", "Jordan & crew"], ["jordan", "Jordan"], ["astro", "Zoe"], ["rock", "Grandma Yuki"], ["wizard", "Pop Leon"], ["chef", "Chef Benny"]];
+const whoIs = (name: CutName) => WHO.find(([start]) => name.startsWith(start))?.[1] ?? "Maya";
 
 export function Cut({ name, className, eager }: { name: CutName; className?: string; eager?: boolean }) {
   const [w, h] = CUTS[name];

@@ -95,7 +95,7 @@ export const STICKER_STYLES: StickerStyle[] = [
   },
   {
     id: "yellow",
-    name: "Yellow Toon",
+    name: "Simpsons",
     tile: "/styles/yellow.webp",
     theme: "classic",
     decor: ["a pink frosted donut with sprinkles", "a big glazed yellow star"],

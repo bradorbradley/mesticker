@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ArrowRight, Sparkles, Truck, Star, Heart, Gift, Package, Camera } from "lucide-react";
+import { Truck, Star, Heart, Gift, Package, Camera } from "lucide-react";
+import SnapButton from "@/components/home/snap-button";
+import { lookById } from "@/lib/looks";
 import HowItWorks from "@/components/how-it-works";
 import ImageRevealSlider from "@/components/image-reveal";
 import { Wordmark } from "@/components/brand";
@@ -23,7 +25,7 @@ export const metadata = {
 
 const PHOTO = "/landing/pets/dog-photo.webp";
 const CARTOON = "/landing/pets/dog-cartoon.webp";
-const SHEET = "/home/sheet-dog.webp";
+const SHEET = "/home/sheet-king.webp";
 
 const FAQS = [
   {
@@ -91,14 +93,8 @@ export default function PetsPage() {
             Drag the handle ← → to see the magic
           </p>
 
-          <Link
-            href="/make?source=pets"
-            className="ms-btn w-full"
-          >
-            <Sparkles size={18} />
-            Make my pet&apos;s stickers
-            <ArrowRight size={16} />
-          </Link>
+          <SnapButton look={null}>Make my pet&apos;s stickers</SnapButton>
+          <SnapButton look={lookById("royal") ?? null} className="!bg-sunshine !text-ink">Make them royalty</SnapButton>
           <p className="text-[13px] text-muted-foreground flex items-center justify-center gap-3 -mt-2">
             <span className="flex items-center gap-1">
               <Truck size={12} /> Free US shipping
@@ -221,16 +217,9 @@ export default function PetsPage() {
             <br />
             In your hand by next week.
           </h2>
-          <Link
-            href="/make?source=pets"
-            className="ms-btn w-full"
-          >
-            <Sparkles size={18} />
-            Start with a photo
-            <ArrowRight size={16} />
-          </Link>
+          <SnapButton look={null}>Start with a photo</SnapButton>
           <p className="text-[13px] text-muted-foreground">
-            Free to make. You only pay if you want it printed.
+            See your sheet first. Order it if you love it.
           </p>
         </section>
       </div>
