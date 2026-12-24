@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, MotionConfig, useDragControls } from "framer-motion";
-import { ArrowUp, Camera, Check, Copy, MessageCircle, Send, ChevronLeft, ChevronRight, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
+import { ArrowUp, Camera, Check, Clapperboard, Copy, MessageCircle, Send, ChevronLeft, ChevronRight, Gift, Guitar, Heart as HeartIcon, ImagePlus, Instagram, Library as LibraryIcon, LoaderCircle, LogOut, Mic, MoreHorizontal, Pencil, Trash2, Minus, PartyPopper, Play, Plus, ShoppingBag, Smile as SmileIcon, Sparkles, Upload, User, X, Zap, type LucideIcon } from "lucide-react";
 import ImageRevealSlider from "@/components/image-reveal";
 import GoogleButton from "@/components/google-button";
 import SheetCheckout from "@/components/sheet-checkout";
 import DesignChat, { type DesignOpen } from "@/components/design-chat";
-import { DEFAULT_STYLE_ID, IG_DM, IG_HANDLE, IG_PROFILE, OFFERED_STYLES, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
+import { DEFAULT_STYLE_ID, IG_HANDLE, IG_PROFILE, OFFERED_STYLES, STICKER_STYLES, styleById, type CustomStyle } from "@/lib/sticker-styles";
 import { MAX_SHEETS, dollars, sheetTotal } from "@/lib/studio-price";
-import { Curl, Rays, Spark, Wordmark } from "@/components/brand";
+import { Curl, Rays, Wordmark } from "@/components/brand";
+import WaitShow from "@/components/wait-show";
+import MyOrders from "@/components/my-orders";
+import StickerVideo, { type Clip } from "@/components/sticker-video";
 import SmartImage from "@/components/smart-image";
 import { small } from "@/lib/small-image";
 import type { Look } from "@/lib/looks";
@@ -199,7 +202,7 @@ function StickerHomeScreen(p: Props) {
   const [making, setMaking] = useState<Making | null>(() => (p.start && !p.sheets.length && !p.party.length ? { label: p.startLook?.name ?? "MeSticker", preview: p.linkPhoto, phase: "hero", sheet: null } : null));
   const [fresh, setFresh] = useState<number | null>(null); // the sheet just made: the big reveal plays for it
   const [error, setError] = useState<string | null>(null);
-  const [overlay, setOverlay] = useState<null | "contact" | "photo" | "zoom" | "video" | "limit" | "profile">(null);
+  const [overlay, setOverlay] = useState<null | "contact" | "photo" | "zoom" | "video" | "limit" | "profile" | "clip">(null);
   // "Buy now" on a sheet: just that sheet, paid for right here (the bag has its own checkout in Shop)
   const [pay, setPay] = useState<BagLine | null>(null);
   // the bag: several sheets (any mix, any quantities) in one checkout, kept on this phone
@@ -353,6 +356,8 @@ function StickerHomeScreen(p: Props) {
   const versions = cur ? sheets.filter((x) => (x.groupId ?? x.id) === (cur.groupId ?? cur.id) && (x.sheetUrl || drafts.has(x.id))).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : []; // the sheet on screen: the one being drawn, else the chosen one
   const image = building ? null : cur?.sheetUrl ?? curParty?.url ?? null;
   const activePhoto = shown?.photoUrl ?? p.linkPhoto;
+  /** the pictures for their sticker video, from the sheet they're on */
+  const clip: Clip | null = cur?.hero && cur.sheetUrl ? { photo: cur.photoUrl, hero: cur.hero, stickers: [cur.hero, ...cur.poses].filter((x): x is string => !!x), sheet: cur.sheetUrl, name: cur.title ?? first(name) } : null;
   const freeGift = !!p.gift?.free && cur?.id === p.gift.sheetId;
   const madeAny = sheets.some((s) => s.look !== "gift");
   // the tab bar shows once they have something to look at
@@ -760,6 +765,8 @@ function StickerHomeScreen(p: Props) {
   if (making && (making.phase === "hero" || !making.sheet || locked)) {
     return (
       <Waiting
+        title={sheetName}
+        onTitle={setSheetName}
         k={p.k}
         making={making}
         account={account}
@@ -825,6 +832,9 @@ function StickerHomeScreen(p: Props) {
               <ContactForm k={p.k} name={name} setName={setName} onSaved={(nm) => onContactSaved(nm)} cta="Save my stickers" />
             </>
           )}
+          <button onClick={() => { setOverlay(null); setView("shop"); setTimeout(() => document.getElementById("orders")?.scrollIntoView({ behavior: "smooth" }), 450); }} className="ms-btn2 sm mt-4 w-full">
+            <ShoppingBag size={17} /> My orders
+          </button>
           {p.myLink && <CopyLink url={p.myLink} />}
           <button
             onClick={async () => {
@@ -835,6 +845,12 @@ function StickerHomeScreen(p: Props) {
           >
             <LogOut size={17} /> Log out
           </button>
+        </Panel>
+      )}
+      {overlay === "clip" && clip && (
+        <Panel onClose={() => setOverlay(null)} title="Your sticker video">
+          <p className="mb-3 text-[15px] text-ink-soft">9 seconds, ready for your story.</p>
+          <StickerVideo clip={clip} />
         </Panel>
       )}
       {overlay === "limit" && (
@@ -902,7 +918,7 @@ function StickerHomeScreen(p: Props) {
             <Thanks
               k={p.k}
               image={image}
-              instagram={p.instagram}
+              clip={clip}
               onMore={() => setView("create")}
             />
           )}
@@ -1027,6 +1043,9 @@ function StickerHomeScreen(p: Props) {
           )}
 
           {/* change it: type (or say) what should change; a new draft appears in the carousel */}
+          {clip && !building && (
+            <button onClick={() => setOverlay("clip")} className="ms-btn2 sm mt-4 w-full"><Clapperboard size={18} /> Make a video of these</button>
+          )}
           {cur?.sheetUrl && !building && <EditBox k={p.k} busy={editBusy} note={editNote} onSubmit={submitEdit} />}
         </main>
           )}
@@ -1097,6 +1116,10 @@ function StickerHomeScreen(p: Props) {
               <button onClick={() => setView("create")} className="ms-btn2 sm mt-3 w-full">
                 <Plus size={17} /> Make a new sheet
               </button>
+              <section id="orders" className="mt-8 scroll-mt-20">
+                <h2 className={cn(DISPLAY, "text-[24px]")}>Your orders</h2>
+                <MyOrders k={p.k} />
+              </section>
             </main>
           )}
         </motion.div>
@@ -1323,19 +1346,17 @@ export function TabBar({ view, onTab, bag }: { view: View; onTab: (v: View) => v
 
 // ---------------------------------------------------------------- the countdown while we draw them
 
-const LINES = ["The crew is warming up…", "Sketching your smile…", "Finding your best angle…", "Making twelve of you at once…", "Mixing the colors…", "Adding the sparkle…", "The crew wants to meet you…", "Almost time for the big reveal…"];
-
-function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack, onRetry }: {
+function Waiting({ title, onTitle, k, making, account, mustSave, name, setName, onSaved, onBack, onRetry }: {
+  /** the name they typed for the top of this sheet */
+  title: string | null; onTitle: (t: string) => void;
   k: string; making: Making; account: boolean; mustSave?: boolean; name: string; setName: (s: string) => void; onSaved: (name: string | null) => void; onBack: () => void; onRetry?: () => void;
 }) {
   const ready = !!making.sheet && making.phase !== "error";
   const [n, setN] = useState(20);
-  const [line, setLine] = useState(0);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     const a = setInterval(() => setN((x) => Math.max(0, x - 1)), 1000);
-    const b = setInterval(() => setLine((x) => (x + 1) % LINES.length), 3200);
-    return () => { clearInterval(a); clearInterval(b); };
+    return () => clearInterval(a);
   }, []);
   const failed = making.phase === "error";
   return (
@@ -1347,8 +1368,8 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
         <span className="max-w-[50%] truncate rounded-full border-[2.5px] border-ink bg-white px-3 py-1 text-[14px] font-bold text-ink">{making.label}</span>
       </header>
       <div className="relative z-10 mx-auto max-w-md px-4 pb-8">
-        <Orbit photo={making.preview} />
-        <div className="relative z-10 mt-1 text-center" aria-live="polite">
+        <WaitShow photo={making.preview} seconds={n} still={failed} ready={ready && !!mustSave} />
+        <div className="relative z-10 mt-3 text-center" aria-live="polite">
           {failed ? (
             <p className="ms-shout !text-[30px]">{making.offline ? "Waiting for your signal" : <>Hmm, that one didn&apos;t work</>}</p>
           ) : (
@@ -1357,18 +1378,9 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
                 <motion.p initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="ms-shout !text-[34px]">
                   Your cartoon is ready!
                 </motion.p>
-              ) : (
-                <>
-                  <motion.div key={n} initial={{ scale: 1.25, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} className="ms-shout !text-[76px] !leading-none tabular-nums">
-                    {n > 0 ? n : <Spark className="mx-auto h-[76px] w-[76px]" />}
-                  </motion.div>
-                  <AnimatePresence mode="wait">
-                    <motion.p key={n > 0 ? line : "x"} className="mt-2.5" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-                      <span className="ms-caption">{making.weak ? WEAK : n > 0 ? LINES[line] : "Any second now…"}</span>
-                    </motion.p>
-                  </AnimatePresence>
-                </>
-              )}
+              ) : making.weak ? (
+                <p className="ms-caption mt-2">{WEAK}</p>
+              ) : null}
             </>
           )}
         </div>
@@ -1387,9 +1399,11 @@ function Waiting({ k, making, account, mustSave, name, setName, onSaved, onBack,
             <ContactForm k={k} name={name} setName={setName} cta={mustSave ? (ready ? "Show me my stickers" : "Save and reveal when ready") : "Save my stickers"} onSaved={(nm) => { setSaved(true); onSaved(nm); }} />
           </section>
         ) : (
-          <p className="mt-5 text-center">
-            <span className="ms-caption"><Check size={17} strokeWidth={3} className="mr-1 inline-block align-[-3px] text-ok" />Saved{name ? `, ${first(name)}` : ""}! Your stickers are on their way…</span>
-          </p>
+          // signed in: nothing to fill in, just name the sheet if they like
+          <label className="ms-card mt-4 block p-4">
+            <span className={cn(DISPLAY, "text-[21px] leading-tight")}>Name your sheet</span>
+            <input value={title ?? first(name)} onChange={(e) => onTitle(e.target.value)} maxLength={24} autoComplete="off" autoCapitalize="words" enterKeyHint="done" onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} placeholder="Whose stickers are these?" className="ms-input mt-2" />
+          </label>
         )}
       </div>
     </main>
@@ -1424,76 +1438,6 @@ function NameEdit({ name, onChange }: { name: string; onChange?: (t: string) => 
       <Pencil size={18} className="shrink-0 text-ink" />
     </button>
   );
-}
-
-/** Their photo in a spinning rainbow ring, with cartoon characters (invented people, the home page's cast) dancing around it like the booth's hosts, and sticker shapes in between. */
-const DANCERS = ["/home/c-astro.webp", "/home/c-duo-wave.webp", "/home/c-rock.webp", "/home/c-sofia-fly.webp"];
-function Orbit({ photo }: { photo: string | null }) {
-  const shapes = [Star, Heart, Sparkle, Note];
-  const ring: ({ kind: "dancer"; src: string } | { kind: "shape"; S: typeof Star })[] = DANCERS.flatMap((src, i) => [{ kind: "dancer" as const, src }, { kind: "shape" as const, S: shapes[i] }]);
-  return (
-    <div className="relative mx-auto mt-2 flex aspect-square w-[min(86vw,340px)] items-center justify-center">
-      <motion.div className="absolute inset-0" animate={{ rotate: 360 }} transition={{ duration: 18, repeat: Infinity, ease: "linear" }}>
-        {ring.map((r, i) => {
-          const ang = (i / ring.length) * Math.PI * 2 - Math.PI / 4;
-          const w = r.kind === "dancer" ? 27 : 15;
-          return (
-            <motion.div
-              key={i}
-              className="absolute"
-              style={{ width: `${w}%`, left: `${(50 + Math.cos(ang) * 40 - w / 2).toFixed(2)}%`, top: `${(50 + Math.sin(ang) * 40 - w / 2).toFixed(2)}%` }}
-              animate={r.kind === "dancer" ? { rotate: [-360 - 8, -360 + 8, -360 - 8], y: [0, -14, 0], scaleY: [1, 0.94, 1] } : { rotate: -360, y: [0, -8, 0], scale: [1, 1.1, 1] }}
-              transition={
-                r.kind === "dancer"
-                  ? { rotate: { duration: 0.9 + (i % 3) * 0.15, repeat: Infinity, ease: "easeInOut" }, y: { duration: 0.45 + (i % 3) * 0.08, repeat: Infinity, ease: "easeOut" }, scaleY: { duration: 0.45 + (i % 3) * 0.08, repeat: Infinity } }
-                  : { rotate: { duration: 18, repeat: Infinity, ease: "linear" }, y: { duration: 0.8 + i * 0.1, repeat: Infinity }, scale: { duration: 1.2 + i * 0.1, repeat: Infinity } }
-              }
-            >
-              {r.kind === "dancer" ? (
-                // the ring spins one way and each dancer counter-spins, so they stay upright and bop
-                <motion.div animate={{ rotate: -360 }} transition={{ duration: 18, repeat: Infinity, ease: "linear" }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={r.src} alt="" className="h-auto w-full drop-shadow-[4px_5px_0_#3A0A1E]" />
-                </motion.div>
-              ) : (
-                <r.S color={BRAND[i % BRAND.length]} />
-              )}
-            </motion.div>
-          );
-        })}
-      </motion.div>
-      <div className="absolute aspect-square w-[64%] translate-x-[6px] translate-y-[7px] rounded-full bg-ink" />
-      <motion.div className="absolute rounded-full border-4 border-ink p-[9px]" style={{ width: "64%", aspectRatio: "1", background: "conic-gradient(#FFD21F 0 25%, #FFFFFF 0 50%, #FFD21F 0 75%, #9BDCFF 0)" }} animate={{ rotate: 360 }} transition={{ duration: 2.6, repeat: Infinity, ease: "linear" }}>
-        <div className="h-full w-full rounded-full border-4 border-ink bg-sunshine" />
-      </motion.div>
-      {photo ? (
-        <SmartImage src={photo} w={480} alt="Your photo" className="absolute aspect-square w-[56%] overflow-hidden rounded-full" imgClassName="object-cover" />
-      ) : (
-        <Sparkles className="absolute text-ink" size={56} />
-      )}
-      <motion.div className="absolute aspect-square w-[56%] rounded-full bg-gradient-to-tr from-transparent via-white/40 to-transparent" animate={{ rotate: 360 }} transition={{ duration: 3.2, repeat: Infinity, ease: "linear" }} />
-    </div>
-  );
-}
-
-const sticker = "h-auto w-full drop-shadow-[3px_4px_0_#3A0A1E]";
-function Star({ color }: { color: string }) {
-  return <svg viewBox="0 0 64 64" className={sticker} aria-hidden="true"><path d="M32 4l8.5 17.3 19 2.8-13.8 13.4 3.3 19L32 47.5 15 56.5l3.3-19L4.5 24.1l19-2.8z" fill={color} stroke="#3A0A1E" strokeWidth="4" strokeLinejoin="round" /></svg>;
-}
-function Heart({ color }: { color: string }) {
-  return <svg viewBox="0 0 64 64" className={sticker} aria-hidden="true"><path d="M32 56S6 40 6 22c0-8 6-14 13.5-14C25 8 29.5 11 32 15.5 34.5 11 39 8 44.5 8 52 8 58 14 58 22c0 18-26 34-26 34z" fill={color} stroke="#3A0A1E" strokeWidth="4" strokeLinejoin="round" /></svg>;
-}
-function Bolt({ color }: { color: string }) {
-  return <svg viewBox="0 0 64 64" className={sticker} aria-hidden="true"><path d="M36 4L10 36h18l-4 24 26-34H32z" fill={color} stroke="#3A0A1E" strokeWidth="4" strokeLinejoin="round" /></svg>;
-}
-function Sparkle({ color }: { color: string }) {
-  return <svg viewBox="0 0 64 64" className={sticker} aria-hidden="true"><path d="M32 4c2.5 14 7 18.5 28 28-21 9.5-25.5 14-28 28-2.5-14-7-18.5-28-28C25 22.5 29.5 18 32 4z" fill={color} stroke="#3A0A1E" strokeWidth="4" strokeLinejoin="round" /></svg>;
-}
-function Smile({ color }: { color: string }) {
-  return <svg viewBox="0 0 64 64" className={sticker} aria-hidden="true"><circle cx="32" cy="32" r="26" fill={color} stroke="white" strokeWidth="5" /><circle cx="23" cy="27" r="3.5" fill="#1E1B2E" /><circle cx="41" cy="27" r="3.5" fill="#1E1B2E" /><path d="M21 37q11 11 22 0" stroke="#1E1B2E" strokeWidth="4" fill="none" strokeLinecap="round" /></svg>;
-}
-function Note({ color }: { color: string }) {
-  return <svg viewBox="0 0 64 64" className={sticker} aria-hidden="true"><path d="M24 46V14l28-6v32" stroke="#3A0A1E" strokeWidth="12" fill="none" strokeLinejoin="round" /><path d="M24 46V14l28-6v32" stroke={color} strokeWidth="6" fill="none" strokeLinejoin="round" /><circle cx="17" cy="47" r="9" fill={color} stroke="#3A0A1E" strokeWidth="3.5" /><circle cx="45" cy="41" r="9" fill={color} stroke="#3A0A1E" strokeWidth="3.5" /></svg>;
 }
 
 function Confetti() {
@@ -1817,16 +1761,7 @@ function Stepper({ value, onChange, small }: { value: number; onChange: (n: numb
 }
 
 /** After paying: thanks, then follow us and DM us from their own phone to get their sticker video back. */
-function Thanks({ k, image, instagram, onMore }: { k: string; image: string | null; instagram: string | null; onMore: () => void }) {
-  const [ig, setIg] = useState(instagram ?? "");
-  const [saved, setSaved] = useState(!!instagram);
-  const save = async () => {
-    if (!ig.trim() || saved) return;
-    try {
-      await post("/api/me/contact", { k, instagram: ig });
-      setSaved(true);
-    } catch {}
-  };
+function Thanks({ k, image, clip, onMore }: { k: string; image: string | null; clip: Clip | null; onMore: () => void }) {
   return (
     <main className="relative mx-auto max-w-md overflow-hidden px-4 pb-[calc(110px+env(safe-area-inset-bottom))]">
       <Confetti />
@@ -1836,30 +1771,26 @@ function Thanks({ k, image, instagram, onMore }: { k: string; image: string | nu
         </motion.div>
         <h1 className="ms-shout mt-4">Order placed!</h1>
         <p className="ms-caption mt-3">We&apos;ll print your stickers and mail them to you, free. Usually 3–7 days.</p>
-        {image && <motion.img initial={{ rotate: -6, y: 20, opacity: 0 }} animate={{ rotate: -3, y: 0, opacity: 1 }} src={small(image, 480)} alt="Your sheet" className="mx-auto mt-5 w-[46%] rounded-2xl bg-white shadow-[6px_7px_0_#3A0A1E]" />}
+        {image && !clip && <motion.img initial={{ rotate: -6, y: 20, opacity: 0 }} animate={{ rotate: -3, y: 0, opacity: 1 }} src={small(image, 480)} alt="Your sheet" className="mx-auto mt-5 w-[46%] rounded-2xl bg-white shadow-[6px_7px_0_#3A0A1E]" />}
       </div>
-      <section className="ms-card z-10 mt-7 p-4">
-        <h2 className={cn(DISPLAY, "text-[22px] leading-tight")}>Want your sticker video?</h2>
-        <p className="mt-1 text-[15px] leading-snug text-ink-soft">Follow us and say hi on Instagram. We&apos;ll DM you a little video of your stickers coming to life.</p>
-        <a href={IG_PROFILE} target="_blank" rel="noreferrer" className="ms-btn2 sm mt-3 w-full">
-          <Instagram size={18} /> Follow @{IG_HANDLE}
-        </a>
-        <a href={IG_DM} target="_blank" rel="noreferrer" onClick={() => { save(); }} className="ms-btn mt-4 w-full">
-          <Instagram size={20} /> Get my sticker video
-        </a>
-        <p className="mt-3 text-center text-[13px] text-ink-soft">Opens a DM to @{IG_HANDLE}. Say hi and we&apos;ll send it back.</p>
-        {!saved ? (
-          <label className="mt-4 block text-[15px] font-bold">
-            Your Instagram <span className="font-normal text-ink-soft">(so we know it&apos;s you)</span>
-            <input className="ms-input mt-1.5" autoCapitalize="none" autoCorrect="off" placeholder="@yourhandle" value={ig} onChange={(e) => setIg(e.target.value)} onBlur={save} />
-          </label>
-        ) : ig ? (
-          <p className="mt-3 flex items-center justify-center gap-1.5 text-[14px] font-semibold text-ok"><Check size={16} /> We&apos;ll look out for @{ig.replace(/^@/, "")}</p>
-        ) : null}
+      {clip && (
+        <section className="ms-card z-10 mt-6 p-4">
+          <h2 className={cn(DISPLAY, "text-[22px] leading-tight")}>Show off while you wait</h2>
+          <p className="mb-3 mt-1 text-[15px] leading-snug text-ink-soft">A 9 second video of your stickers, ready for your story.</p>
+          <StickerVideo clip={clip} />
+        </section>
+      )}
+      <section className="z-10 mt-7">
+        <h2 className="ms-shout !text-[26px]">Your order</h2>
+        <MyOrders k={k} fresh />
+        <p className="mt-3 text-center"><span className="ms-caption !text-[14px]">Find it any time under Shop</span></p>
       </section>
       <button onClick={onMore} className="ms-btn2 sm z-10 mt-6 w-full">
         <Sparkles size={17} /> Make another style
       </button>
+      <a href={IG_PROFILE} target="_blank" rel="noreferrer" className="ms-btn2 sm z-10 mt-3 w-full">
+        <Instagram size={18} /> Follow @{IG_HANDLE}
+      </a>
     </main>
   );
 }

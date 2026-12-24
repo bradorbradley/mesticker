@@ -10,7 +10,7 @@ export interface Look { id: string; name: string; style?: string; idea?: string;
 const cut = (n: string) => `/home/c-${n}.webp`;
 const IDEAS: Look[] = [
   { id: "astronaut", name: "Astronaut", idea: "an astronaut in a white space suit with orange details, floating among stars, moon walks and rockets", img: cut("astro") },
-  { id: "rodeo", name: "Rodeo", idea: "a rodeo star with a cowboy hat, fringe jacket, boots and a lasso", img: cut("cowgirl") },
+  { id: "rodeo", name: "Rodeo", idea: "a rodeo star with a cowboy hat, fringe jacket, boots and a lasso", img: cut("us-rodeo") },
   { id: "rockstar", name: "Rock star", idea: "a glam rock star in a sparkly pink jacket with an electric guitar", img: cut("rock") },
   { id: "wizard", name: "Wizard", idea: "an original wizard in a purple starry robe and pointy hat, casting sparkly spells", img: cut("wizard") },
   { id: "pizza", name: "Pizza chef", idea: "a pizza chef in a white apron and chef hat, tossing dough", img: cut("chef") },
@@ -21,7 +21,7 @@ const IDEAS: Look[] = [
   { id: "suit", name: "Boss mode", idea: "a sharp black suit and dark sunglasses, total boss", img: "/home/sheet-suit.webp" },
 ];
 
-const STYLE_ART: Record<string, string> = { default: "ind-wave", chibi: "fam-wave", yellow: "duo-wave", retro: "groovy-disco" };
+const STYLE_ART: Record<string, string> = { default: "us-snap", chibi: "us-chibi", yellow: "us-yellow", retro: "us-groovy" };
 export const LOOKS: Look[] = [...OFFERED_STYLES().map((s) => ({ id: s.id, name: s.name, style: s.id, img: STYLE_ART[s.id] ? cut(STYLE_ART[s.id]) : `/styles/preview-${s.id}.webp` })), ...IDEAS];
 export const lookById = (id: unknown) => LOOKS.find((l) => l.id === id);
 

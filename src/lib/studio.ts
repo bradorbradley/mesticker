@@ -143,6 +143,12 @@ export async function getMailOrder(sessionId: string): Promise<MailOrder | null>
   const [r] = await getDb()`SELECT * FROM studio_orders WHERE session_id = ${sessionId}`;
   return r ? mailFrom(r as Record<string, unknown>) : null;
 }
+/** One person's orders (paid ones), newest first. */
+export async function ordersOf(ownerIds: string[], orderId: string): Promise<MailOrder[]> {
+  await ensure();
+  const rows = await getDb()`SELECT * FROM studio_orders WHERE status <> 'pending' AND (guest_id = ANY(${ownerIds}) OR order_id = ${orderId}) ORDER BY created_at DESC LIMIT 50`;
+  return rows.map((r) => mailFrom(r as Record<string, unknown>));
+}
 export async function setMailStatus(sessionId: string, status: "paid" | "printing" | "shipped") {
   await ensure();
   if (status === "printing") await getDb()`UPDATE studio_orders SET status = 'printing', printed_at = NOW() WHERE session_id = ${sessionId} AND status <> 'pending'`;

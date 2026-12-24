@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { loggedInAccount } from "@/lib/account-link";
 import { orderFromKey } from "@/lib/me-link";
 import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
@@ -58,6 +59,8 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const styles = on ? await stylesOf(ownerIds).catch(() => []) : [];
   const left = on ? await sheetsLeft(ownerId).catch(() => null) : null;
   const contact = guest ? await contactOf(guest.id).catch(() => null) : null;
+  // signed in on this phone: never ask who they are on a page they started themselves
+  const who = !(contact?.phone || contact?.email) && creation.event === "web" ? await loggedInAccount().catch(() => null) : null;
   const gift = on ? await getGift(orderId).catch(() => null) : null;
   const giftFree = gift ? await giftStillFree(gift) : false;
   // the sheets they've sent to the people on them (only theirs: a copy they received is a different group)
@@ -69,9 +72,9 @@ export default async function MePage({ params, searchParams }: { params: Promise
   return (
     <StickerHome
       k={k}
-      name={guest?.name?.split(" ")[0] ?? gift?.name ?? null}
-      hasAccount={!!(contact?.phone || contact?.email)}
-      email={contact?.email ?? null}
+      name={guest?.name?.split(" ")[0] ?? gift?.name ?? who?.name?.split(" ")[0] ?? null}
+      hasAccount={!!(contact?.phone || contact?.email || who)}
+      email={contact?.email ?? who?.email ?? null}
       instagram={contact?.instagram ?? null}
       linkPhoto={linkPhoto}
       sheets={sheets}

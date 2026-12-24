@@ -69,7 +69,7 @@ function Hero({ onStart }: { onStart: () => void }) {
           <span className="font-display text-[25px] font-extrabold leading-[0.95]">Order online</span>
           <span className="mt-1.5 max-w-[60%] text-[14px] font-medium leading-tight">From {dollars(sheetTotal(1))}, mailed to you</span>
           <Go className="bg-white text-pop" />
-          <Cut eager name="maya-wave" className="ms-bob absolute -bottom-7 -right-1 w-[54%] max-w-[104px]" />
+          <Cut eager name="us-sheet" className="ms-bob absolute -bottom-3 -right-1 w-[58%] max-w-[112px]" />
         </motion.button>
         <motion.div whileTap={{ scale: 0.95, rotate: 1.5 }}>
           <Link href="/events" className="ms-focus relative flex h-full min-h-[156px] flex-col items-start overflow-hidden rounded-[26px] border-4 border-white bg-sunshine p-4 text-left shadow-card">
@@ -95,7 +95,7 @@ function Go({ className }: { className: string }) {
 
 /* ---------- 2. two rows of stickers that slide as you scroll ---------- */
 
-const ROW_A: CutName[] = ["cowgirl", "dog-frisbee", "groovy-disco", "jordan-sing", "duo-leaves", "chef", "crew-five", "maya-float"];
+const ROW_A: CutName[] = ["us-rodeo", "dog-frisbee", "groovy-disco", "jordan-sing", "duo-leaves", "chef", "crew-five", "us-jump"];
 const ROW_B: CutName[] = ["fam-box", "rock", "king-throne", "ind-dance", "gals-jeep", "jordan-gift", "wizard", "groovy-moto"];
 
 function StickerStream() {
@@ -190,7 +190,7 @@ const WISHES: { look: string; text: string; cut: CutName }[] = [
   { look: "rockstar", text: "a rock star in pink sparkles", cut: "rock" },
   { look: "wizard", text: "a wizard casting a spell", cut: "wizard" },
   { look: "pizza", text: "a pizza chef tossing dough", cut: "chef" },
-  { look: "rodeo", text: "a rodeo queen with a lasso", cut: "cowgirl" },
+  { look: "rodeo", text: "the two of us at the rodeo", cut: "us-rodeo" },
   { look: "yellow", text: "Simpsons style, both of us", cut: "duo-leaves" },
 ];
 
@@ -334,7 +334,7 @@ function UseCases() {
 const PEELS: { cut: CutName; to: [number, number]; tilt: number }[] = [
   { cut: "dog-frisbee", to: [6, 10], tilt: -8 },
   { cut: "rock", to: [70, 2], tilt: 9 },
-  { cut: "jordan-sing", to: [8, 58], tilt: 6 },
+  { cut: "us-wave", to: [8, 58], tilt: 6 },
   { cut: "sofia-fly", to: [64, 60], tilt: -7 },
   { cut: "wizard", to: [38, 34], tilt: 4 },
 ];

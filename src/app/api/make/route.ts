@@ -8,7 +8,7 @@ import { loadImageBuffer } from "@/lib/sheet-render";
 import { uploadImage } from "@/lib/storage";
 import { meKey } from "@/lib/me-link";
 import { loggedInAccount } from "@/lib/account-link";
-import { saveContact } from "@/lib/me-account";
+import { signInPage } from "@/lib/me-account";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
@@ -42,6 +42,6 @@ export async function POST(req: NextRequest) {
   await fillCreation(orderId, { photoUrl: url, stickerUrl: null, stickers: [], sheets: [] });
   // logged in already (Google, or an emailed start link): the page is theirs (name + email) from the start
   const acct = await loggedInAccount().catch(() => null);
-  if (acct) await saveContact(orderId, { name: acct.name, email: acct.email, phone: null, instagram: null, sms: false }).catch(() => {});
+  if (acct) await signInPage(orderId, acct).catch((e) => console.error("[make] sign-in", e));
   return NextResponse.json({ k: meKey(orderId) });
 }

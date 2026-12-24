@@ -132,7 +132,12 @@ export async function joinPhoneAccount(orderId: string, phone: string): Promise<
   const sql = getDb();
   const [g] = await sql`SELECT id FROM event_guests WHERE phone = ${phone}`;
   if (!g) return null;
-  const guestId = String(g.id);
+  return joinAccount(orderId, String(g.id));
+}
+
+/** Put this link, and what was made on it, on an account. */
+async function joinAccount(orderId: string, guestId: string): Promise<string> {
+  const sql = getDb();
   const [c] = await sql`SELECT guest_id FROM guest_creations WHERE order_id = ${orderId}`;
   const was = (c?.guest_id as string) ?? null;
   await sql`UPDATE guest_creations SET guest_id = ${guestId} WHERE order_id = ${orderId}`;
@@ -144,6 +149,23 @@ export async function joinPhoneAccount(orderId: string, phone: string): Promise<
   }
   await adoptLink(orderId, guestId);
   return guestId;
+}
+
+/**
+ * Someone signed in (Google, or a link we emailed them) is on this page: it's theirs now. If their email
+ * already has an account from another page, this page joins it (saving the email here again would silently
+ * do nothing, and the page would keep asking who they are). A page that belongs to someone else stays theirs.
+ */
+export async function signInPage(orderId: string, who: { email: string; name: string | null }): Promise<void> {
+  await ensureAccountTables();
+  const sql = getDb();
+  const [cur] = await sql`SELECT g.id, g.email, g.phone FROM guest_creations c JOIN event_guests g ON g.id = c.guest_id WHERE c.order_id = ${orderId}`;
+  const email = who.email.trim().toLowerCase();
+  if (cur && (cur.phone || hasEmail(cur.email as string)) && String(cur.email).toLowerCase() !== email) return;
+  const [mine] = await sql`SELECT id, name FROM event_guests WHERE lower(email) = ${email} ORDER BY updated_at DESC LIMIT 1`;
+  if (!mine) return void (await saveContact(orderId, { name: who.name, email, phone: null, instagram: null, sms: false }));
+  if (cur?.id !== mine.id) await joinAccount(orderId, String(mine.id));
+  if (!mine.name && who.name) await sql`UPDATE event_guests SET name = ${who.name.slice(0, 40)}, updated_at = NOW() WHERE id = ${mine.id}`;
 }
 
 /** The newest link (order) of the account with this phone. */
