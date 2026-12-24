@@ -33,7 +33,8 @@ const hmac = (k: string | Buffer, s: string) => createHmac("sha256", k).update(s
 async function r2(method: "PUT" | "GET", id: string, body?: Buffer, contentType?: string, query = "") {
   const { account, key, secret, bucket } = env();
   const host = `${account}.r2.cloudflarestorage.com`;
-  const path = id ? `/${bucket}/${encodeURIComponent(id)}` : `/${bucket}`;
+  // a "/" in a key ("sys/...") stays a "/": R2 signs the path that way and answers 403 to an escaped one
+  const path = id ? `/${bucket}/${id.split("/").map(encodeURIComponent).join("/")}` : `/${bucket}`;
   const now = new Date();
   const amz = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const day = amz.slice(0, 8);
