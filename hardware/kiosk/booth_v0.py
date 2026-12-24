@@ -605,7 +605,7 @@ def dims_points():
 
 INSIDE_CALLOUTS = [
     ("PixCut S1 printer", (-0.06, 0.06, 0.04), "Liene PixCut S1: prints + kiss-cuts"),
-    ("Paper cassette", (0, 0.04, 0.0), "Paper cassette (36 sheets)"),
+    ("Paper cassette", (0, 0.04, 0.0), "Paper cassette (18 sheets)"),
     ("Power strip", (0.08, 0, 0.0), "Power strip: printer + laptop"),
     ("Rear door", (0.05, 0, 0.03), "Hinged rear door for refills"),
     ("Yoga base (keyboard down)", (0.1, 0.05, 0.0), "Yoga base, keyboard down"),

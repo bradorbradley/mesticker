@@ -34,6 +34,15 @@ const styleColors: Record<string, string> = {
   custom: "from-violet-400 to-fuchsia-500",
 };
 
+// only our own drawings: some presets' stock pictures show other companies' characters
+const OWN_PREVIEW: Record<string, string | null> = {
+  pixar: "/events/styles/pixar.webp",
+  simpsons: "/events/styles/simpsons.webp",
+  spongebob: null,
+  "rick-and-morty": null,
+};
+const preview = (p: StylePreset) => (p.id in OWN_PREVIEW ? OWN_PREVIEW[p.id] : p.previewImage);
+
 export default function StyleGrid({
   onSelect,
   disabled,
@@ -123,7 +132,7 @@ export default function StyleGrid({
               maxLength={200}
             />
             {customError && (
-              <p className="text-xs text-red-500 mt-1">{customError}</p>
+              <p className="text-[13px] text-problem mt-1">{customError}</p>
             )}
             <motion.button
               whileTap={{ scale: 0.95 }}
@@ -165,15 +174,21 @@ export default function StyleGrid({
               />
 
               {/* Preview image */}
-              {!isRandom && !isCustom && preset.previewImage && (
+              {!isRandom && !isCustom && preview(preset) && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={preset.previewImage}
+                  src={preview(preset) ?? ""}
                   alt={preset.name}
                   className="absolute inset-0 w-full h-full object-cover object-top"
                   draggable={false}
                   loading="lazy"
                 />
+              )}
+
+              {!isRandom && !isCustom && !preview(preset) && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <Sparkles size={28} className="text-white/80" aria-hidden="true" />
+                </div>
               )}
 
               {/* Random icon */}
@@ -192,7 +207,7 @@ export default function StyleGrid({
 
               {/* Name overlay */}
               <div className="absolute bottom-0 left-0 right-0 p-1.5 bg-gradient-to-t from-black/70 to-transparent">
-                <p className="text-white text-[11px] font-bold leading-tight drop-shadow-sm truncate">
+                <p className="text-white text-[13px] font-bold leading-tight drop-shadow-sm truncate">
                   {preset.name}
                 </p>
               </div>

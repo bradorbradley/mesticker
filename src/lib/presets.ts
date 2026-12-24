@@ -21,7 +21,7 @@ export const stylePresets: StylePreset[] = [
   },
   {
     id: "pixar",
-    name: "Pixar",
+    name: "Storybook 3D",
     description: "3D animated movie character",
     previewImage: "/presets/3d-animated.jpg",
     prompt:
@@ -30,8 +30,8 @@ export const stylePresets: StylePreset[] = [
   },
   {
     id: "spongebob",
-    name: "SpongeBob",
-    description: "Bikini Bottom cartoon style",
+    name: "Undersea Toon",
+    description: "Bright, goofy sea-cartoon style",
     previewImage: "/presets/spongebob.webp",
     prompt:
       "Transform this photo into a character that belongs in the SpongeBob SquarePants universe. Bright saturated Nickelodeon palette, exaggerated goofy expression, simple shapes, flat shading. Capture the wacky Bikini Bottom energy. Keep the person recognizable." +
@@ -39,8 +39,8 @@ export const stylePresets: StylePreset[] = [
   },
   {
     id: "simpsons",
-    name: "Simpsons",
-    description: "Yellow skin, Springfield style",
+    name: "Yellow Toon",
+    description: "Yellow skin, big round eyes",
     previewImage: "/presets/simpsons.jpg",
     prompt:
       "Transform this photo into a character from The Simpsons. Yellow skin, overbite, bulging round eyes, classic Springfield cartoon style. Simplified features. Keep the person recognizable — capture their hairstyle, clothing, and distinguishing features." +
@@ -48,8 +48,8 @@ export const stylePresets: StylePreset[] = [
   },
   {
     id: "rick-and-morty",
-    name: "Rick & Morty",
-    description: "Interdimensional cartoon style",
+    name: "Sci-Fi Toon",
+    description: "Wobbly sci-fi cartoon style",
     previewImage: "/presets/rick-morty.webp",
     prompt:
       "Transform this photo into a character from Rick and Morty. Wobbly hand-drawn outlines, slightly asymmetric features, flat cel-shaded colors, sci-fi cartoon energy. Exaggerated head proportions, simple oval eyes with visible pupils. Keep the person recognizable." +

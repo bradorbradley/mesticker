@@ -14,15 +14,15 @@ export default function LegalPage({
 }) {
   return (
     <main className="mx-auto min-h-dvh max-w-2xl px-6 py-8">
-      <Link href="/" className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-primary">
+      <Link href="/" className="ms-pill mb-6">
         <ArrowLeft size={14} /> Back to MeSticker
       </Link>
-      <h1 className="mb-1 font-display text-3xl font-bold">{title}</h1>
+      <h1 className="mb-1 font-display text-[34px] font-extrabold leading-tight">{title}</h1>
       <p className="mb-6 text-sm text-muted-foreground">Last updated {LEGAL.updated}</p>
-      {intro && <div className="mb-6 text-sm leading-relaxed">{intro}</div>}
-      <nav className="mb-8 rounded-2xl bg-primary/5 p-4 text-sm">
+      {intro && <div className="mb-6 text-[16px] leading-relaxed">{intro}</div>}
+      <nav className="ms-card mb-8 p-5 text-[15px]">
         <p className="mb-2 font-semibold">Contents</p>
-        <ol className="ml-5 list-decimal space-y-1">
+        <ol className="ml-5 list-decimal space-y-2.5">
           {sections.map((s) => (
             <li key={s.id}>
               <a href={`#${s.id}`} className="text-primary hover:underline">
@@ -32,10 +32,10 @@ export default function LegalPage({
           ))}
         </ol>
       </nav>
-      <div className="space-y-8 text-sm leading-relaxed [&_li]:mb-1 [&_ul]:ml-5 [&_ul]:list-disc [&_ul]:space-y-1">
+      <div className="space-y-8 text-[16px] leading-relaxed [&_li]:mb-1 [&_ul]:ml-5 [&_ul]:list-disc [&_ul]:space-y-1">
         {sections.map((s, i) => (
           <section key={s.id} id={s.id} className="scroll-mt-6">
-            <h2 className="mb-2 text-base font-bold">
+            <h2 className="mb-2 font-display text-[21px] font-extrabold leading-tight">
               {i + 1}. {s.title}
             </h2>
             <div className="space-y-3">{s.body}</div>

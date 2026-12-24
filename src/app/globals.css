@@ -2,23 +2,99 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * MeSticker brand kit. "Fresh peel" (liner page, paper cards, one pop-pink button) is the everyday
+ * look; "Flash" (.ms-flash inside a .ms-burst) is only for the countdown, the reveal and order placed.
+ */
 :root {
-  --background: #fefcff;
+  --c-pop: 217 15 91;
+  --c-pop-dark: 168 12 71;
+  --c-flash: 255 46 126;
+  --c-flash-light: 255 75 146;
+  --c-bubble: 255 143 185;
+  --c-blush: 255 220 232;
+  --c-liner: 255 241 246;
+  --c-paper: 255 255 255;
+  --c-sunshine: 255 210 31;
+  --c-sunshine-light: 255 223 92;
+  --c-sky: 155 220 255;
+  --c-ink: 58 10 30;
+  --c-ink-soft: 107 42 69;
+  --c-hairline: 243 191 211;
+  --c-cut-line: 194 96 138;
+  --c-ok: 0 95 138;
+  --c-problem: 168 50 0;
+
+  /* the names older screens use */
+  --c-primary: 217 15 91;
+  --c-primary-light: 255 143 185;
+  --c-primary-dark: 168 12 71;
+  --c-accent-pink: 217 15 91;
+  --c-accent-orange: 255 210 31;
+  --c-accent-yellow: 255 210 31;
+  --c-accent-green: 0 95 138;
+  --c-accent-cyan: 155 220 255;
+  --c-accent-blue: 155 220 255;
+  --c-background: 255 241 246;
+  --c-muted: 255 220 232;
+  --c-muted-foreground: 107 42 69;
+  --c-border: 243 191 211;
+  --c-ring: 58 10 30;
+
+  --foreground: rgb(var(--c-ink));
+  --page: rgb(var(--c-liner));
+  --font-display: var(--font-baloo), "Arial Rounded MT Bold";
+  --font-body: var(--font-figtree);
+  --font-flash: var(--font-titan);
+  --shadow-card: 0 0 0 1px #f6ccdc, 0 12px 26px rgba(150, 10, 70, 0.14);
+  --shadow-button: 0 0 0 1px #f3bfd3, 0 7px 0 -1px #f0b3cb, 0 14px 22px rgba(150, 10, 70, 0.22);
+  --shadow-glow: var(--shadow-button);
+  --shadow-glow-lg: var(--shadow-button);
+  --shadow-glow-pink: var(--shadow-button);
+  --shadow-soft: 0 0 0 1px rgb(var(--c-hairline) / 0.6), 0 4px 12px rgba(150, 10, 70, 0.08);
+  --shadow-soft-lg: 0 0 0 1px rgb(var(--c-hairline) / 0.6), 0 8px 24px rgba(150, 10, 70, 0.12);
+  --shadow-lift: 0 14px 34px rgba(150, 10, 70, 0.22);
+  --shadow-pop: 5px 6px 0 rgb(var(--c-ink));
+}
+
+/* The booth and the owner's tools keep the look they had (purple, Fredoka + Nunito). */
+.look-classic,
+body:has(.look-classic) {
+  --c-primary: 124 92 252;
+  --c-primary-light: 167 139 250;
+  --c-primary-dark: 91 63 214;
+  --c-accent-pink: 255 107 157;
+  --c-accent-orange: 255 159 67;
+  --c-accent-yellow: 254 202 87;
+  --c-accent-green: 46 213 115;
+  --c-accent-cyan: 69 227 255;
+  --c-accent-blue: 91 159 255;
+  --c-background: 254 252 255;
+  --c-muted: 245 243 255;
+  --c-muted-foreground: 124 124 138;
+  --c-border: 237 233 254;
+  --c-ring: 124 92 252;
   --foreground: #1a1a2e;
-  --font-display: "Fredoka", system-ui, sans-serif;
-  --font-body: "Nunito", system-ui, sans-serif;
-  --gradient-primary: linear-gradient(135deg, #7C5CFC 0%, #FF6B9D 100%);
-  --gradient-warm: linear-gradient(135deg, #FF6B9D 0%, #FF9F43 100%);
-  --gradient-cool: linear-gradient(135deg, #45E3FF 0%, #7C5CFC 100%);
-  --gradient-sunset: linear-gradient(135deg, #FF9F43 0%, #FF6B9D 50%, #7C5CFC 100%);
-  --gradient-bg: radial-gradient(ellipse at top, #F5F3FF 0%, #FEFCFF 50%, #FFF5F9 100%);
+  --page: radial-gradient(ellipse at top, #f5f3ff 0%, #fefcff 50%, #fff5f9 100%);
+  --font-display: "Fredoka";
+  --font-body: "Nunito";
+  --shadow-glow: 0 0 20px rgba(124, 92, 252, 0.3);
+  --shadow-glow-lg: 0 0 40px rgba(124, 92, 252, 0.4);
+  --shadow-glow-pink: 0 0 20px rgba(255, 107, 157, 0.3);
+  --shadow-soft: 0 2px 20px rgba(0, 0, 0, 0.06);
+  --shadow-soft-lg: 0 4px 30px rgba(0, 0, 0, 0.08);
+  --shadow-card: 0 8px 30px rgba(124, 92, 252, 0.12);
+  color: var(--foreground);
+  font-family: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.look-classic {
+  display: contents;
 }
 
 body {
   color: var(--foreground);
-  background: var(--gradient-bg);
-  font-family: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: var(--page);
+  font-family: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   min-height: 100dvh;
@@ -39,39 +115,312 @@ body {
   scrollbar-width: none;
 }
 
-/* === Gradient utilities === */
-.gradient-primary {
-  background: var(--gradient-primary);
+@layer components {
+  /* === Buttons: .ms-btn is the one main action, .ms-btn2 the second choice === */
+  .ms-btn,
+  .ms-btn2 {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 58px;
+    box-sizing: border-box;
+    padding: 0 18px;
+    text-align: center;
+    cursor: pointer;
+    font: 800 19px/1.1 var(--font-display), system-ui, sans-serif;
+    border-radius: 20px;
+    transition: transform 0.12s ease-out, box-shadow 0.12s ease-out;
+  }
+  .ms-btn {
+    background: rgb(var(--c-pop));
+    color: #fff;
+    border: 4px solid #fff;
+    box-shadow: var(--shadow-button);
+  }
+  .ms-btn::before {
+    content: "";
+    position: absolute;
+    left: 12px;
+    top: 6px;
+    width: 20px;
+    height: 5px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.75);
+    transform: rotate(-6deg);
+    pointer-events: none;
+  }
+  .ms-btn2 {
+    background: #fff;
+    color: rgb(var(--c-ink));
+    border: 2px dashed rgb(var(--c-cut-line));
+  }
+  .ms-btn.sm,
+  .ms-btn2.sm {
+    min-height: 50px;
+    padding: 0 24px;
+    font-size: 17px;
+    border-radius: 18px;
+  }
+  .ms-btn.sm::before {
+    left: 9px;
+    top: 5px;
+    width: 14px;
+  }
+  .ms-btn:active {
+    transform: translateY(5px);
+  }
+  .ms-btn2:active {
+    transform: translateY(2px);
+  }
+  .ms-btn:disabled,
+  .ms-btn2:disabled {
+    background: rgb(var(--c-blush));
+    color: rgb(var(--c-ink-soft));
+    box-shadow: 0 0 0 1px rgb(var(--c-hairline));
+    cursor: default;
+    transform: none;
+  }
+  .ms-btn:disabled::before {
+    display: none;
+  }
+  .ms-flash .ms-btn,
+  .ms-flash .ms-btn2 {
+    font: 400 18px/1.1 var(--font-flash), "Arial Black", sans-serif;
+    color: rgb(var(--c-ink));
+    border: 3px solid rgb(var(--c-ink));
+    border-radius: 18px;
+    box-shadow: 4px 5px 0 rgb(var(--c-ink));
+  }
+  .ms-flash .ms-btn.sm,
+  .ms-flash .ms-btn2.sm {
+    font-size: 16px;
+  }
+  .ms-flash .ms-btn {
+    background: rgb(var(--c-sunshine));
+  }
+  .ms-flash.on-sun .ms-btn {
+    background: rgb(var(--c-flash));
+  }
+  .ms-flash .ms-btn2 {
+    background: #fff;
+  }
+  .ms-flash .ms-btn::before {
+    display: none;
+  }
+  .ms-flash .ms-btn:active,
+  .ms-flash .ms-btn2:active {
+    transform: translate(4px, 5px);
+    box-shadow: 0 0 0 rgb(var(--c-ink));
+  }
+  .ms-flash .ms-btn:disabled,
+  .ms-flash .ms-btn2:disabled {
+    background: rgb(var(--c-blush));
+    color: rgb(var(--c-ink-soft));
+    box-shadow: 4px 5px 0 rgb(var(--c-ink) / 0.35);
+    transform: none;
+  }
+
+  /* === Small helpers: Profile, Send, rename, next and previous === */
+  .ms-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 44px;
+    height: 44px;
+    box-sizing: border-box;
+    padding: 0 14px;
+    border-radius: 22px;
+    background: #fff;
+    color: rgb(var(--c-ink));
+    font: 700 15px/1 var(--font-body), system-ui, sans-serif;
+    box-shadow: 0 0 0 1px rgb(var(--c-hairline)), 0 4px 10px rgba(150, 10, 70, 0.1);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ms-pill.round {
+    padding: 0;
+    width: 44px;
+    flex-shrink: 0;
+  }
+  .ms-pill:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  /* a small control whose touch area is still 44px */
+  .ms-hit {
+    position: relative;
+  }
+  .ms-hit::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+
+  /* === Cards === */
+  .ms-card {
+    position: relative;
+    background: #fff;
+    border-radius: 24px;
+    box-shadow: var(--shadow-card);
+    color: rgb(var(--c-ink));
+  }
+  .ms-flash .ms-card {
+    border: 3px solid rgb(var(--c-ink));
+    border-radius: 18px;
+    box-shadow: var(--shadow-pop);
+  }
+  .ms-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 0 0 1.5px currentColor;
+    font: 700 13px/1 var(--font-body), system-ui, sans-serif;
+    white-space: nowrap;
+  }
+  .ms-badge.ok {
+    color: rgb(var(--c-ok));
+  }
+  .ms-badge.wait {
+    color: rgb(var(--c-ink));
+    background: rgb(var(--c-sunshine));
+  }
+
+  /* === Fields: the dashed line means "fill me in" === */
+  .ms-input {
+    width: 100%;
+    box-sizing: border-box;
+    height: 52px;
+    padding: 0 15px;
+    border: 2px dashed rgb(var(--c-cut-line));
+    border-radius: 18px;
+    background: #fff;
+    color: rgb(var(--c-ink));
+    font: 500 17px/1.2 var(--font-body), system-ui, sans-serif;
+  }
+  .ms-input::placeholder {
+    color: rgb(var(--c-ink-soft));
+    opacity: 1;
+  }
+  .ms-oops {
+    border-radius: 14px;
+    background: rgb(var(--c-blush));
+    color: rgb(var(--c-problem));
+    padding: 9px 12px;
+    text-align: center;
+    font: 600 14px/1.35 var(--font-body), system-ui, sans-serif;
+  }
+  .ms-oops::before {
+    content: "!";
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: rgb(var(--c-problem));
+    color: #fff;
+    font-weight: 700;
+    font-size: 12px;
+    line-height: 1;
+    vertical-align: 1px;
+  }
+
+  /* === The logo's rings, behind one hero === */
+  .ms-target {
+    border-radius: 50%;
+    background: radial-gradient(circle closest-side, #fff 0 40%, rgb(var(--c-sky)) 40.4% 60%, rgb(var(--c-bubble)) 60.4% 80%, rgb(var(--c-sunshine)) 80.4% 99.6%, rgb(var(--c-sunshine) / 0) 100%);
+  }
+
+  /* === Flash: rays, comic lettering, hard shadows === */
+  .ms-burst {
+    position: relative;
+    overflow: hidden;
+    background: rgb(var(--c-flash));
+    color: rgb(var(--c-ink));
+  }
+  .ms-burst.sun {
+    background: rgb(var(--c-sunshine));
+  }
+  /* drawn small and scaled up, so the turning layer stays light on phones */
+  .ms-rays {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 600px;
+    height: 600px;
+    margin: -300px 0 0 -300px;
+    overflow: visible;
+    fill: rgb(var(--c-flash-light));
+    transform: scale(3);
+    animation: ms-rays 60s linear infinite;
+    will-change: transform;
+    pointer-events: none;
+  }
+  .sun > .ms-rays {
+    fill: rgb(var(--c-sunshine-light));
+  }
+  .ms-shout {
+    font: 400 38px/1.02 var(--font-flash), "Arial Black", sans-serif;
+    color: #fff;
+    text-shadow: 3px 4px 0 rgb(var(--c-ink));
+  }
+  .ms-caption {
+    display: inline-block;
+    padding: 7px 13px;
+    background: #fff;
+    border: 2.5px solid rgb(var(--c-ink));
+    color: rgb(var(--c-ink));
+    font: 600 16px/1.35 var(--font-body), system-ui, sans-serif;
+    transform: rotate(-1deg);
+  }
+
+  .ms-btn:focus-visible,
+  .ms-btn2:focus-visible,
+  .ms-pill:focus-visible,
+  .ms-input:focus-visible,
+  .ms-focus:focus-visible,
+  label.ms-btn:has(:focus-visible),
+  label.ms-btn2:has(:focus-visible) {
+    outline: 3px solid rgb(var(--c-ink));
+    outline-offset: 3px;
+  }
 }
-.gradient-warm {
-  background: var(--gradient-warm);
+
+@keyframes ms-rays {
+  from {
+    transform: scale(3) rotate(0);
+  }
+  to {
+    transform: scale(3) rotate(360deg);
+  }
 }
-.gradient-cool {
-  background: var(--gradient-cool);
-}
+
+/* === Names older screens use, in the brand kit's colours === */
+.gradient-primary,
+.gradient-warm,
+.gradient-cool,
 .gradient-sunset {
-  background: var(--gradient-sunset);
+  background: rgb(var(--c-pop));
 }
-
 .gradient-text {
-  background: var(--gradient-primary);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: rgb(var(--c-ink));
 }
-
-/* === Glossy / glass effects === */
-.glass {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.4);
-}
+.glass,
 .glass-strong {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: #fff;
 }
 
 /* Sticker-like glossy sheen overlay */
@@ -99,31 +448,77 @@ body {
 
 /* === Shimmer gradient for loading states === */
 .shimmer-bg {
-  background: linear-gradient(90deg, #F5F3FF 25%, #EDE9FE 37%, #F5F3FF 63%);
+  background: linear-gradient(90deg, rgb(var(--c-liner)) 25%, rgb(var(--c-blush)) 37%, rgb(var(--c-liner)) 63%);
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
 }
 
-/* === Button gradient style === */
 .btn-gradient {
-  background: var(--gradient-primary);
+  background: rgb(var(--c-pop));
   color: white;
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-weight: 800;
+  border: 3px solid #fff;
+  position: relative;
+  transition: transform 0.12s;
+}
+.btn-gradient:active {
+  transform: translateY(4px);
+}
+
+/* ...and as they always were in the booth and the owner's tools */
+.look-classic .gradient-primary {
+  background: linear-gradient(135deg, #7c5cfc 0%, #ff6b9d 100%);
+}
+.look-classic .gradient-warm {
+  background: linear-gradient(135deg, #ff6b9d 0%, #ff9f43 100%);
+}
+.look-classic .gradient-cool {
+  background: linear-gradient(135deg, #45e3ff 0%, #7c5cfc 100%);
+}
+.look-classic .gradient-sunset {
+  background: linear-gradient(135deg, #ff9f43 0%, #ff6b9d 50%, #7c5cfc 100%);
+}
+.look-classic .gradient-text {
+  background: linear-gradient(135deg, #7c5cfc 0%, #ff6b9d 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.look-classic .glass {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+.look-classic .glass-strong {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+.look-classic .shimmer-bg {
+  background: linear-gradient(90deg, #f5f3ff 25%, #ede9fe 37%, #f5f3ff 63%);
+  background-size: 200% 100%;
+}
+.look-classic .btn-gradient {
+  background: linear-gradient(135deg, #7c5cfc 0%, #ff6b9d 100%);
+  font-family: inherit;
   font-weight: 600;
   border: none;
-  position: relative;
   overflow: hidden;
   transition: transform 0.15s, box-shadow 0.15s;
 }
-.btn-gradient:hover {
+.look-classic .btn-gradient:hover {
   box-shadow: 0 4px 20px rgba(124, 92, 252, 0.4);
 }
-.btn-gradient:active {
+.look-classic .btn-gradient:active {
   transform: scale(0.97);
 }
 
 /* Subtle dot pattern for backgrounds */
 .dot-pattern {
-  background-image: radial-gradient(circle, #EDE9FE 1px, transparent 1px);
+  background-image: radial-gradient(circle, rgb(var(--c-hairline)) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -133,4 +528,14 @@ body {
 }
 .safe-top {
   padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-rays {
+    animation: none;
+  }
+  .ms-btn,
+  .ms-btn2 {
+    transition: none;
+  }
 }

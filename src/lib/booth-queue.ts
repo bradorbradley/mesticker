@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { getDb, dbOn } from "@/lib/db";
+import { bundlePrice } from "@/lib/booth-config";
 import { bumpQueue, readDoc, writeDoc } from "@/lib/queue-signal";
 import { r2On } from "@/lib/r2";
 
@@ -129,6 +130,9 @@ function ensureTable() {
   }
   return tableReady;
 }
+
+/** For the owner's admin (src/lib/admin/data.ts), which reads the table with its own slim queries. */
+export const queueTable = () => ensureTable();
 
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
@@ -278,6 +282,31 @@ export async function claimNext(boothId: string | null, includeUnverified: boole
   `;
   if (rows.length) await bumpQueue();
   return rows.length ? fromRow(rows[0] as Row) : null;
+}
+
+/** Money and sheets since a moment (the owner's "today"). Cents at the booth's own prices, before Stripe's fee. */
+export async function salesSince(from: Date): Promise<{ paidOrders: number; paidSheets: number; cents: number; freeOrders: number; freeSheets: number }> {
+  let rows: { product_id: string; paid: boolean; n: number }[];
+  if (inMemory()) rows = [...memory().values()].filter((o) => o.verified && Date.parse(o.createdAt) >= from.getTime()).map((o) => ({ product_id: o.productId, paid: !!o.checkoutId, n: 1 }));
+  else {
+    await ensureTable();
+    rows = (await getDb()`
+      SELECT product_id, checkout_id IS NOT NULL AS paid, COUNT(*)::int AS n FROM booth_queue
+      WHERE verified AND created_at >= ${from.toISOString()} GROUP BY 1, 2`) as typeof rows;
+  }
+  const t = { paidOrders: 0, paidSheets: 0, cents: 0, freeOrders: 0, freeSheets: 0 };
+  for (const r of rows) {
+    const sheets = Math.max(1, r.product_id.split("+").filter(Boolean).length);
+    if (r.paid) {
+      t.paidOrders += r.n;
+      t.paidSheets += r.n * sheets;
+      t.cents += r.n * bundlePrice(sheets);
+    } else {
+      t.freeOrders += r.n;
+      t.freeSheets += r.n * sheets;
+    }
+  }
+  return t;
 }
 
 /**
@@ -462,6 +491,8 @@ export interface StationReport {
   nextBeat?: number;
   /** what the printer says about its ribbon and paper */
   supplies?: string;
+  /** the unattended station can't print until someone does this (the booth screen says "back in a minute") */
+  pause?: string | null;
 }
 let stationTable: Promise<unknown> | null = null;
 const stationMem = () => {

@@ -1,9 +1,11 @@
 "use client";
 
+import { inBoothApp, STAFF_EVENT } from "@/lib/booth-screen";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
+import { Camera, Check, Mail, Printer, RefreshCw, RotateCcw, Smartphone } from "lucide-react";
 import QRCode from "qrcode";
-import { eventStyleOptions, stylePresets } from "@/lib/presets";
+import { eventStyleOptions } from "@/lib/presets";
 import {
   BOOTH_FREE_MODE,
   BOOTH_FROM_LABEL,
@@ -24,11 +26,10 @@ import { cn } from "@/lib/utils";
 import type { PartyEvent } from "@/lib/party-events";
 import GuestSignup, { GuestForm, loadSavedGuest, saveGuest, type SavedGuest } from "@/components/booth/guest-signup";
 import { EventAttract, EventDone, EventGenerating, EventReveal, EventWait, HostsMascot, primeMusic, type WaitInfo } from "@/components/booth/event-booth";
-import Mascot from "./mascot";
 import BoothCamera from "./booth-camera";
+import { Character, Countdown, TurningRays, FlashProvider, Ico, Spark, Spinner, Wordmark, plain, useFlash } from "./flash";
 import OperatorPanel, { IMAGE_MODELS, providersFor, type BoothSettings, type GenStats } from "./operator-panel";
 import { u } from "./units";
-import LoadingState from "@/components/loading-state";
 import { WAIT_GAMES, type WaitGameId } from "./games/wait-games";
 
 type Step = "attract" | "camera" | "generating" | "reveal" | "sheets" | "printing" | "done";
@@ -234,8 +235,6 @@ async function buildKit(sheets: SheetKind[], main: string, variants: Variants): 
   return perSheet.flat();
 }
 
-/** Style examples on the attract screen. */
-const BOOTH_STYLES = stylePresets.filter((p) => p.id !== "custom");
 const MAX_TRIES = 3; // generations per guest
 
 /** Seconds of no touches before a screen gives up and returns to attract. */
@@ -343,6 +342,16 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   const [digitalUrl, setDigitalUrl] = useState<string | null>(null);
   const [settings, setSettings] = useState<BoothSettings | null>(null);
   const [operatorOpen, setOperatorOpen] = useState(false);
+  // in the Booth app: no staff panel by holding the logo (the app asks for the owner's PIN first), and
+  // "free" comes only from the owner's switch on the server, never from this page's own settings
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    if (!inBoothApp()) return;
+    setLocked(true);
+    const open = () => setOperatorOpen(true);
+    window.addEventListener(STAFF_EVENT, open);
+    return () => window.removeEventListener(STAFF_EVENT, open);
+  }, []);
   const [paid, setPaid] = useState(false);
   // Sticker is done but the guest is mid-game: the "It's ready!" takeover plays first.
   const [stickerReady, setStickerReady] = useState(false);
@@ -766,7 +775,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
       clearInterval(t);
     };
   }, []);
-  const freeMode = !!event?.free || eventFree || (settings?.freeMode ?? BOOTH_FREE_MODE);
+  const freeMode = !!event?.free || eventFree || (locked ? BOOTH_FREE_MODE : (settings?.freeMode ?? BOOTH_FREE_MODE));
 
   // ---- "Take from mobile": the guest's phone takes the photo, then either device picks sheets / pays.
   // This laptop stays the brain (it makes the stickers and sends the print order); the phone
@@ -878,8 +887,12 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
     setPhoneConnected(false);
   }, [step, freeMode]);
 
+  const flash = !event?.look; // the walk-up booth has our look, party pages their own
   return (
-    <div className={cn("booth fixed inset-0 z-40 flex flex-col overflow-hidden", event?.look?.themeClass)}>
+    <FlashProvider value={flash}>
+    <MotionConfig reducedMotion={flash ? "user" : "never"}>
+    <div className={cn("booth fixed inset-0 z-40 flex flex-col overflow-hidden", event?.look ? event.look.themeClass : "booth-flash")}>
+      {flash && step === "generating" && <TurningRays />}
       <TopBar
         step={step}
         canJump={(s) =>
@@ -891,7 +904,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
           if (s === "camera") setPhoto(null);
           setStep(s);
         }}
-        onSecret={() => setOperatorOpen(true)}
+        onSecret={() => !locked && setOperatorOpen(true)}
         onHome={step !== "attract" && step !== "printing" ? reset : undefined}
       />
 
@@ -959,7 +972,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                 mascot={event?.look ? <HostsMascot look={event.look} style={{ height: u(20) }} className="self-start short:hidden portrait:hidden" /> : undefined}
               />
             )}
-            {step === "generating" && (event?.look ? <EventGenerating look={event.look} photo={photo} ready={stickerReady} /> : <Generating photo={photo} ready={stickerReady} />)}
+            {step === "generating" && (event?.look ? <EventGenerating look={event.look} photo={photo} ready={stickerReady} /> : <Countdown photo={photo} ready={stickerReady} />)}
             {step === "reveal" && (
               <Reveal
                 canRetry={tries < MAX_TRIES}
@@ -1022,7 +1035,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                 variants={variants}
                 picked={picked}
                 freeMode={freeMode}
-                sheetsLeft={settings?.sheetsLeft ?? SHEETS_PER_CASSETTE}
+                sheetsLeft={locked ? SHEETS_PER_CASSETTE : (settings?.sheetsLeft ?? SHEETS_PER_CASSETTE)}
                 onToggle={(id) => {
                   sounds.tap();
                   setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : SHEET_DESIGNS.map((d) => d.id).filter((x) => x === id || p.includes(x))));
@@ -1106,13 +1119,17 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
         <PhonePairOverlay qr={pairQr} connected={phoneConnected} onClose={() => setPairOpen(false)} />
       )}
       {pairCode && phoneConnected && !pairOpen && (step === "generating" || step === "sheets" || step === "reveal") && (
-        <div className="t-body pointer-events-none fixed bottom-3 left-1/2 z-40 -translate-x-1/2 rounded-full bg-white/90 px-4 py-1 shadow">
-          📱 Phone connected: pick sheets or pay on either screen
+        <div className="t-body pointer-events-none fixed bottom-3 left-1/2 z-40 -translate-x-1/2 rounded-full bg-white/90 px-4 py-1 shadow [&>svg]:mr-2 [&>svg]:inline">
+          <Ico e="📱" i={Smartphone} />Phone connected: pick sheets or pay on either screen
         </div>
       )}
 
+    </div>
+      {/* outside the guests' look on purpose */}
       {operatorOpen && settings && (
+        <div className={cn("booth contents", event?.look?.themeClass)}>
         <OperatorPanel
+          locked={locked}
           settings={settings}
           update={updateSettings}
           lastGen={lastGen}
@@ -1126,8 +1143,10 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
           onReset={reset}
           onClose={() => setOperatorOpen(false)}
         />
+        </div>
       )}
-    </div>
+    </MotionConfig>
+    </FlashProvider>
   );
 }
 
@@ -1135,6 +1154,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
 
 /** QR for the guest's phone: snap a selfie or pick a photo there, the stickers appear here. */
 function PhonePairOverlay({ qr, connected, onClose }: { qr: string | null; connected: boolean; onClose: () => void }) {
+  const flash = useFlash();
   return (
     <motion.div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(26,26,46,0.55)]"
@@ -1153,6 +1173,8 @@ function PhonePairOverlay({ qr, connected, onClose }: { qr: string | null; conne
           {qr ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={qr} alt="Scan with your phone" className="h-full w-full" />
+          ) : flash ? (
+            <Spinner size={6} />
           ) : (
             <motion.span style={{ fontSize: u(5) }} animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}>
               ✨
@@ -1169,8 +1191,8 @@ function PhonePairOverlay({ qr, connected, onClose }: { qr: string | null; conne
             <li>3. Your cartoon appears right here, then your stickers print</li>
           </ol>
           {connected ? (
-            <motion.div className="t-lead font-bold text-[#15803d]" animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 1.6, repeat: Infinity }}>
-              📱 Phone connected: waiting for your photo…
+            <motion.div className="t-lead booth-ok font-bold text-[#15803d]" animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 1.6, repeat: Infinity }}>
+              {!flash && "📱 "}Phone connected: waiting for your photo…
             </motion.div>
           ) : (
             <div className="t-body opacity-70">Waiting for your phone…</div>
@@ -1205,10 +1227,11 @@ function TopBar({
   onSecret: () => void;
   onHome?: () => void;
 }) {
+  const flash = useFlash();
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = STEP_LABELS.findIndex((s) => s.steps.includes(step));
   return (
-    <header className="flex shrink-0 items-center justify-between short:!h-10" style={{ height: `max(56px, ${u(6.5)})`, padding: `0 ${u(3)}`, gap: u(1.5) }}>
+    <header className="flex shrink-0 items-center justify-between short:!h-10" style={{ height: flash ? `max(64px, calc(var(--tap) + 16px), ${u(6.5)})` : `max(56px, ${u(6.5)})`, padding: `0 ${u(3)}`, gap: u(1.5) }}>
       <div
         className="font-fun shrink-0 font-bold"
         style={{ fontSize: `max(17px, ${u(2.6)})` }}
@@ -1217,7 +1240,7 @@ function TopBar({
         onPointerLeave={() => hold.current && clearTimeout(hold.current)}
         onContextMenu={(e) => e.preventDefault()}
       >
-        Me<span className="pop">Sticker</span>
+        {flash ? <Wordmark className="pointer-events-none" style={{ width: `clamp(84px, ${u(14)}, 270px)` }} /> : <>Me<span className="pop">Sticker</span></>}
       </div>
 
       {current >= 0 && (
@@ -1229,7 +1252,7 @@ function TopBar({
                 <button
                   disabled={!jumpable}
                   onClick={() => onJump(s.target)}
-                  className={cn(
+                  className={flash ? "flex items-center" : cn(
                     "chip flex min-h-[36px] items-center transition-colors",
                     i === current
                       ? "bg-[var(--purple)] text-white"
@@ -1239,10 +1262,22 @@ function TopBar({
                           ? "bg-[#dcfce7] text-[#15803d]"
                           : "bg-white/50 text-[#a8a4bd]"
                   )}
-                  style={{ gap: u(0.5) }}
+                  style={flash ? { minHeight: "var(--tap)" } : { gap: u(0.5) }}
                 >
-                  <span>{i < current ? "✓" : i + 1}</span>
-                  <span className={cn(i !== current && "max-[700px]:hidden")}>{s.label}</span>
+                  {flash ? (
+                    <span
+                      className={cn("chip flex min-h-[40px] items-center whitespace-nowrap border-[3px] border-[var(--ink)]", i === current ? "bg-[var(--ink)] text-white" : "bg-white text-[var(--ink)]", !jumpable && i > current && "opacity-70")}
+                      style={{ gap: u(0.5) }}
+                    >
+                      {i < current ? <Check aria-hidden className="booth-ico" /> : <span>{i + 1}</span>}
+                      <span className={cn(i === current ? "max-[374px]:hidden" : "max-[700px]:hidden")}>{s.label}</span>
+                    </span>
+                  ) : (
+                    <>
+                      <span>{i < current ? "✓" : i + 1}</span>
+                      <span className={cn(i !== current && "max-[700px]:hidden")}>{s.label}</span>
+                    </>
+                  )}
                 </button>
               </li>
             );
@@ -1252,8 +1287,9 @@ function TopBar({
 
       <div className="flex shrink-0 justify-end" style={{ minWidth: u(10) }}>
         {onHome && (
-          <button className="btn btn-soft" onClick={onHome}>
-            ↺ <span className="max-[700px]:hidden">Start over</span>
+          <button className="btn btn-soft" onClick={onHome} aria-label="Start over">
+            <Ico e="↺" i={RotateCcw} />
+            <span className="max-[700px]:hidden">Start over</span>
           </button>
         )}
       </div>
@@ -1263,115 +1299,80 @@ function TopBar({
 
 // ================================================================ attract
 
-const FLOATERS = ["⭐", "💖", "🌈", "⚡"];
-// Corners and edges only, so they never sit on top of text.
-const FLOATER_SPOTS: React.CSSProperties[] = [
-  { left: "1%", top: "1%" },
-  { right: "1%", top: "1%" },
-  { left: "1%", bottom: "1%" },
-  { right: "1%", bottom: "1%" },
-];
-
+/** The start screen: tap anywhere. */
 function Attract({ onStart, outOfPaper, freeMode, qrPath = "/booth" }: { onStart: () => void; outOfPaper: boolean; freeMode: boolean; qrPath?: string }) {
   // on the booth laptop: a QR so guests can do the whole thing on their own phone (orders still print here)
   const phone = useIsPhone();
   const [phoneQr, setPhoneQr] = useState<string | null>(null);
   useEffect(() => {
     if (phone) return;
-    QRCode.toDataURL(`${location.origin}${qrPath}`, { width: 360, margin: 1, color: { dark: "#1a1a2e", light: "#ffffff" } })
+    QRCode.toDataURL(`${location.origin}${qrPath}`, { width: 360, margin: 1, color: { dark: "#3a0a1e", light: "#ffffff" } })
       .then(setPhoneQr)
       .catch(() => {});
   }, [phone, qrPath]);
-  // the bottom-right example makes room for the phone QR
-  const examples = BOOTH_STYLES.filter((s) => s.id !== "random").slice(0, phone ? 4 : 3);
-  const spots = [
-    { left: "2%", top: "4%", rotate: -12 },
-    { right: "2%", top: "0%", rotate: 10 },
-    { left: "0%", bottom: "6%", rotate: 8 },
-    { right: "4%", bottom: "2%", rotate: -8 },
-  ];
+  const withQr = !!phoneQr && !phone && !outOfPaper;
   return (
     <button className="relative h-full w-full text-left" onClick={onStart} disabled={outOfPaper}>
-      {FLOATERS.map((e, i) => (
-        <motion.span
-          key={i}
-          className="pointer-events-none absolute opacity-70"
-          style={{ fontSize: u(2.2), ...FLOATER_SPOTS[i] }}
-          animate={{ y: [0, -14, 0], rotate: [0, 15, 0] }}
-          transition={{ duration: 3 + i * 0.3, repeat: Infinity, ease: "easeInOut" }}
-        >
-          {e}
-        </motion.span>
-      ))}
-
-      <Split>
-        <div className="flex flex-col landscape:w-[50%] portrait:items-center portrait:text-center" style={{ gap: u(2) }}>
-          <motion.span
-            className="chip w-fit bg-[var(--yellow)] text-[var(--ink)]"
-            animate={{ rotate: [-3, 3, -3] }}
-            transition={{ duration: 2.4, repeat: Infinity }}
-          >
-            {freeMode ? "🎉 Free today!" : `Stickers from ${BOOTH_FROM_LABEL} · ready in 2 min`}
-          </motion.span>
+      <Split className="portrait:!justify-evenly">
+        <div className="flex flex-col items-start landscape:w-[50%] portrait:items-center portrait:text-center" style={{ gap: u(1.8) }}>
           <h1 className="t-hero">
-            Turn yourself into a <span className="pop">sticker!</span>
+            Step up. <br className="portrait:hidden" />
+            Get stuck.
           </h1>
-          <p className="t-lead max-w-[30ch]">Snap a pic, pick your sticker sheets, and peel off real stickers printed right here.</p>
-
+          <p className="booth-caption">A sticker sheet of you in under 10 minutes</p>
           {outOfPaper ? (
             <div className="t-h3 card w-fit" style={{ padding: `${u(1.2)} ${u(2.4)}` }}>
-              🧻 Out of stickers — back in a minute!
+              Out of stickers. Back in a minute!
             </div>
           ) : (
-            <motion.div
-              className="btn btn-lg btn-main w-fit"
-              animate={{ scale: [1, 1.06, 1] }}
-              transition={{ duration: 1.4, repeat: Infinity }}
-            >
-              Tap to start ✨
-            </motion.div>
+            <div className="flex flex-wrap items-center portrait:justify-center" style={{ gap: u(1.6) }}>
+              <motion.div className="btn btn-lg btn-main" animate={{ scale: [1, 1.04, 1] }} transition={{ duration: 1.4, repeat: Infinity }}>
+                <Camera aria-hidden className="booth-ico" />
+                Tap to start
+              </motion.div>
+              <span className="chip -rotate-3 bg-white text-[var(--ink)]" style={{ fontSize: `max(17px, ${u(1.7)})` }}>
+                {freeMode ? "Free today!" : `From ${BOOTH_FROM_LABEL}`}
+              </span>
+            </div>
           )}
 
-          <ol className="flex flex-wrap short:hidden portrait:justify-center" style={{ gap: `${u(0.8)} ${u(1.6)}` }}>
-            {["Snap a pic", "Pick your sheets", "Pay by phone", "Peel & stick"].map((t, i) => (
-              <li key={t} className="t-body flex items-center" style={{ gap: u(0.6) }}>
-                <span
-                  className="font-fun flex items-center justify-center rounded-full bg-white font-bold text-[var(--purple)] shadow"
-                  style={{ width: `max(24px, ${u(2.4)})`, height: `max(24px, ${u(2.4)})` }}
-                >
-                  {i + 1}
-                </span>
-                {t}
-              </li>
-            ))}
+          <ol className="flex flex-wrap short:hidden [@media(max-height:620px)]:hidden portrait:justify-center" style={{ gap: `${u(0.8)} ${u(1.6)}` }}>
+            {["Snap a pic", "Pick your sheets", freeMode ? null : "Pay by phone", "Peel and stick"]
+              .filter((t) => t !== null)
+              .map((t, i) => (
+                <li key={t} className="t-body flex items-center font-bold" style={{ gap: u(0.6) }}>
+                  <span className="flex items-center justify-center rounded-full bg-white font-bold" style={{ width: `max(24px, ${u(2.4)})`, height: `max(24px, ${u(2.4)})` }}>
+                    {i + 1}
+                  </span>
+                  {t}
+                </li>
+              ))}
           </ol>
-          <p className="t-body max-w-[46ch] opacity-70 short:hidden" style={{ fontSize: `max(11px, ${u(0.95)})` }}>
+          <p className="t-body max-w-[52ch] short:hidden" style={{ fontSize: `max(13px, ${u(1)})` }}>
             By taking a photo you agree to our Terms and Privacy Policy at mesticker.fun. Photos are turned into cartoons by AI services, never used
             for facial recognition, and deleted within 14 days.
           </p>
         </div>
 
-        <div className="relative flex items-center justify-center landscape:h-full landscape:flex-1 portrait:w-full portrait:min-h-0 portrait:flex-1">
-          {examples.map((s, i) => (
-            <motion.div
-              key={s.id}
-              className="card absolute overflow-hidden"
-              style={{ ...spots[i], width: u(11), rotate: spots[i].rotate, padding: u(0.4) }}
-              animate={{ y: [0, i % 2 ? 10 : -10, 0] }}
-              transition={{ duration: 2.8 + i * 0.4, repeat: Infinity, ease: "easeInOut" }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={s.previewImage} alt={s.name} className="aspect-square w-full object-cover" style={{ borderRadius: u(1.4) }} />
-            </motion.div>
-          ))}
-          <Mascot className="relative z-10 h-[80%] max-h-full" mood="idle" />
-          {phoneQr && !phone && !outOfPaper && (
-            <div className="card absolute bottom-[4%] right-[2%] z-20 flex items-center short:hidden" style={{ gap: u(1), padding: u(1) }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={phoneQr} alt="Scan to use your phone" className="shrink-0 bg-white" style={{ width: `max(96px, ${u(11)})`, height: `max(96px, ${u(11)})` }} />
-              <div style={{ maxWidth: "11em" }}>
-                <div className="t-h3">📱 Use your phone</div>
-                <div className="t-body">Scan to snap and pick your sheets on your own phone. It prints right here.</div>
+        <div className="relative flex flex-col items-center justify-center landscape:h-full landscape:flex-1 portrait:order-first portrait:min-h-0 portrait:w-full portrait:flex-1">
+          <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/logo-720.webp" alt="MeSticker" draggable={false} className="max-h-full max-w-[78%] object-contain portrait:max-w-[70%]" />
+            <Spark style={{ left: "4%", top: "8%", width: u(5) }} />
+            <Spark style={{ right: "5%", top: "2%", width: u(3) }} />
+          </div>
+          {/* phones: the laptop shows this next to its QR */}
+          {!withQr && <Character className="shrink-0 short:hidden [@media(max-height:700px)]:hidden" style={{ height: u(15), marginTop: u(0.5) }} />}
+          {withQr && (
+            <div className="relative flex w-full items-end justify-center short:hidden" style={{ gap: u(1.2), marginTop: u(1.5) }}>
+              <Character className="-rotate-3" style={{ height: u(17) }} />
+              <div className="card flex items-center" style={{ gap: u(1.2), padding: u(1) }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={phoneQr} alt="Scan to use your phone" className="shrink-0" style={{ width: `max(96px, ${u(12)})`, height: `max(96px, ${u(12)})` }} />
+                <div style={{ maxWidth: "12em" }}>
+                  <div className="t-h3">Use your phone</div>
+                  <div className="t-body">Scan to snap and pick your sheets on your own phone. It prints right here.</div>
+                </div>
               </div>
             </div>
           )}
@@ -1382,16 +1383,6 @@ function Attract({ onStart, outOfPaper, freeMode, qrPath = "/booth" }: { onStart
 }
 
 // ================================================================ generating
-
-function Generating({ photo, ready }: { photo: string | null; ready: boolean }) {
-  // ~10–20 s: the web app's loading animation and countdown, nothing else to compete with it
-  return (
-    <div className="flex h-full w-full flex-col items-center justify-center" style={{ gap: u(1), padding: u(2) }}>
-      <LoadingState photo={photo} className="!py-2" />
-      {ready && <span className="t-h3">🎉 Ready!</span>}
-    </div>
-  );
-}
 
 /**
  * Snap's mini-games with a status panel beside them (laptop) or above them
@@ -1405,14 +1396,15 @@ function PlayWhileYouWait({ status }: { status: React.ReactNode }) {
       {WAIT_GAMES.map((g) => (
         <button
           key={g.id}
-          className={cn("chip min-h-[36px] whitespace-nowrap", g.id === game ? "bg-[var(--purple)] text-white" : "bg-[var(--lav)] text-[var(--ink)]")}
+          className={cn("chip min-h-[36px] whitespace-nowrap", g.id === game ? "bg-[var(--ink)] text-white" : "bg-[var(--lav)] text-[var(--ink)]")}
+          style={{ minHeight: "var(--tap)" }}
           onClick={() => {
             sounds.tap();
             setGame(g.id);
           }}
         >
-          <span className="max-[700px]:hidden">{g.label}</span>
-          <span className="min-[701px]:hidden">{g.short}</span>
+          <span className="max-[700px]:hidden">{plain(g.label)}</span>
+          <span className="min-[701px]:hidden">{plain(g.short)}</span>
         </button>
       ))}
     </nav>
@@ -1421,7 +1413,7 @@ function PlayWhileYouWait({ status }: { status: React.ReactNode }) {
     <div className="relative flex h-full w-full flex-col landscape:flex-row short:!flex-col" style={{ padding: `0 ${u(3)} ${u(1)}`, gap: u(1) }}>
       <div className="card flex shrink-0 flex-col landscape:w-[32%] landscape:justify-center short:!w-full" style={{ padding: u(1.2), gap: u(1) }}>
         {status}
-        <div className="t-body text-center short:hidden">Play a game while it prints 👇</div>
+        <div className="t-body text-center short:hidden">Play a game while it prints</div>
         {tabs}
       </div>
       <div className="relative min-h-0 flex-1">
@@ -1441,7 +1433,7 @@ function Reveal({ canRetry, onRetry, onRetake }: { canRetry: boolean; onRetry: (
   return (
     <Split>
       <div className="flex items-center justify-center landscape:h-full landscape:w-[36%] portrait:w-full portrait:min-h-0 portrait:flex-1">
-        {ACTIVE_EVENT?.look ? <HostsMascot look={ACTIVE_EVENT.look} className="h-[60%] max-h-full w-full" /> : <Mascot className="h-[75%] max-h-full" />}
+        {ACTIVE_EVENT?.look ? <HostsMascot look={ACTIVE_EVENT.look} className="h-[60%] max-h-full w-full" /> : <Character className="h-[75%] max-h-full" />}
       </div>
       <div className="flex flex-col landscape:w-[48%] portrait:items-center portrait:text-center" style={{ gap: u(2) }}>
         <h2 className="t-h2">
@@ -1455,7 +1447,8 @@ function Reveal({ canRetry, onRetry, onRetake }: { canRetry: boolean; onRetry: (
             </button>
           )}
           <button className="btn btn-soft" onClick={onRetake}>
-            📸 New photo
+            <Ico e="📸" i={Camera} />
+            New photo
           </button>
         </div>
       </div>
@@ -1591,18 +1584,20 @@ function SheetShop({
         <div className="relative min-h-0 w-full flex-1">
           <BoothReveal photo={photo} sticker={sticker} onRevealed={() => setTimeout(showSheets, 700)} />
         </div>
-        <div className="t-body text-center">Drag the slider all the way 👉 to see your whole sticker</div>
+        <div className="booth-caption text-center">Drag the slider all the way to see your whole sticker</div>
         <div className="flex flex-wrap justify-center" style={{ gap: u(0.8) }}>
           <button className="btn btn-lg btn-main" onClick={showSheets}>
-            See my sticker sheets ↓
+            See my sticker sheets
           </button>
           {canRetry && (
             <button className="btn btn-soft" onClick={onRetry}>
-              🔄 Redo
+              <RefreshCw aria-hidden className="booth-ico" />
+              Redo
             </button>
           )}
           <button className="btn btn-soft" onClick={onRetake}>
-            📸 New photo
+            <Camera aria-hidden className="booth-ico" />
+            New photo
           </button>
         </div>
       </section>
@@ -1623,7 +1618,7 @@ function SheetShop({
             </h2>
             <div className="t-body">
               12 stickers each · <span className="landscape:hidden">swipe to see all 3 · </span>
-              <span className="text-[#15803d]">{bundleHint(count)}</span>
+              <b>{bundleHint(count)}</b>
             </div>
           </div>
           <div
@@ -1639,15 +1634,15 @@ function SheetShop({
               return (
                 <div
                   key={d.id}
-                  className="flex shrink-0 snap-center flex-col items-center portrait:w-[min(70vw,calc((100dvh-420px)*0.582),420px)] landscape:w-auto"
+                  className="flex shrink-0 snap-center flex-col items-center portrait:w-[min(70vw,max(170px,calc((100dvh-450px)*0.582)),420px)] landscape:w-auto"
                   style={{ gap: u(0.7) }}
                 >
                   {/* the sheet itself, big, like the real thing on the table */}
                   <motion.button
                     onClick={() => onToggle(d.id)}
                     className={cn(
-                      "relative w-full bg-white transition-shadow landscape:w-[min(100%,calc((100dvh-370px)*0.582))]",
-                      on ? "shadow-[0_0_0_5px_var(--purple),0_18px_40px_rgba(91,63,214,0.30)]" : "shadow-[0_12px_30px_rgba(26,26,46,0.16)]"
+                      "relative w-full bg-white transition-shadow landscape:w-[min(100%,max(110px,calc((100dvh-240px-var(--u)*14)*0.582)))]",
+                      on ? "shadow-[0_0_0_6px_var(--yellow),0_0_0_9px_var(--ink)]" : "shadow-[0_0_0_3px_var(--ink)]"
                     )}
                     style={{ aspectRatio: "3.9 / 6.7", borderRadius: 14 }}
                     whileTap={{ scale: 0.98 }}
@@ -1674,17 +1669,17 @@ function SheetShop({
                       </span>
                     ))}
                     {on && (
-                      <span className="absolute -right-2 -top-2 flex items-center justify-center rounded-full bg-[var(--purple)] font-bold text-white shadow-lg" style={{ width: u(3.2), height: u(3.2), minWidth: 30, minHeight: 30, fontSize: `max(15px, ${u(1.6)})` }}>
-                        ✓
+                      <span className="absolute -right-2 -top-2 flex items-center justify-center rounded-full border-[3px] border-[var(--ink)] bg-[var(--yellow)] text-[var(--ink)]" style={{ width: u(3.2), height: u(3.2), minWidth: 30, minHeight: 30, fontSize: `max(15px, ${u(1.6)})` }}>
+                        <Check aria-hidden className="booth-ico" />
                       </span>
                     )}
                   </motion.button>
-                  <div className="text-center">
+                  <div className="mt-1.5 text-center">
                     <div className="t-h3" style={{ fontSize: `max(17px, ${u(1.8)})` }}>
-                      {d.emoji} {d.name}
+                      {d.name}
                     </div>
-                    <div className="t-body" style={{ fontSize: `max(13px, ${u(1.1)})` }}>
-                      {loading.length ? `✨ drawing ${loading.length} more…` : d.blurb}
+                    <div className="t-body" style={{ fontSize: `max(14px, ${u(1.1)})` }}>
+                      {loading.length ? `Drawing ${loading.length} more` : d.blurb}
                     </div>
                   </div>
                   <button
@@ -1692,7 +1687,7 @@ function SheetShop({
                     onClick={() => onToggle(d.id)}
                     style={{ maxWidth: 320 }}
                   >
-                    {on ? "✓ In your order" : `+ Add · ${priceLabel(bundlePrice(count + 1) - bundlePrice(count))}`}
+                    {on ? "In your order" : `Add · ${priceLabel(bundlePrice(count + 1) - bundlePrice(count))}`}
                   </button>
                 </div>
               );
@@ -1705,7 +1700,7 @@ function SheetShop({
                 key={d.id}
                 aria-label={`Show ${d.name}`}
                 onClick={() => scrollToSheet(i)}
-                className={cn("h-2.5 rounded-full transition-all", i === shown ? "w-6 bg-[var(--purple)]" : "w-2.5 bg-[var(--lav)]", picked.includes(d.id) && i !== shown && "bg-[#b8a9f5]")}
+                className={cn("h-2.5 rounded-full transition-all", i === shown ? "w-6 bg-[var(--ink)]" : "w-2.5 bg-white", picked.includes(d.id) && i !== shown && "bg-[var(--yellow)]")}
               />
             ))}
           </div>
@@ -1720,17 +1715,18 @@ function SheetShop({
             <span className="t-h3">Your order</span>
             {picked.map((id) => (
               <span key={id} className="chip bg-[var(--lav)] text-[var(--ink)]">
-                {getSheet(id).emoji} {getSheet(id).name}
+                {getSheet(id).name}
               </span>
             ))}
             {!count && <span className="t-body">Add a sheet above</span>}
           </div>
-          {tooMany && <div className="t-body text-[var(--pink)]">Only {sheetsLeft} sheet{sheetsLeft === 1 ? "" : "s"} of paper left — pick fewer</div>}
+          {tooMany && <div className="t-body booth-bad">Only {sheetsLeft} sheet{sheetsLeft === 1 ? "" : "s"} of paper left. Pick fewer.</div>}
           {count > 0 &&
             !tooMany &&
             (freeMode ? (
               <button className="btn btn-lg btn-main" onClick={() => onPaid()}>
-                🖨️ Print {count === 1 ? "my sheet" : `my ${count} sheets`} · {count * STICKERS_PER_SHEET} stickers
+                <Printer aria-hidden className="booth-ico" />
+                Print {count === 1 ? "my sheet" : `my ${count} sheets`} · {count * STICKERS_PER_SHEET} stickers
               </button>
             ) : (
               <PayWithQr key={picked.join("+")} sheets={picked} onPaid={onPaid} onCheckout={onCheckout} onPayUrl={onPayUrl} compact={phone} />
@@ -1781,7 +1777,7 @@ function PayWithQr({
         if (!alive) return;
         if (data.free) return setState("free");
         if (!res.ok || !data.url) throw new Error(data.error);
-        setQr(await QRCode.toDataURL(data.url, { width: 560, margin: 1, color: { dark: "#1a1a2e", light: "#ffffff" } }));
+        setQr(await QRCode.toDataURL(data.url, { width: 560, margin: 1, color: { dark: "#3a0a1e", light: "#ffffff" } }));
         setPayUrl(data.url);
         setState("waiting");
         onCheckout(data.id)
@@ -1819,7 +1815,8 @@ function PayWithQr({
   if (state === "free") {
     return (
       <button className="btn btn-lg btn-main w-fit" onClick={() => onPaid()}>
-        🖨️ Print my sheets
+        <Printer aria-hidden className="booth-ico" />
+        Print my sheets
       </button>
     );
   }
@@ -1833,24 +1830,24 @@ function PayWithQr({
             <div className="font-fun font-bold" style={{ fontSize: `max(30px, ${u(3.4)})`, lineHeight: 1 }}>
               {priceLabel(price)}
             </div>
-            <div className="t-body" style={{ fontSize: 12 }}>
+            <div className="t-body">
               {sheets.length * STICKERS_PER_SHEET} stickers
             </div>
           </div>
           {ready ? (
             <a className="btn btn-lg btn-main flex-1 justify-center text-center" href={payUrl!} target="_blank" rel="noopener noreferrer">
-              Pay {priceLabel(price)} →
+              Pay {priceLabel(price)}
             </a>
           ) : (
-            <button className="btn btn-lg btn-main flex-1 opacity-70" disabled>
+            <button className="btn btn-lg btn-main flex-1" disabled>
               {state === "error" ? "Payment is down, ask staff" : "Getting ready…"}
             </button>
           )}
         </div>
-        <div className="t-body flex items-center justify-between" style={{ fontSize: 12 }}>
+        <div className="t-body flex items-center justify-between">
           <span>Apple Pay · Google Pay · card · prints right after</span>
           {qr && (
-            <button className="font-semibold text-[var(--purple)] underline" onClick={() => setShowQr(true)}>
+            <button className="min-h-[44px] px-2 font-bold text-[var(--ink)] underline" onClick={() => setShowQr(true)}>
               Show QR
             </button>
           )}
@@ -1865,21 +1862,22 @@ function PayWithQr({
         <div className="font-fun font-bold" style={{ fontSize: u(3.6), lineHeight: 1 }}>
           {priceLabel(price)}
         </div>
-        <div className="t-h3">📱 Scan to pay</div>
+        <div className="t-h3">Scan to pay</div>
         <div className="t-body">Apple Pay, Google Pay, card</div>
         {payUrl &&
           (sentAhead ? (
             // already on your phone? pay in a new tab: the order is already at the print station
             <a className="btn btn-soft mt-1 w-fit" href={payUrl} target="_blank" rel="noopener noreferrer">
-              💳 Pay here
+              Pay here
             </a>
           ) : (
-            <span className="t-body mt-1 opacity-70">Getting your sheets ready…</span>
+            <span className="t-body mt-1">Getting your sheets ready…</span>
           ))}
         {state === "waiting" && (
-          <motion.div className="t-body text-[#15803d]" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.6, repeat: Infinity }}>
-            ● Printing starts automatically
-          </motion.div>
+          <div className="t-body booth-ok flex items-center font-bold" style={{ gap: 6 }}>
+            <Printer aria-hidden className="booth-ico" />
+            Printing starts automatically
+          </div>
         )}
       </div>
       <div className="flex aspect-square shrink-0 items-center justify-center overflow-hidden bg-white" style={{ width: `clamp(140px, ${u(17)}, 50%)` }}>
@@ -1887,11 +1885,9 @@ function PayWithQr({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={qr} alt="Scan to pay" className="h-full w-full" />
         ) : state === "error" ? (
-          <span className="t-body text-center text-[var(--pink)]">Payment is down — please ask staff</span>
+          <span className="t-body booth-bad text-center">Payment is down. Please ask staff.</span>
         ) : (
-          <motion.span style={{ fontSize: u(4) }} animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}>
-            ✨
-          </motion.span>
+          <Spinner size={4} />
         )}
       </div>
     </div>
@@ -2200,30 +2196,30 @@ function PrintKit({ guides, kit, order, onDone, waitWith }: { guides: string[] |
       <div className="flex items-center" style={{ gap: u(1) }}>
         {guides?.[0] && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={guides[0]} alt="Your sheet" className="shrink-0 rounded-md bg-white shadow short:hidden" style={{ height: `max(72px, ${u(11)})`, aspectRatio: "3.9 / 6.7" }} />
+          <img src={guides[0]} alt="Your sheet" className="shrink-0 rounded-md bg-white shadow-[0_0_0_2px_var(--ink)] short:hidden" style={{ height: `max(72px, ${u(11)})`, aspectRatio: "3.9 / 6.7" }} />
         )}
         <div className="flex flex-col text-left" style={{ gap: 2 }}>
           <div className="t-h3">{n === 1 ? "Your sheet" : `Your ${n} sheets`}</div>
-          <div className={cn("t-body font-bold", done ? "text-[#15803d]" : sent === "error" || progress?.status === "failed" ? "text-[var(--pink)]" : "text-[var(--ink)]")}>{phase.label}</div>
+          <div className={cn("t-body font-bold", done ? "booth-ok" : (sent === "error" || progress?.status === "failed") && "booth-bad")}>{plain(phase.label)}</div>
           {phase.detail && <div className="t-body">{phase.detail}</div>}
         </div>
       </div>
-      <div className="h-4 w-full overflow-hidden rounded-full bg-[var(--lav)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(phase.pct * 100)}>
+      <div className="h-5 w-full overflow-hidden rounded-full border-[2.5px] border-[var(--ink)] bg-white" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(phase.pct * 100)}>
         <motion.div
-          className={cn("h-full rounded-full bg-gradient-to-r", done ? "from-[var(--cyan)] to-[var(--green)]" : "from-[var(--purple)] to-[var(--pink)]")}
+          className={cn("h-full rounded-full", done ? "bg-[var(--ok)]" : "bg-[var(--yellow)]")}
           animate={{ width: `${phase.pct * 100}%` }}
           transition={{ duration: 0.8 }}
         />
       </div>
-      <div className="t-body flex w-full justify-between opacity-70" style={{ fontSize: `max(11px, ${u(1)})` }}>
+      <div className="t-body flex w-full justify-between" style={{ fontSize: `max(13px, ${u(1)})` }}>
         <span>Sent</span>
         <span>In line</span>
         <span>Printing</span>
-        <span>Cut ✂️</span>
+        <span>Cut</span>
       </div>
       {/* always there, so staff can move on if the station is offline; loud once it's done */}
       <button className={done ? "btn btn-lg btn-main" : "btn btn-soft"} onClick={onDone}>
-        {done ? "Got them! 🎉" : "I've got my stickers"}
+        {done ? "Got them!" : "I've got my stickers"}
       </button>
     </div>
   );
@@ -2259,7 +2255,7 @@ function Done({
   useEffect(() => {
     if (!digitalUrl) return;
     const page = `${location.origin}/booth/get?u=${encodeURIComponent(digitalUrl)}${claim ? `&e=${claim.event}&o=${claim.orderId}` : ""}`;
-    QRCode.toDataURL(page, { width: 420, margin: 1, color: { dark: "#1a1a2e", light: "#ffffff" } }).then(setQr).catch(() => {});
+    QRCode.toDataURL(page, { width: 420, margin: 1, color: { dark: "#3a0a1e", light: "#ffffff" } }).then(setQr).catch(() => {});
   }, [digitalUrl, claim]);
 
   const send = async () => {
@@ -2301,7 +2297,7 @@ function Done({
           <h2 className="t-h2">
             Peel, stick, <span className="pop">show off!</span>
           </h2>
-          <p className="t-lead short:hidden">Grab your stickers from the tray, and take the pics with you 👇</p>
+          <p className="t-lead short:hidden">Grab your stickers from the tray, and take the pics with you.</p>
 
           <div className="card flex w-full flex-wrap items-center text-left portrait:justify-center" style={{ gap: u(1.6), padding: u(1.4) }}>
             {/* phone QR */}
@@ -2311,13 +2307,11 @@ function Done({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={qr} alt="Scan to save" className="h-full w-full" />
                 ) : (
-                  <motion.span style={{ fontSize: u(3) }} animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}>
-                    ✨
-                  </motion.span>
+                  <Spinner size={3} />
                 )}
               </div>
               <div style={{ maxWidth: "15em" }}>
-                <div className="t-h3">{claim && !autoEmailedTo ? "📲 Get all your stickers" : "📲 Save to your phone"}</div>
+                <div className="t-h3">{claim && !autoEmailedTo ? "Get all your stickers" : "Save to your phone"}</div>
                 <div className="t-body">{claim && !autoEmailedTo ? "Scan, add your email, and we'll send you every sticker." : "Scan with your camera, then tap Save or text it to friends."}</div>
               </div>
             </div>
@@ -2325,10 +2319,10 @@ function Done({
             {/* email */}
             {emailOn && (
               <div className="flex min-w-[240px] flex-1 flex-col" style={{ gap: u(0.6) }}>
-                <div className="t-h3">📧 Email me the pics</div>
-                {autoEmailedTo && <div className="t-body text-[#15803d]">✓ Sent to {autoEmailedTo}</div>}
+                <div className="t-h3 flex items-center" style={{ gap: u(0.6) }}><Mail aria-hidden className="booth-ico" />Email me the pics</div>
+                {autoEmailedTo && <div className="t-body booth-ok font-bold">Sent to {autoEmailedTo}</div>}
                 {sendState === "sent" ? (
-                  <div className="t-body text-[#15803d]">✓ Sent to {sentTo}! Check your inbox.</div>
+                  <div className="t-body booth-ok font-bold">Sent to {sentTo}! Check your inbox.</div>
                 ) : (
                   <form
                     className="flex"
@@ -2345,7 +2339,8 @@ function Done({
                       placeholder="you@email.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="t-body min-w-0 flex-1 rounded-full border-2 border-[#e4dcff] bg-white px-4 py-2 text-[var(--ink)] outline-none focus:border-[var(--purple)]"
+                      className="booth-input flex-1"
+                      aria-label="Your email"
                       style={{ userSelect: "text" }}
                     />
                     <button className="btn btn-main" disabled={!email || !digitalUrl || sendState === "sending"}>
@@ -2353,7 +2348,7 @@ function Done({
                     </button>
                   </form>
                 )}
-                {sendState === "error" && <div className="t-body text-[var(--pink)]">Couldn&apos;t send. Check the address and try again.</div>}
+                {sendState === "error" && <div className="t-body booth-bad">Couldn&apos;t send. Check the address and try again.</div>}
               </div>
             )}
           </div>
@@ -2368,7 +2363,7 @@ function Done({
 }
 
 function Confetti() {
-  const colors = ["#7c5cfc", "#ff6b9d", "#feca57", "#45e3ff", "#2ed573", "#ff9f43"];
+  const colors = ["#ffd21f", "#ffffff", "#9bdcff", "#ffdce8"];
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       {Array.from({ length: 48 }).map((_, i) => (

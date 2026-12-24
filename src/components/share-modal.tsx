@@ -152,7 +152,7 @@ export default function ShareModal({ cartoonImage, open, onClose }: ShareModalPr
               )}
             </div>
 
-            <p className="text-xs text-muted-foreground mb-3 text-center">
+            <p className="text-[13px] text-muted-foreground mb-3 text-center">
               Watermarked with mesticker.fun so the brand survives any crop or repost.
             </p>
 
@@ -171,7 +171,7 @@ export default function ShareModal({ cartoonImage, open, onClose }: ShareModalPr
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={shareToTwitter}
-                className="py-3 rounded-xl glass-strong border border-border shadow-soft flex flex-col items-center gap-1 text-[10px] font-semibold"
+                className="py-3 rounded-xl glass-strong border border-border shadow-soft flex flex-col items-center gap-1 text-[13px] font-semibold"
               >
                 <Twitter size={16} className="text-primary" />
                 X
@@ -179,7 +179,7 @@ export default function ShareModal({ cartoonImage, open, onClose }: ShareModalPr
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={shareToThreads}
-                className="py-3 rounded-xl glass-strong border border-border shadow-soft flex flex-col items-center gap-1 text-[10px] font-semibold"
+                className="py-3 rounded-xl glass-strong border border-border shadow-soft flex flex-col items-center gap-1 text-[13px] font-semibold"
               >
                 <MessageCircle size={16} className="text-primary" />
                 Threads
@@ -187,7 +187,7 @@ export default function ShareModal({ cartoonImage, open, onClose }: ShareModalPr
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={shareToReddit}
-                className="py-3 rounded-xl glass-strong border border-border shadow-soft flex flex-col items-center gap-1 text-[10px] font-semibold"
+                className="py-3 rounded-xl glass-strong border border-border shadow-soft flex flex-col items-center gap-1 text-[13px] font-semibold"
               >
                 <MessageCircle size={16} className="text-primary" />
                 Reddit
@@ -195,7 +195,7 @@ export default function ShareModal({ cartoonImage, open, onClose }: ShareModalPr
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={downloadCard}
-                className="py-3 rounded-xl glass-strong border border-border shadow-soft flex flex-col items-center gap-1 text-[10px] font-semibold"
+                className="py-3 rounded-xl glass-strong border border-border shadow-soft flex flex-col items-center gap-1 text-[13px] font-semibold"
               >
                 <Download size={16} className="text-primary" />
                 Save
@@ -205,11 +205,11 @@ export default function ShareModal({ cartoonImage, open, onClose }: ShareModalPr
             <motion.button
               whileTap={{ scale: 0.97 }}
               onClick={copyLink}
-              className="w-full py-2.5 rounded-xl glass-strong border border-border shadow-soft flex items-center justify-center gap-2 text-xs font-semibold"
+              className="w-full py-2.5 rounded-xl glass-strong border border-border shadow-soft flex items-center justify-center gap-2 text-[13px] font-semibold"
             >
               {copied ? (
                 <>
-                  <Check size={14} className="text-green-600" />
+                  <Check size={14} className="text-ok" />
                   Copied!
                 </>
               ) : (
@@ -220,7 +220,7 @@ export default function ShareModal({ cartoonImage, open, onClose }: ShareModalPr
               )}
             </motion.button>
 
-            <p className="text-[10px] text-muted-foreground text-center mt-3">
+            <p className="text-[13px] text-muted-foreground text-center mt-3">
               💡 For Instagram &amp; TikTok: tap <strong>Save</strong>, then upload the saved
               image as a post or story.
             </p>

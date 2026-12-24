@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { getPartyEvent } from "@/lib/party-events";
 import GuestSignup, { claimOrder, loadSavedGuest, saveGuest, type SavedGuest } from "./guest-signup";
 import { motion } from "framer-motion";
+import { Download, MessageCircle } from "lucide-react";
+import { FlashProvider, Ico, Wordmark } from "./flash";
 
 /** Only show images we host, so this page can't be used to frame anything else. */
 function safe(url: string) {
@@ -72,11 +74,17 @@ export default function GetSticker({ url, eventSlug, orderId }: { url: string; e
     }
   };
 
+  const flash = !event?.look; // party pages keep their look
   return (
-    <div className="booth fixed inset-0 z-40 flex flex-col items-center overflow-auto px-6 pb-10 pt-8 text-center" style={{ gap: 18 }}>
-      <div className="font-fun text-2xl font-bold">
-        Me<span className="pop">Sticker</span>
-      </div>
+    <FlashProvider value={flash}>
+    <div className={`booth fixed inset-0 z-40 flex flex-col items-center overflow-auto px-6 pb-10 pt-8 text-center ${flash ? "booth-flash" : ""}`} style={{ gap: 18 }}>
+      {flash ? (
+        <Wordmark style={{ width: 150 }} />
+      ) : (
+        <div className="font-fun text-2xl font-bold">
+          Me<span className="pop">Sticker</span>
+        </div>
+      )}
       {wantsGuest && event && checked && !guest && (
         <GuestSignup
           event={event}
@@ -105,10 +113,12 @@ export default function GetSticker({ url, eventSlug, orderId }: { url: string; e
           />
           <div className="flex w-full max-w-sm flex-col" style={{ gap: 12 }}>
             <button className="btn btn-lg btn-main" onClick={save}>
-              📲 Save to my phone
+              <Ico e="📲" i={Download} />
+              Save to my phone
             </button>
             <button className="btn btn-soft" onClick={share}>
-              💬 Text it to a friend
+              <Ico e="💬" i={MessageCircle} />
+              Text it to a friend
             </button>
           </div>
           {status && <p className="t-body">{status}</p>}
@@ -117,9 +127,10 @@ export default function GetSticker({ url, eventSlug, orderId }: { url: string; e
       ) : (
         <p className="t-lead mt-20">This sticker link isn&apos;t valid. Scan the code on the booth again.</p>
       )}
-      <a href="https://mesticker.fun" className="t-body underline">
+      <a href="https://mesticker.fun" className={`t-body underline ${flash ? "py-3" : ""}`}>
         Make more stickers at mesticker.fun
       </a>
     </div>
+    </FlashProvider>
   );
 }

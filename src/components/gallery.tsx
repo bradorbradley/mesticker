@@ -17,7 +17,7 @@ export default function Gallery({ creations, onSelect, className }: GalleryProps
 
   return (
     <div className={cn("w-full", className)}>
-      <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
+      <h3 className="text-[13px] font-bold text-muted-foreground mb-3 flex items-center gap-2">
         <Clock size={12} />
         Your Creations
       </h3>

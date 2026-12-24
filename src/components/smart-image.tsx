@@ -57,7 +57,7 @@ export default function SmartImage({ src, w, alt = "", className, imgClassName, 
 
   return (
     <span className={cn("relative block", className)}>
-      {(s.at === "loading" || s.at === "waiting") && <span className="absolute inset-[7%] animate-pulse rounded-2xl bg-[#F4F0FA]" aria-hidden="true" />}
+      {(s.at === "loading" || s.at === "waiting") && <span className="absolute inset-[7%] animate-pulse rounded-2xl bg-blush" aria-hidden="true" />}
       {s.at === "failed" ? (
         // a span, since pictures often sit inside a button
         <span
@@ -66,7 +66,7 @@ export default function SmartImage({ src, w, alt = "", className, imgClassName, 
           onClick={(e) => { e.stopPropagation(); e.preventDefault(); setState({ url, n: 1, at: "loading" }); }}
           onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); setState({ url, n: 1, at: "loading" }); } }}
           aria-label={`Load the picture again${alt ? `: ${alt}` : ""}`}
-          className="absolute inset-[7%] flex cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-2xl bg-[#F4F0FA] text-center text-[11px] font-bold leading-tight text-[#6B6580]"
+          className="absolute inset-[7%] flex cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-2xl bg-blush text-center text-[13px] font-bold leading-tight text-ink-soft"
         >
           <RotateCw size={18} /> Tap to load
         </span>

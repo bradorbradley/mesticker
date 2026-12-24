@@ -1,5 +1,7 @@
 # Print station (Mac + PixCut S1 + StixCut)
 
+**On the booth laptop use the unattended station instead: [WINDOWS.md](WINDOWS.md).** This page is the older Mac + StixCut way.
+
 The Mac next to the printer takes paid booth orders from the print queue and prints them.
 
 ## Why StixCut, not the Liene app

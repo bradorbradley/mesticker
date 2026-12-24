@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { post } from "@/lib/net";
 import { Camera, ImagePlus, LoaderCircle } from "lucide-react";
+import { Wordmark } from "@/components/brand";
 
 function shrink(file: File, max = 1280): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -47,17 +48,17 @@ export default function MakeStart() {
     }
   };
   return (
-    <main className="mx-auto flex h-[100svh] max-w-md flex-col bg-[#FFF7EC] px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 text-[#1E1B2E]">
-      <Link href="/" className="font-['Fredoka',system-ui] text-[22px] font-bold text-[#C2185B]">mesticker</Link>
-      <h1 className="mt-4 font-['Fredoka',system-ui] text-[34px] font-semibold leading-[1.05]">Turn yourself into a sticker sheet</h1>
-      <p className="mt-2 text-[16px] text-[#4A4560]">Snap a selfie and watch 12 stickers of you appear. We print the sheet and mail it to you.</p>
-      <div className="relative mt-4 flex max-h-[360px] min-h-0 flex-1 items-center justify-center overflow-hidden rounded-3xl bg-[#FBE3EC] p-4">
+    <main className="mx-auto flex h-[100svh] max-w-md flex-col px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 text-ink">
+      <Link href="/" className="ms-focus -ml-1 self-start"><Wordmark /></Link>
+      <h1 className="mt-3 font-display text-[36px] font-extrabold leading-none tracking-[-0.4px]">Turn yourself into a cartoon sticker</h1>
+      <p className="mt-2 text-[16px] font-medium leading-snug text-ink-soft">Snap a selfie and watch 12 stickers of you appear. We print the sheet and mail it to you.</p>
+      <div className="relative mt-4 flex max-h-[360px] min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[24px] bg-sky-brand p-4 shadow-card">
         {preview ? (
           <img src={preview} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />
         ) : (
           <div className="flex h-full max-h-[300px] w-full items-center justify-center gap-2">
             <img src="/presets/hero-before.jpg" alt="A selfie" className="aspect-square w-[34%] -rotate-3 rounded-2xl object-cover shadow-md ring-4 ring-white" />
-            <span className="text-2xl font-bold text-[#C2185B]" aria-hidden="true">→</span>
+            <span className="text-2xl font-bold text-ink" aria-hidden="true">→</span>
             <div className="grid w-[52%] grid-cols-2 gap-1.5">
               {["default", "retro", "comic", "chibi"].map((t, i) => (
                 <img key={t} src={`/styles/${t}.webp`} alt="" className={`aspect-square w-full rounded-xl object-cover shadow-sm ring-2 ring-white ${i % 2 ? "rotate-2" : "-rotate-2"}`} />
@@ -66,22 +67,22 @@ export default function MakeStart() {
           </div>
         )}
         {busy && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/50 font-bold">
-            <LoaderCircle className="animate-spin text-[#C2185B]" size={36} /> Getting your photo ready…
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/70 font-display text-[18px] font-extrabold">
+            <LoaderCircle className="animate-spin text-ink" size={36} /> Getting your photo ready…
           </div>
         )}
       </div>
-      {err && <p className="mt-3 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[14px] font-semibold text-[#A3124B]">{err}</p>}
-      <label className={`mt-4 flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[18px] font-bold text-white shadow-[0_6px_16px_rgba(194,24,91,0.35)] ${busy ? "pointer-events-none opacity-60" : ""}`}>
+      {err && <p className="ms-oops mt-3">{err}</p>}
+      <label className={`ms-btn mt-4 w-full shrink-0 ${busy ? "pointer-events-none opacity-60" : ""}`}>
         <Camera size={21} /> Take a selfie
         <input type="file" accept="image/*" capture="user" className="sr-only" disabled={busy} onChange={(e) => go(e.target.files?.[0])} />
       </label>
-      <label className={`mt-2.5 flex h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-[#1E1B2E] bg-white text-[17px] font-bold ${busy ? "pointer-events-none opacity-60" : ""}`}>
+      <label className={`ms-btn2 mt-4 !min-h-[52px] w-full shrink-0 ${busy ? "pointer-events-none opacity-60" : ""}`}>
         <ImagePlus size={19} /> Upload a photo
         <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => go(e.target.files?.[0])} />
       </label>
-      <p className="mt-3 text-center text-[13px] text-[#6B6580]">
-        Made stickers before? <Link href="/mine" className="font-bold text-[#C2185B]">Log in</Link>
+      <p className="mt-3 text-center text-[14px] text-ink-soft">
+        Made stickers before? <Link href="/mine" className="ms-hit inline-block font-bold text-pop">Log in</Link>
       </p>
     </main>
   );

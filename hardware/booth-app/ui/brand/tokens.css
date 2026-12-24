@@ -1,0 +1,46 @@
+/* MeSticker brand kit — generated from tokens.json */
+:root, [data-theme="light"] {
+  --pop-pink: #D90F5B;
+  --flash-pink: #FF2E7E;
+  --flash-pink-light: #FF4B92;
+  --bubble: #FF8FB9;
+  --blush: #FFDCE8;
+  --liner: #FFF1F6;
+  --paper: #FFFFFF;
+  --sunshine: #FFD21F;
+  --sunshine-light: #FFDF5C;
+  --sky: #9BDCFF;
+  --ink: #3A0A1E;
+  --ink-soft: #6B2A45;
+  --hairline: #F3BFD3;
+  --cut-line: #C2608A;
+  --fold: #F3C9DB;
+  --status-ok: #005F8A;
+  --status-problem: #A83200;
+  --shadow-card: 0 0 0 1px #F6CCDC, 0 12px 26px rgba(150,10,70,0.14);
+  --shadow-button: 0 0 0 1px #F3BFD3, 0 7px 0 -1px #F0B3CB, 0 14px 22px rgba(150,10,70,0.22);
+  --shadow-pop: 5px 6px 0 #3A0A1E;
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-sm: 10px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-full: 999px;
+  --font-display: "Baloo 2", "Arial Rounded MT Bold", system-ui, sans-serif;
+  --font-flash: "Titan One", "Arial Black", system-ui, sans-serif;
+  --font-body: "Figtree", system-ui, sans-serif;
+}
+@font-face { font-family: "Baloo 2"; src: url("baloo-2-700.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Baloo 2"; src: url("baloo-2-800.woff2") format("woff2"); font-weight: 800; font-style: normal; font-display: swap; }
+@font-face { font-family: "Titan One"; src: url("titan-one-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("figtree-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("figtree-500.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("figtree-600.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("figtree-700.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }

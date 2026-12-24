@@ -8,7 +8,7 @@
  *   - "variations": 6 different poses of the character on one sheet
  *   - "single":     6 of one specific design on one sheet
  *
- * Pricing: $14.99 first sheet, $9.99 each additional. Free US shipping.
+ * Pricing: the same as everywhere else (studio-price.ts). Free US shipping.
  * Volume gives the user a reason to add more, supporting the "I love
  * the bottom-left tile, give me a sheet of just THAT" flow.
  */
@@ -21,6 +21,7 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
+import { sheetTotal } from "@/lib/studio-price";
 
 export type CartItemKind = "variations" | "single" | "original";
 
@@ -49,14 +50,6 @@ interface CartCtx {
   totalCents: number;
 }
 
-export const FIRST_SHEET_CENTS = 1499;
-export const ADDITIONAL_SHEET_CENTS = 999;
-
-function calculateSubtotal(count: number): number {
-  if (count <= 0) return 0;
-  return FIRST_SHEET_CENTS + Math.max(0, count - 1) * ADDITIONAL_SHEET_CENTS;
-}
-
 const CartContext = createContext<CartCtx | null>(null);
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -75,7 +68,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => setItems([]), []);
 
-  const subtotalCents = useMemo(() => calculateSubtotal(items.length), [items.length]);
+  const subtotalCents = useMemo(() => sheetTotal(items.length), [items.length]);
   const totalCents = subtotalCents; // free shipping baked in
 
   return (
@@ -102,5 +95,5 @@ export function useCart() {
 }
 
 export function pricePreview(count: number): number {
-  return calculateSubtotal(count);
+  return sheetTotal(Math.max(0, count));
 }

@@ -208,14 +208,14 @@ export default function CameraCapture({ onCapture, className }: CameraCapturePro
           </motion.div>
 
           <div className="text-center">
-            <h2 className="font-display text-xl font-bold">Show us your face</h2>
+            <h2 className="font-display text-xl font-extrabold">Show us your face</h2>
             <p className="text-sm text-muted-foreground mt-1">
               Take a selfie or upload your best pic
             </p>
           </div>
 
           {error && (
-            <p className="text-sm text-red-500 text-center">{error}</p>
+            <p className="text-sm text-problem text-center">{error}</p>
           )}
 
           <div className="flex gap-3">

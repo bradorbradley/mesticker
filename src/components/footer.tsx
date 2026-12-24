@@ -2,15 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Wordmark } from "@/components/brand";
+import { CLASSIC } from "@/components/site-frame";
+import { cn } from "@/lib/utils";
 
 export default function Footer() {
-  // the guest page is an app with its own tab bar: no site footer under it
-  if (usePathname()?.startsWith("/me/")) return null;
+  // the guest page and the owner's admin are apps with their own tab bar: no site footer under them
+  const path = usePathname() ?? "";
+  if (path.startsWith("/me/") || path === "/admin") return null;
+  const classic = CLASSIC.test(path);
   return (
-    <footer className="mt-16 border-t border-border bg-background/50">
+    <footer className={cn("mt-16 border-t border-border", classic && "bg-background/50")}>
       <div className="mx-auto max-w-md px-6 py-8 flex flex-col gap-4 text-center">
-        <p className="font-display font-bold text-sm gradient-text">MeSticker</p>
-        <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+        {classic ? <p className="font-display font-bold text-sm gradient-text">MeSticker</p> : <Wordmark className="mx-auto" />}
+        <div className={cn("flex flex-wrap justify-center text-muted-foreground", classic ? "gap-x-4 gap-y-2 text-xs" : "gap-x-5 gap-y-1 text-[14px] [&>a]:inline-flex [&>a]:h-11 [&>a]:min-w-11 [&>a]:items-center [&>a]:justify-center")}>
           <Link href="/events" className="font-semibold text-primary hover:text-foreground">
             Book us for events
           </Link>
@@ -30,7 +35,7 @@ export default function Footer() {
             Contact
           </Link>
         </div>
-        <p className="text-[10px] text-muted-foreground">
+        <p className={cn("text-muted-foreground", classic ? "text-[10px]" : "text-[13px]")}>
           © {new Date().getFullYear()} MeSticker · Made with care · Ships from the US
         </p>
       </div>

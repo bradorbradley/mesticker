@@ -578,7 +578,19 @@ export default function PrintAdmin() {
     setSavingEvent(true);
     setEventFree(free);
     try {
-      const r = await api("/api/booth/event", { method: "POST", body: JSON.stringify({ free }) });
+      const send = () => api("/api/booth/event", { method: "POST", body: JSON.stringify({ free }) });
+      const r = await send().catch((e) => {
+        // turning it on needs the station key (a guest's phone can open this page too): asked once per device
+        if (msg(e) !== "Unauthorized") throw e;
+        const typed = window.prompt("Station key (asked once on this device):")?.trim();
+        if (!typed) throw new Error("the station key is needed to make it free");
+        live.current.key = typed;
+        return send().then((d) => {
+          localStorage.setItem(KEY, typed);
+          setKey(typed);
+          return d;
+        });
+      });
       setEventFree(r.free === true);
       say(r.free ? "Free event ON: booths skip payment, everything prints" : "Free event OFF: guests pay again");
     } catch (e) {

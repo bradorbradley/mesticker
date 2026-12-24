@@ -14,7 +14,7 @@ type Vec = { x: number; y: number };
 type Particle = Vec & { vx: number; vy: number; life: number; color: string; size: number; rot: number };
 type Popup = Vec & { text: string; life: number };
 
-const COLORS = ["#7c5cfc", "#ff6b9d", "#feca57", "#45e3ff", "#2ed573", "#ff9f43"];
+const COLORS = ["#d90f5b", "#ff8fb9", "#ffd21f", "#9bdcff", "#ffffff", "#a83200"];
 const CHEERS = ["Swish!", "Nice shot!", "Bullseye!", "Snap-tastic!", "Wow!"];
 
 export default function SnapToss() {
@@ -190,7 +190,7 @@ export default function SnapToss() {
           });
           bucket.wobble = 1.4;
           burst(bucket.x, bucket.y);
-          popups.push({ x: bucket.x, y: bucket.y - S * 0.6, text: streak >= 3 ? `🔥 ${streak} in a row! +2` : `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} +1`, life: 1 });
+          popups.push({ x: bucket.x, y: bucket.y - S * 0.6, text: streak >= 3 ? `${streak} in a row! +2` : `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} +1`, life: 1 });
           sounds.success();
         }
 
@@ -264,7 +264,7 @@ export default function SnapToss() {
       const tipR = { x: anchor.x + fork, y: anchor.y - S * 0.1 };
       ctx.lineCap = "round";
       if (!front) {
-        ctx.strokeStyle = "#5b3fd6";
+        ctx.strokeStyle = "#a80c47";
         ctx.lineWidth = S * 0.13;
         ctx.beginPath();
         ctx.moveTo(base.x, base.y);
@@ -275,7 +275,7 @@ export default function SnapToss() {
         ctx.stroke();
       }
       if (p.state === "drag" || p.state === "ready") {
-        ctx.strokeStyle = front ? "#ff6b9d" : "#e35a8a";
+        ctx.strokeStyle = front ? "#ff8fb9" : "#d90f5b";
         ctx.lineWidth = S * 0.06;
         ctx.beginPath();
         const tip = front ? tipL : tipR;
@@ -292,14 +292,14 @@ export default function SnapToss() {
       ctx.translate(x + wob, y);
       if (!front) {
         // inside back wall
-        ctx.fillStyle = "#4b33b8";
+        ctx.fillStyle = "#3a0a1e";
         ctx.beginPath();
         ctx.ellipse(0, 0, w / 2, w * 0.14, 0, 0, Math.PI * 2);
         ctx.fill();
       } else {
         const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
-        g.addColorStop(0, "#7c5cfc");
-        g.addColorStop(1, "#ff6b9d");
+        g.addColorStop(0, "#d90f5b");
+        g.addColorStop(1, "#ff8fb9");
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.moveTo(-w / 2, 0);
@@ -326,7 +326,7 @@ export default function SnapToss() {
       let x = p.x, y = p.y;
       const vx = (anchor.x - p.x) * power();
       let vy = (anchor.y - p.y) * power();
-      ctx.fillStyle = "rgba(124,92,252,0.55)";
+      ctx.fillStyle = "rgba(58,10,30,0.55)";
       for (let i = 0; i < 16; i++) {
         for (let k = 0; k < 4; k++) {
           vy += gravity() * 0.012;
@@ -345,8 +345,8 @@ export default function SnapToss() {
       ctx.clearRect(0, 0, W, H);
       // ground
       const g = ctx.createLinearGradient(0, ground() - 10, 0, H);
-      g.addColorStop(0, "#e4dcff");
-      g.addColorStop(1, "#d3c6ff");
+      g.addColorStop(0, "#ffdce8");
+      g.addColorStop(1, "#ffb7d1");
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.roundRect(-20, ground(), W + 40, H, 24);
@@ -354,17 +354,17 @@ export default function SnapToss() {
       // pedestal so the bucket never floats
       const footY = bucket.y + bucket.h;
       if (ground() - footY > 4) {
-        ctx.fillStyle = "#c9bbff";
+        ctx.fillStyle = "#ff8fb9";
         ctx.beginPath();
         ctx.roundRect(bucket.x - S * 0.09, footY - 2, S * 0.18, ground() - footY + 4, S * 0.04);
         ctx.fill();
-        ctx.fillStyle = "#b3a1ff";
+        ctx.fillStyle = "#ff8fb9";
         ctx.beginPath();
         ctx.ellipse(bucket.x, ground(), S * 0.34, S * 0.07, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       // bucket shadow
-      ctx.fillStyle = "rgba(91,63,214,0.12)";
+      ctx.fillStyle = "rgba(58,10,30,0.12)";
       ctx.beginPath();
       ctx.ellipse(bucket.x, ground() + 4, bucket.w * 0.55, bucket.w * 0.08, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -394,7 +394,7 @@ export default function SnapToss() {
         ctx.lineWidth = S * 0.08;
         ctx.strokeStyle = "#fff";
         ctx.strokeText(q.text, q.x, q.y);
-        ctx.fillStyle = "#7c5cfc";
+        ctx.fillStyle = "#d90f5b";
         ctx.fillText(q.text, q.x, q.y);
         ctx.restore();
       }
@@ -438,7 +438,7 @@ export default function SnapToss() {
             exit={{ opacity: 0, scale: 0.8 }}
             transition={{ y: { duration: 1.4, repeat: Infinity } }}
           >
-            👆 Pull Snap back &amp; let go!
+            Pull Snap back &amp; let go!
           </motion.div>
         )}
       </AnimatePresence>

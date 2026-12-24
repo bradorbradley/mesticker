@@ -1,6 +1,9 @@
 import type { Config } from "tailwindcss";
 import plugin from "tailwindcss/plugin";
 
+/** a palette colour that still works with Tailwind opacity (bg-pop/20) */
+const c = (name: string) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
 const config: Config = {
   darkMode: ["class"],
   content: [
@@ -10,34 +13,40 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // Every colour is a CSS variable (src/app/globals.css), so the booth and the owner's tools can
+      // keep the classic palette (.look-classic) while the site wears the brand kit.
       colors: {
-        primary: {
-          DEFAULT: "#7C5CFC",
-          foreground: "#FFFFFF",
-          light: "#A78BFA",
-          dark: "#5B3FD6",
-        },
+        // brand kit
+        pop: { DEFAULT: c("pop"), dark: c("pop-dark") },
+        flash: { DEFAULT: c("flash"), light: c("flash-light") },
+        bubble: c("bubble"),
+        blush: c("blush"),
+        liner: c("liner"),
+        paper: c("paper"),
+        sunshine: { DEFAULT: c("sunshine"), light: c("sunshine-light") },
+        "sky-brand": c("sky"),
+        ink: { DEFAULT: c("ink"), soft: c("ink-soft") },
+        hairline: c("hairline"),
+        "cut-line": c("cut-line"),
+        ok: c("ok"),
+        problem: c("problem"),
+        // the older names, pointing at the same palette
+        primary: { DEFAULT: c("primary"), foreground: "#FFFFFF", light: c("primary-light"), dark: c("primary-dark") },
         accent: {
-          pink: "#FF6B9D",
-          orange: "#FF9F43",
-          yellow: "#FECA57",
-          green: "#2ED573",
-          cyan: "#45E3FF",
-          blue: "#5B9FFF",
+          pink: c("accent-pink"),
+          orange: c("accent-orange"),
+          yellow: c("accent-yellow"),
+          green: c("accent-green"),
+          cyan: c("accent-cyan"),
+          blue: c("accent-blue"),
         },
-        secondary: {
-          DEFAULT: "#FF6B9D",
-          foreground: "#FFFFFF",
-        },
-        background: "#FEFCFF",
+        secondary: { DEFAULT: c("accent-pink"), foreground: "#FFFFFF" },
+        background: c("background"),
         surface: "#FFFFFF",
-        muted: {
-          DEFAULT: "#F5F3FF",
-          foreground: "#7C7C8A",
-        },
-        success: "#2ED573",
-        border: "#EDE9FE",
-        ring: "#7C5CFC",
+        muted: { DEFAULT: c("muted"), foreground: c("muted-foreground") },
+        success: c("accent-green"),
+        border: c("border"),
+        ring: c("ring"),
       },
       borderRadius: {
         "2xl": "1rem",
@@ -50,14 +59,17 @@ const config: Config = {
       fontFamily: {
         display: ["var(--font-display)", "system-ui", "sans-serif"],
         body: ["var(--font-body)", "system-ui", "sans-serif"],
+        flash: ["var(--font-flash)", "Arial Black", "system-ui", "sans-serif"],
       },
       boxShadow: {
-        glow: "0 0 20px rgba(124, 92, 252, 0.3)",
-        "glow-lg": "0 0 40px rgba(124, 92, 252, 0.4)",
-        "glow-pink": "0 0 20px rgba(255, 107, 157, 0.3)",
-        soft: "0 2px 20px rgba(0, 0, 0, 0.06)",
-        "soft-lg": "0 4px 30px rgba(0, 0, 0, 0.08)",
-        card: "0 8px 30px rgba(124, 92, 252, 0.12)",
+        glow: "var(--shadow-glow)",
+        "glow-lg": "var(--shadow-glow-lg)",
+        "glow-pink": "var(--shadow-glow-pink)",
+        soft: "var(--shadow-soft)",
+        "soft-lg": "var(--shadow-soft-lg)",
+        card: "var(--shadow-card)",
+        lift: "var(--shadow-lift)",
+        pop: "var(--shadow-pop)",
       },
       animation: {
         float: "float 6s ease-in-out infinite",

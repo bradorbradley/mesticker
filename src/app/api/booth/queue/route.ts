@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { awaitingPayment, bumpOrder, claimNext, openCount, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
+import { awaitingPayment, bumpOrder, claimNext, openCount, finish, salesSince, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
-import { logHealth, stationHealth } from "@/lib/station-health";
+import { alertPhone } from "@/lib/admin/push";
+import { logHealth, stationHealth, tellPhone } from "@/lib/station-health";
+import { tellOwner } from "@/lib/owner-alert";
 import { queueIdle, readQueueState, settleQueue } from "@/lib/queue-signal";
 
 /**
@@ -10,11 +12,13 @@ import { queueIdle, readQueueState, settleQueue } from "@/lib/queue-signal";
  *
  *   GET  ?status=queued|printing|done|failed   → { orders, v }   (no status: latest 50)
  *   GET  ?since=<v>  → { unchanged: true, v } when nothing in the queue changed since version v (no database)
+ *   GET  ?sales=<ISO time>  → { sales }: orders and money since then. Always needs the station key.
  *   POST { action: "claim", boothId?, includeUnverified? } → { order | null }
  *   POST { action: "done" | "failed" | "requeue", id, error? } → { order }
  *   POST { action: "progress", id, stage: "preparing" | "printing" } → { ok }  (shown live on the guest's screen)
  *   POST { action: "cancel", id } | { action: "cancel_all" } → cancelled (a cancelled order is never retried by the station)
  *   POST { action: "check", id } → { status }
+ *   POST { action: "alert", title, message } → tells the owner (webhook + email). Always needs the station key.
  *
  * Orders are added by /api/booth/kit as soon as the booth has a checkout
  * (unpaid), and "claim" asks Stripe whether those have been paid since. It
@@ -40,6 +44,17 @@ export async function GET(request: NextRequest) {
   const denied = guard(request);
   if (denied) return denied;
   if (request.nextUrl.searchParams.get("station")) return NextResponse.json({ station: await loadStationReport().catch(() => null) });
+  const sales = request.nextUrl.searchParams.get("sales");
+  if (sales !== null) {
+    if (!stationAuthorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const from = Date.parse(sales);
+    if (!(from > Date.now() - 48 * 3600_000)) return NextResponse.json({ error: "sales needs a time in the last 2 days" }, { status: 400 });
+    try {
+      return NextResponse.json({ sales: await salesSince(new Date(from)) });
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "Queue failed" }, { status: 500 });
+    }
+  }
   const status = request.nextUrl.searchParams.get("status") as QueueStatus | null;
   if (status && !STATUSES.includes(status)) return NextResponse.json({ error: "Bad status" }, { status: 400 });
   try {
@@ -109,6 +124,7 @@ export async function POST(request: NextRequest) {
         agent: String(request.headers.get("user-agent") ?? "").slice(0, 160),
         nextBeat: Math.min(900, Math.max(0, Number(r.nextBeat) || 0)),
         supplies: String(r.supplies ?? "").slice(0, 500),
+        pause: typeof r.pause === "string" && r.pause ? r.pause.slice(0, 200) : null,
       };
       await saveStationReport(report);
       // the floor's health in the runtime log, only when the station's state changes (the health check reads the
@@ -119,7 +135,15 @@ export async function POST(request: NextRequest) {
         || prev.auto !== report.auto
         || prev.alerts.join() !== report.alerts.join()
         || (prev.current?.id ?? "") !== (report.current?.id ?? "");
-      if (changed) after(() => stationHealth().then((h) => logHealth(h, "station changed")).catch(() => {}));
+      if (changed) after(() => stationHealth().then((h) => (logHealth(h, "station changed"), tellPhone(h))).catch(() => {}));
+      return NextResponse.json({ ok: true });
+    }
+    // the unattended station needs its owner. The queue itself may be open; this never is, or anyone could write to them
+    if (action === "alert") {
+      if (!stationAuthorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      const title = String(body.title ?? "").slice(0, 80), text = String(body.message ?? "").slice(0, 600);
+      if (!title || !text) return NextResponse.json({ error: "alert needs title and message" }, { status: 400 });
+      await tellOwner({ title: `Print station: ${title}`, text, level: "warning" });
       return NextResponse.json({ ok: true });
     }
     // the station asks before each sheet: still mine to print?
@@ -136,6 +160,8 @@ export async function POST(request: NextRequest) {
       }
       const order = await finish(String(body.id), action, body.error ? String(body.error) : undefined);
       if (!order) return NextResponse.json({ error: "No such order" }, { status: 404 });
+      // on the owner's phone too, if they turned alerts on
+      if (action === "failed") after(() => alertPhone({ kind: "failed", title: "A sheet didn't print", body: "Open the admin to print it again or skip it.", about: `order ${order.id.slice(-6)}` }));
       return NextResponse.json({ order });
     }
     return NextResponse.json({ error: "action must be claim, progress, done, failed or requeue" }, { status: 400 });

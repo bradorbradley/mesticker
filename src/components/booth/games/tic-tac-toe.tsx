@@ -22,11 +22,11 @@ const LINES = [
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const THINKING = ["Hmm… 🤔", "Let me think…", "Ooh, tricky!", "I see you…"];
-const NUDGES = ["Your turn! Tap a square 👇", "Go on, tap one!", "Your move! 😄"];
-const SNAP_WINS = ["Gotcha! 📸", "Snap wins! 😎", "Say cheese! 🧀"];
-const YOU_WIN = ["No way! 😵", "You got me!", "Rematch!! 😤"];
-const DRAWS = ["Tie! Again? 🤝", "Even steven!"];
+const THINKING = ["Hmm…", "Let me think…", "Ooh, tricky!", "I see you…"];
+const NUDGES = ["Your turn! Tap a square", "Go on, tap one!", "Your move!"];
+const SNAP_WINS = ["Gotcha!", "Snap wins!", "Say cheese!"];
+const YOU_WIN = ["No way!", "You got me!", "Rematch!!"];
+const DRAWS = ["Tie! Again?", "Even steven!"];
 
 function judge(b: Mark[]): Result {
   for (const line of LINES) {
@@ -61,8 +61,8 @@ function XMark() {
     <svg viewBox="0 0 100 100" className="h-full w-full">
       <defs>
         <linearGradient id="xg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#7c5cfc" />
-          <stop offset="1" stopColor="#ff6b9d" />
+          <stop offset="0" stopColor="#d90f5b" />
+          <stop offset="1" stopColor="#ff8fb9" />
         </linearGradient>
       </defs>
       {["M28 28 L72 72", "M72 28 L28 72"].map((d, i) => (
@@ -89,7 +89,7 @@ function OMark() {
         cx="50"
         cy="50"
         r="24"
-        stroke="#ff9f43"
+        stroke="#a83200"
         strokeWidth="14"
         strokeLinecap="round"
         fill="none"
@@ -108,7 +108,7 @@ export default function TicTacToe() {
   const [turn, setTurn] = useState<"you" | "snap" | "over">("snap");
   const [result, setResult] = useState<Result>(null);
   const [score, setScore] = useState({ you: 0, snap: 0 });
-  const [bubble, setBubble] = useState("I'll go first! 😎");
+  const [bubble, setBubble] = useState("I'll go first!");
   const [mood, setMood] = useState<MascotMood>("idle");
   const [face, setFace] = useState<Expression>("grin");
   const [look, setLook] = useState<Pt>({ x: 0.6, y: 0.2 });
@@ -185,7 +185,7 @@ export default function TicTacToe() {
     (async () => {
       setMood("thinking");
       setFace("thinking");
-      setBubble(board.every((m) => !m) ? "I'll go first! 😎" : pick(THINKING));
+      setBubble(board.every((m) => !m) ? "I'll go first!" : pick(THINKING));
       const move = bestMove(board, "O", 0.3);
       const cell = rel(cellRefs.current[move]);
       // eyes dart around, then settle on the chosen square
@@ -296,7 +296,7 @@ export default function TicTacToe() {
     if (!finish(judge(next))) {
       if (snapCouldWin) {
         setFace("surprised");
-        setBubble("Hey! I was gonna go there! 😮");
+        setBubble("Hey! I was gonna go there!");
       }
       setTurn("snap");
     }
@@ -339,7 +339,7 @@ export default function TicTacToe() {
               className="card relative flex items-center justify-center"
               style={{ padding: u(0.6), borderRadius: u(1.6) }}
               whileTap={turn === "you" && !m ? { scale: 0.9 } : undefined}
-              animate={line?.includes(i) ? { scale: [1, 1.12, 1], backgroundColor: result?.who === "X" ? "#efe9ff" : "#fff1e0" } : { scale: 1, backgroundColor: "#ffffff" }}
+              animate={line?.includes(i) ? { scale: [1, 1.12, 1], backgroundColor: result?.who === "X" ? "#ffdce8" : "#fff1f6" } : { scale: 1, backgroundColor: "#ffffff" }}
               transition={{ duration: 0.4 }}
               onClick={() => play(i)}
             >
@@ -354,7 +354,7 @@ export default function TicTacToe() {
                 y1={center(line[0])[1]}
                 x2={center(line[2])[0]}
                 y2={center(line[2])[1]}
-                stroke={result?.who === "X" ? "#7c5cfc" : "#ff9f43"}
+                stroke={result?.who === "X" ? "#d90f5b" : "#a83200"}
                 strokeWidth="10"
                 strokeLinecap="round"
                 initial={{ pathLength: 0 }}
@@ -369,7 +369,7 @@ export default function TicTacToe() {
       {/* Snap's glove: fingertip is the transform origin so it can aim anywhere */}
       <div
         ref={gloveScope}
-        className="pointer-events-none absolute left-0 top-0 z-20 drop-shadow-[0_8px_10px_rgba(26,26,46,0.25)]"
+        className="pointer-events-none absolute left-0 top-0 z-20 drop-shadow-[0_8px_10px_rgba(58,10,30,0.25)]"
         style={{ width: gloveSize, height: gloveSize * 1.2, opacity: 0, transformOrigin: `${gloveSize * 0.38}px ${gloveSize * 0.048}px` }}
       >
         <GloveHand className="h-full w-full" />
