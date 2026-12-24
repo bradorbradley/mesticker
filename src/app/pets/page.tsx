@@ -74,7 +74,7 @@ export default function PetsPage() {
           </p>
 
           {/* Hero reveal */}
-          <div className="rounded-3xl overflow-hidden shadow-card border-4 border-white">
+          <div className="rounded-3xl overflow-hidden shadow-card border-4 border-white [&_.text-xs]:whitespace-nowrap [&_.text-xs]:text-[13px]">
             <ImageRevealSlider
               beforeSrc={PHOTO}
               afterSrc={CARTOON}
