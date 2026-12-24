@@ -36,7 +36,10 @@ export const TIMES = {
   downloadGiveUp: 10 * 60 * S,
   report: 120 * S,
   usbCall: 25 * S,
+  chunk: 120, //             between the pieces of a sheet on their way to the printer (the vendor's pace)
 };
+/** What the speed test tries, slowest first. */
+export const PACES = [120, 60, 30, 10, 0];
 
 /** No change in what the printer is doing for this long = hung. By stage (SUB_STATE in protocol.mjs), ms. */
 export const STAGE_LIMITS = {
@@ -55,6 +58,11 @@ export function loadConfig(path = process.env.STATION_CONFIG || join(homedir(), 
     throw new Error(`No settings file at ${path}. Create it with the line MCP_SECRET=<station key>.`);
   }
   if (!env.MCP_SECRET) throw new Error(`MCP_SECRET is missing from ${path}.`);
+  return configFrom(env);
+}
+
+/** The same settings from anywhere (the Booth app keeps them itself, with the key encrypted). */
+export function configFrom(env) {
   const num = (k, d) => (env[k] !== undefined && env[k] !== "" && Number.isFinite(Number(env[k])) ? Number(env[k]) : d);
   return {
     key: env.MCP_SECRET,

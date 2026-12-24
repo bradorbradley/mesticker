@@ -254,6 +254,34 @@ export class PixCut {
     return this.watchJob(jobId, { onStatus, signal });
   }
 
+  /**
+   * Speed trial, no paper: declare a job, send everything EXCEPT the image's last chunk (without it the
+   * printer has no complete image to print) with `delay` ms between chunks, then cancel. → { ms, chunks }
+   * `onJob(id)` tells the caller the job exists. Whatever goes wrong, the job is cancelled before this throws.
+   */
+  async trialUpload(jpeg, plt, delay, onJob = () => {}) {
+    const HELD = new Error('last chunk held back');
+    const before = this.chunkDelayMs;
+    const jobId = await this.createComboJob(jpeg, plt);
+    onJob(jobId);
+    try {
+      this.chunkDelayMs = delay;
+      const t0 = Date.now();
+      let chunks = 0;
+      await this.upload(plt, jobId, () => chunks++);
+      try {
+        await this.upload(jpeg, jobId, () => chunks++, () => { throw HELD; });
+      } catch (e) {
+        if (e !== HELD) throw e;
+        return { ms: Date.now() - t0, chunks };
+      }
+      throw new Error('the last chunk went out'); // can't happen
+    } finally {
+      this.chunkDelayMs = before;
+      await this.cancel(jobId).catch(() => {});
+    }
+  }
+
   /** Follow a job the printer already has until it's done (also after our own restart). */
   async watchJob(jobId, { onStatus = () => {}, signal } = {}) {
     let sawCut = false;

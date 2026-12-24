@@ -13,6 +13,7 @@
  * by itself: we ask the printer, and if it doesn't know, a person).
  */
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 
 const ID = /^[\w-][\w.-]{0,150}$/;
@@ -47,7 +48,7 @@ export class Store {
     this.jobsDir = join(dir, "jobs");
     this.now = now;
     mkdirSync(this.jobsDir, { recursive: true });
-    this.state = { paper: tray, ribbon, cycles: [], alerts: [], lastCommitAt: null, offLooks: null, paused: false };
+    this.state = { paper: tray, ribbon, cycles: [], alerts: [], lastCommitAt: null, offLooks: null, paused: false, pace: null, speed: null };
     const f = join(dir, "state.json");
     if (existsSync(f)) {
       try {
@@ -55,6 +56,12 @@ export class Store {
       } catch {
         this.damaged = "state.json";
       }
+    }
+    if (!this.state.id) {
+      this.state.id = randomBytes(4).toString("hex");
+      try {
+        this.saveState();
+      } catch {} // a full disk: the print loop says so
     }
     this.jobs = new Map();
     for (const id of readdirSync(this.jobsDir)) {
@@ -92,6 +99,7 @@ export class Store {
     writeAtomic(this.path(job, i, "jpg"), jpeg);
     writeAtomic(this.path(job, i, "plt"), plt);
     job.sheets[i].file = true;
+    job.sheets[i].at = { ...job.sheets[i].at, downloaded: this.now() };
     this.save(job);
   }
   readSheet(job, i) {
@@ -114,7 +122,7 @@ export class Store {
       const left = old.sheets.map((s) => (s.state === "printed" ? s : freshSheet()));
       if (left.some((s) => s.state !== "printed")) sheets = left;
     }
-    const job = { id: order.id, kind: "order", claimedAt: this.now(), attempts: order.attempts ?? 1, order: { productId: order.productId ?? "", items: order.items ?? [], frame: order.frame ?? null }, sheets, outcome: null, error: null, acked: false, cycled: false };
+    const job = { id: order.id, kind: "order", orderedAt: Date.parse(order.createdAt ?? "") || null, claimedAt: this.now(), attempts: order.attempts ?? 1, order: { productId: order.productId ?? "", items: order.items ?? [], frame: order.frame ?? null }, sheets, outcome: null, error: null, acked: false, cycled: false };
     this.save(job);
     return { job, how: old ? "again" : "new" };
   }

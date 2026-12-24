@@ -443,6 +443,128 @@ scene("paper test: prints the count, one line per sheet, and blocks orders meanw
   assert.deepEqual(x.site.finishes, []);
 });
 
+scene("speed test: tries every speed, no paper, and only its safe step can be saved", {}, async (x) => {
+  const s = x.boot();
+  await until("ready", () => s.h);
+  assert.throws(() => s.savePace(30), /speed test first/);
+  const r = await s.speedTest(1);
+  assert.deepEqual(r.rows.map((w) => [w.pace, w.ok]), [[120, true], [60, true], [30, true], [10, true], [0, true]]);
+  assert.equal(r.suggest, 10, "one step slower than the fastest clean one");
+  assert.equal(x.printer.out, 0);
+  assert.equal(s.store.state.paper, 18);
+  assert.equal(x.printer.job, null, "nothing left in the printer");
+  assert.equal(s.store.state.pace, null, "changes nothing by itself");
+  assert.throws(() => s.savePace(0), /Too fast/);
+  s.savePace(10);
+  x.site.add("a");
+  await done(x, "a");
+  assert.equal(x.printer.paces.at(-1), 10);
+  assert.equal(x.printer.out, 1);
+});
+
+scene("speed test: stops at the first refusal and stays above it", {}, async (x) => {
+  const s = x.boot();
+  await until("ready", () => s.h);
+  x.printer.faults.tooFast = 25;
+  const r = await s.speedTest(1);
+  assert.deepEqual(r.rows.map((w) => w.pace), [120, 60, 30, 10], "0 ms is never tried");
+  assert.match(r.problem, /refused/);
+  assert.equal(r.fastest, 30);
+  assert.equal(r.suggest, 60);
+  assert.equal(x.printer.out, 0);
+  x.printer.faults.tooFast = 0; // (orders in this simulation go at 1 ms)
+  x.site.add("a");
+  await done(x, "a");
+});
+
+scene("speed test: a printer that hangs is rescued, and nothing is saved", {}, async (x) => {
+  const s = x.boot();
+  await until("ready", () => s.h);
+  Object.assign(x.printer.faults, { tooFast: 100, tooFastHangs: true, sticky: true });
+  const r = await s.speedTest(1);
+  assert.equal(r.suggest, 120);
+  assert.match(r.problem, /refused.*didn't go back to idle/);
+  assert.equal(x.printer.presses, 2, "off and on");
+  assert.equal(x.printer.out, 0);
+});
+
+scene("speed test: works with the tray out, and not while orders wait", {}, async (x) => {
+  x.printer.alerts = [5402];
+  const s = x.boot();
+  await until("asks for the tray", () => s.help);
+  x.site.add("a");
+  const r = await s.speedTest(1);
+  assert.equal(r.problem, null);
+  x.printer.alerts = [];
+  await done(x, "a");
+  s.pause(true);
+  x.site.add("b");
+  s.store.accept({ id: "local", sheets: 1 });
+  await assert.rejects(s.speedTest(1), /Orders are waiting/);
+});
+
+scene("a faster speed that gives trouble: the retry goes at the normal one, and so does everything after", {}, async (x) => {
+  const s = x.boot();
+  s.store.state.speed = { suggest: 10 };
+  s.savePace(10);
+  x.printer.faults.tooFast = 0; // the fake's normal pace is 1 ms, so refuse exactly 10
+  const write = x.printer.write.bind(x.printer);
+  x.printer.write = (h, ep, b) => (ep === 4 && h.printer.chunkDelayMs === 10 ? void h.data.push("ER busy") : write(h, ep, b));
+  x.site.add("a");
+  await done(x, "a");
+  assert.equal(x.printer.out, 1);
+  assert.equal(s.store.state.pace, null);
+  assert.equal(x.site.orders.get("a").status, "done");
+});
+
+scene("says where the time of a sheet went", {}, async (x) => {
+  x.site.add("a");
+  const s = x.boot();
+  await done(x, "a");
+  assert.deepEqual(s.view().times[0].steps.map(([w]) => w), ["download", "wait for the printer", "sending", "getting ready", "colours", "cutting"]);
+  assert.ok(s.lines.some((l) => /times: download/.test(l)));
+});
+
+scene("skip: a waiting order goes, one in the printer doesn't", {}, async (x) => {
+  x.printer.stageMs = 60;
+  x.site.add("a");
+  x.site.add("b");
+  const s = x.boot();
+  await until("a is printing and b is here", () => s.current?.id === "a" && s.store.jobs.has("b"));
+  assert.throws(() => s.skip("a"), /in the printer/);
+  s.skip("b");
+  await failed(x, "b");
+  assert.equal(x.site.orders.get("b").error, "skipped by the owner");
+  await done(x, "a");
+  assert.equal(x.printer.out, 1);
+});
+
+scene("restart on request: off and on when idle, refused with a sheet in it", {}, async (x) => {
+  const s = x.boot();
+  await until("ready", () => s.h);
+  const r = await s.restartPrinter();
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(x.printer.presses, 2);
+  x.printer.stageMs = 60;
+  x.site.add("a");
+  await until("printing", () => s.current?.id === "a");
+  await assert.rejects(s.restartPrinter(), /busy/);
+  await done(x, "a");
+  assert.equal(x.printer.presses, 2);
+});
+
+scene("a second computer with the same key claims nothing while the first is alive", {}, async (x) => {
+  x.site.other = { agent: "mesticker-station/1 othercomputer", connected: true, secondsAgo: 5 };
+  x.site.add("a");
+  const s = x.boot();
+  await until("noticed", () => s.conflict);
+  assert.match(s.conflict.text, /Another computer/);
+  await sleep(100);
+  assert.equal(x.site.claims, 0);
+  x.site.other = { agent: `mesticker-station/1 ${s.store.state.id}`, connected: true, secondsAgo: 5 };
+  await done(x, "a");
+});
+
 scene("disk full: nothing prints without its note on disk", {}, async (x) => {
   x.site.add("a");
   x.boot();

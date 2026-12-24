@@ -4,7 +4,12 @@ const AGENT = "mesticker-station/1";
 export class Api {
   constructor({ base, key }) {
     this.base = base;
-    this.headers = { authorization: `Bearer ${key}`, "content-type": "application/json", "user-agent": AGENT };
+    this.key = key;
+  }
+  /** Which station on which disk: two computers with the same key must notice each other. */
+  id = "";
+  get headers() {
+    return { authorization: `Bearer ${this.key}`, "content-type": "application/json", "user-agent": `${AGENT}${this.id && ` ${this.id}`}` };
   }
   async call(path, body, timeout = 20_000) {
     const res = await fetch(this.base + path, { method: body ? "POST" : "GET", headers: this.headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
@@ -46,4 +51,8 @@ export class Api {
     return { ok: d.ok === true, issues: d.issues ?? [], sheets: d.sheets ?? 1, jpeg: d.jpeg && Buffer.from(d.jpeg, "base64"), plt: d.plt && Buffer.from(d.plt, "base64") };
   }
 }
-export const isOurs = (report) => String(report?.agent ?? "").startsWith("mesticker-station/");
+/** Did this station (or an older version that didn't sign its name) write that report? */
+export function isOurs(report, id = "") {
+  const [name, who] = String(report?.agent ?? "").split(" ");
+  return name.startsWith("mesticker-station/") && (!who || !id || who === id);
+}

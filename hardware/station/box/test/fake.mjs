@@ -92,8 +92,7 @@ export class FakePrinter {
         const h = { dead: false, ctrl: [], data: [] };
         this.handles.add(h);
         const io = { write: async (ep, b) => this.write(h, ep, b), read: (ep, _n, ms) => this.read(h, ep, ms) };
-        const printer = new PixCut(io);
-        printer.chunkDelayMs = 1;
+        const printer = (h.printer = new PixCut(io));
         return { printer, close: async () => void ((h.dead = true), this.handles.delete(h)) };
       },
     };
@@ -118,6 +117,12 @@ export class FakePrinter {
         throw new Error("LIBUSB_ERROR_NO_DEVICE");
       }
       const head = dec.decode(bytes.subarray(0, 40)).split("\n")[0];
+      // a printer that can't keep up: refuses the piece, or goes silent
+      if (h.printer.chunkDelayMs < (this.faults.tooFast ?? 0)) {
+        if (this.faults.tooFastHangs) this.job.hung = true;
+        return void h.data.push("ER busy");
+      }
+      this.paces = [...(this.paces ?? []), h.printer.chunkDelayMs];
       if (this.job) {
         this.job.got += Number(head.match(/EXTLEN=(\d+)/)[1]) - 4;
         this.job.since = Date.now();
@@ -205,7 +210,7 @@ export class FakeSite {
   }
 }
 
-const T = { poll: 15, jobPoll: 5, claimBusy: 10, claimIdle: 20, goneGrace: 40, idleWait: 80, relinkPause: 10, relink: 200, normalPrint: 500, off: 80, settle: 15, boot: 120, plugOff: 20, helpAgain: 60_000, retryAfterHelp: 60, downloadGiveUp: 200, report: 30, usbCall: 120 };
+const T = { poll: 15, jobPoll: 5, claimBusy: 10, claimIdle: 20, goneGrace: 40, idleWait: 80, relinkPause: 10, relink: 200, normalPrint: 500, chunk: 1, off: 80, settle: 15, boot: 120, plugOff: 20, helpAgain: 60_000, retryAfterHelp: 60, downloadGiveUp: 200, report: 30, usbCall: 120 };
 const LIMITS = { upload: 300, 3016: 120, default: 200 };
 
 /** A station with everything fake. `boot()` again = the program was restarted on the same disk. */

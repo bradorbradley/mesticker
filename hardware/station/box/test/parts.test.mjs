@@ -133,3 +133,23 @@ test("SwitchBot helper: hold set on the robot, then one press; range and mode pr
   assert.equal(go("switch", 0).wrote.length, 1);
   assert.deepEqual([go("deaf", 0).r.ok, go("deaf", 0).r.sent], [false, true]);
 });
+
+test("panel with a token: no page, and nothing without the token", async () => {
+  const station = { view: () => ({ paper: 3 }), pause: () => {} };
+  const probe = await startPanel(station, { port: 0, token: "secret-token" }).then((s) => s);
+  const port = probe.address().port;
+  probe.close();
+  const server = await startPanel(station, { port, token: "secret-token" });
+  const get = (path, headers = {}, method = "GET") => fetch(`http://127.0.0.1:${port}${path}`, { method, headers });
+  try {
+    assert.equal((await get("/")).status, 403);
+    assert.equal((await get("/status")).status, 403);
+    assert.equal((await get("/pause", { "x-station": "1" }, "POST")).status, 403);
+    assert.equal((await get("/", { "x-station": "secret-token" })).status, 404);
+    assert.deepEqual(await (await get("/status", { "x-station": "secret-token" })).json(), { paper: 3 });
+    assert.equal((await get("/pause", { "x-station": "secret-token" }, "POST")).status, 200);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});

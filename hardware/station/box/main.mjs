@@ -9,6 +9,8 @@
  *   node hardware/station/box/main.mjs scan-button            find the SwitchBot Bot's address
  *   node hardware/station/box/main.mjs test-button            printer off, on, ready (no paper)
  *   node hardware/station/box/main.mjs test-plug              the same through the smart plug (no paper)
+ *   node hardware/station/box/main.mjs speed-test             how fast can it take a sheet? No paper (see WINDOWS.md)
+ *   node hardware/station/box/main.mjs speed-save 30          use that speed (only what the test vouches for; 120 = normal)
  *   node hardware/station/box/main.mjs stress [18]            print test sheets back to back. USES PAPER, asks first
  *
  * Everything but `run` and `scan-button` talks to the running station.
@@ -65,7 +67,8 @@ function notify(title, text) {
   if (process.platform === "win32") execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[console]::beep(880,400);[console]::beep(660,400)"], { windowsHide: true }, () => {});
 }
 
-async function run(cfg) {
+/** Start it and never return. `with`: the Booth app's token, extra panel actions, and (tests) a pretend printer or site. */
+export async function run(cfg, { token = null, actions = {}, usb = null, api = null, makeRobot = makeButton } = {}) {
   mkdirSync(cfg.dir, { recursive: true });
   const write = makeLog(cfg.dir);
   const log = (l) => {
@@ -83,10 +86,11 @@ async function run(cfg) {
       return null;
     }
   };
-  const station = new Station({ cfg, store, api: new Api(cfg), usb: await realUsb(), button: gadget(makeButton, cfg.button), plug: gadget(makePlug, cfg.plug), log, notify });
+  const station = new Station({ cfg, store, api: api ?? new Api(cfg), usb: usb ?? (await realUsb()), button: gadget(makeRobot, cfg.button), plug: gadget(makePlug, cfg.plug), log, notify });
   try {
     await startPanel(station, {
       port: cfg.port,
+      token,
       booth: process.env.BOOTH_SCREEN_URL || `${cfg.base}/booth?kiosk=1`,
       actions: {
         // the booth screen's launcher (kiosk.ps1) looks for this file before opening it again
@@ -102,6 +106,11 @@ async function run(cfg) {
           // it either refuses in the first moments (no test sheet, orders waiting) or runs for an hour
           return Promise.race([done.then(() => ({ file })), new Promise((r) => setTimeout(() => r({ file }), 5000))]);
         },
+        quit: async () => {
+          await station.stop();
+          setTimeout(() => process.exit(0), 200);
+        },
+        ...actions,
       },
     });
   } catch (e) {
@@ -154,6 +163,16 @@ async function main([cmd = "status", ...args]) {
     if (!r.ok) process.exitCode = 1;
     return;
   }
+  if (cmd === "speed-test") {
+    console.log("Sends a test sheet at 5 speeds, 3 times each, without its last piece, and cancels it. Takes about 3 minutes.\nIt should use no paper, but that's not proven on the real printer yet: take the paper tray out first.");
+    const r = await ask(cfg, cmd, {}, 1_200_000);
+    for (const x of r.rows) console.log(`${String(x.pace).padStart(4)} ms  ${x.ok ? `ok  ${x.tries.map((t) => t.toFixed(1)).join(", ")} s` : `STOPPED: ${x.problem}`}`);
+    return console.log(r.suggest < 120 ? `Safe to use: ${r.suggest} ms. Turn it on with: speed-save ${r.suggest}` : "Stay at the normal 120 ms.");
+  }
+  if (cmd === "speed-save") {
+    const r = await ask(cfg, cmd, { pace: Number(args[0] ?? 120) });
+    return console.log(`Sending speed is now ${r.pace} ms`);
+  }
   if (cmd === "stress") {
     const count = Number(args[0] ?? 18);
     if (!Number.isInteger(count) || count < 1 || count > 40) throw new Error("How many sheets? 1 to 40");
@@ -164,7 +183,7 @@ async function main([cmd = "status", ...args]) {
     const { file } = await ask(cfg, "stress", { count, confirm: answer.trim() });
     return console.log(`Running. Follow it with "status". One line per sheet goes in:\n${file}`);
   }
-  throw new Error("Commands: run, status, reload, retry, pause, resume, scan-button, test-button, test-plug, stress");
+  throw new Error("Commands: run, status, reload, retry, pause, resume, scan-button, test-button, test-plug, speed-test, speed-save, stress");
 }
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {

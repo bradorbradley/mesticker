@@ -1,4 +1,5 @@
 /** The owner's page on the station's own screen: http://127.0.0.1:4747 (this computer only). Big buttons, for a finger. */
+import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 
 const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Print station</title>
@@ -26,8 +27,17 @@ $("back").href=s.booth;$("log").textContent=s.log.join("\\n")}catch{$("say").tex
 load();setInterval(load,3000);
 </script></html>`;
 
-/** Binding the port is also the "only one station on this computer" lock. */
-export function startPanel(station, { port, booth, actions = {} }) {
+const same = (a, b) => {
+  const x = Buffer.from(String(a ?? "")), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
+/**
+ * Binding the port is also the "only one station on this computer" lock.
+ * With a `token` (the Booth app) there's no page, and every call needs the token: the app has its own
+ * screens behind a PIN, and neither the guest page nor any other program's web page may use this.
+ */
+export function startPanel(station, { port, booth, actions = {}, token = null }) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const server = createServer(async (req, res) => {
     const send = (code, body, type = "application/json") => {
@@ -36,12 +46,13 @@ export function startPanel(station, { port, booth, actions = {} }) {
     };
     // a web page can't press these buttons: wrong Host (DNS tricks), and no way to send the header without our OK
     if (!hosts.has(req.headers.host)) return send(403, { error: "no" });
+    if (token && !same(req.headers["x-station"], token)) return send(403, { error: "this station belongs to the MeSticker Booth app" });
     if (req.method === "GET") {
-      if (req.url === "/") return send(200, PAGE, "text/html");
+      if (req.url === "/" && !token) return send(200, PAGE, "text/html");
       if (req.url === "/status") return send(200, { ...station.view(), booth });
       return send(404, { error: "not found" });
     }
-    if (req.method !== "POST" || req.headers["x-station"] !== "1") return send(403, { error: "no" });
+    if (req.method !== "POST" || (!token && req.headers["x-station"] !== "1")) return send(403, { error: "no" });
     try {
       let text = "";
       for await (const c of req) if ((text += c).length > 10_000) return send(413, { error: "too big" });
@@ -52,6 +63,10 @@ export function startPanel(station, { port, booth, actions = {} }) {
         pause: () => station.pause(true),
         resume: () => station.pause(false),
         answer: () => station.answer(String(b.id), b.answer === "printed" ? "printed" : "reprint"),
+        skip: () => station.skip(String(b.id)),
+        "restart-printer": () => station.restartPrinter(),
+        "speed-test": () => station.speedTest(),
+        "speed-save": () => station.savePace(b.pace === null ? null : Number(b.pace)),
         "test-button": () => station.testButton(),
         "test-plug": () => station.testPlug(),
         "stress-stop": () => {

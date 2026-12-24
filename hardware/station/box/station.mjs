@@ -17,6 +17,7 @@
  */
 import { ALERTS, SUB_STATE } from "../pixcut/protocol.mjs";
 import { isOurs } from "./api.mjs";
+import { PACES } from "./config.mjs";
 import { freshSheet } from "./store.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,6 +34,8 @@ const BEFORE_PAPER = new Set([3002, 3014, 3015, 3016]);
 const NEUTRAL = new Set([0, 1000, 2000, 3006, 7000, 8000, 9000]);
 const isPaper = (sub) => !BEFORE_PAPER.has(sub) && !NEUTRAL.has(sub);
 const READY = new Set([20, 30]);
+/** "No paper" and "tray isn't in": what the speed test wants to see. */
+const TRAY_OUT = new Set([5401, 5402]);
 
 const FIX = {
   5001: "Paper jam: open the printer, take the stuck sheet out and close it",
@@ -58,6 +61,9 @@ export class Station {
     this.current = null; //  what's printing, for the screens
     this.busy = null; //     a sheet, a recovery or a test: nothing else may use the printer
     this.conflict = null; // the old print page is still running somewhere
+    this.workingOn = null; // the order in hand, from its last check with the site to its sheet's end
+    this.speed = null; //    { text }: the speed test is running
+    this.api.id = store.state.id;
     this.stopped = false;
     this.printed = 0;
     this.lines = [];
@@ -374,6 +380,12 @@ export class Station {
    */
   async drive(job, s, files) {
     const { printer } = await this.link();
+    const pace = this.store.state.pace;
+    // a second try always goes at the vendor's own pace
+    printer.chunkDelayMs = s.tries > 1 ? this.t.chunk : (pace ?? this.t.chunk);
+    const mark = (what) => {
+      if (!s.at?.[what]) s.at = { ...s.at, [what]: Date.now() };
+    };
     const abort = new AbortController();
     const see = { key: "", at: Date.now(), sub: 0, seenAt: Date.now(), hung: null, hands: false, known: false, gap: !files, over: false };
     const lapse = this.t.jobPoll * 4 + this.t.usbCall / 4; // longer without an answer and we can't say what we missed
@@ -398,6 +410,8 @@ export class Station {
       // (with the job unknown and the printer idle, "idle" can also mean "finished": not a safe sign)
       change(`${u.jobState}|${subs}|${u.cutDone}|${u.alerts}`, sub || u.sub);
       see.known = u.known;
+      if (subs.some((x) => x >= 3018 && x <= 3020)) mark("colour");
+      if (subs.includes(3030) || u.cutDone) mark("cut");
       if (subs.some(isPaper) && !s.paper) {
         s.paper = true;
         this.store.save(job);
@@ -427,6 +441,7 @@ export class Station {
             signal: abort.signal,
             beforeCommit: (jobId) => {
               if (see.over || abort.signal.aborted) throw new Error("stopped");
+              mark("sent");
               Object.assign(s, { state: "committed", jobId, committedAt: Date.now() });
               try {
                 this.store.save(job); // on disk before the printer can start
@@ -444,6 +459,7 @@ export class Station {
         s.paper = true;
         this.store.usedSheet();
       }
+      mark("out");
       return { how: "printed" };
     } catch (e) {
       why = see.hung ?? msg(e);
@@ -453,7 +469,14 @@ export class Station {
       see.over = true;
     }
 
-    if (s.state !== "committed") return { how: "again", why };
+    if (s.state !== "committed") {
+      if (pace !== null && s.tries === 1 && /chunk|during upload|stuck on "(upload|receiving)/.test(why)) {
+        Object.assign(this.store.state, { pace: null, speed: null });
+        this.store.saveState();
+        this.say(`The faster sending speed (${pace} ms) gave trouble: back to the normal ${this.t.chunk} ms`);
+      }
+      return { how: "again", why };
+    }
     // neither hung nor ended by the printer: we lost touch, and the sheet may be printing happily
     if (!see.hung && !/^job \d+ (aborted|cancelled)|^printer error:/.test(why)) return { how: "lost", why };
     if (s.paper) return { how: "unclear", why };
@@ -510,6 +533,7 @@ export class Station {
       s.state = "sending";
       s.tries++;
       delete s.jobId;
+      s.at = { ...(s.at?.downloaded ? { downloaded: s.at.downloaded } : {}), sending: Date.now() };
       this.store.save(job);
       this.say(`Order ${short(job.id)} sheet ${i + 1}/${job.sheets.length}: sending (try ${s.tries})`);
       try {
@@ -527,6 +551,8 @@ export class Station {
       this.printed++;
       this.supplies();
       this.say(`Order ${short(job.id)} sheet ${i + 1}: printed in ${s.seconds} s`);
+      const steps = timesOf(job, s);
+      if (steps.length) this.say(`  times: ${steps.map(([what, sec]) => `${what} ${sec} s`).join(", ")}`);
       return true;
     }
     s.why = r.why;
@@ -555,6 +581,14 @@ export class Station {
 
   /** One step of an order. */
   async work(job) {
+    this.workingOn = job.id;
+    try {
+      return await this.workOn(job);
+    } finally {
+      this.workingOn = null;
+    }
+  }
+  async workOn(job) {
     const i = job.sheets.findIndex((s) => s.state === "committed" || s.state === "todo");
     if (i < 0) {
       this.close(job);
@@ -714,7 +748,7 @@ export class Station {
   /** Never claim what this station can't print right now: it stays first in line. */
   mayClaim() {
     const { paper, ribbon, paused } = this.store.state;
-    if (paused || this.stress || this.help || (!this.h && !this.current)) return false;
+    if (paused || this.stress || this.speed || this.help || (!this.h && !this.current)) return false;
     if (Math.min(paper, ribbon) - this.store.owed() < 1) return false;
     return this.store.open().filter((j) => j.sheets.every((s) => s.state === "todo")).length < this.cfg.ahead;
   }
@@ -785,15 +819,18 @@ export class Station {
     // the old print page reports to the same place: if it's alive and has a printer, two stations would share the queue
     const last = await this.api.lastReport();
     const quiet = Math.max(150, (Number(last?.nextBeat) || 0) + 60);
-    if (last && !isOurs(last) && last.connected && last.secondsAgo < quiet) {
-      if (!this.conflict) this.say("The old print page is still running: not claiming anything");
-      this.conflict = { text: "The old print page (booth/admin) is still open and connected to a printer. Close that browser tab: this station takes over by itself within 3 minutes" };
+    if (last && !isOurs(last, this.store.state.id) && last.connected && last.secondsAgo < quiet) {
+      const twin = isOurs(last);
+      if (!this.conflict) this.say(twin ? "Another computer is running the print station: not claiming anything" : "The old print page is still running: not claiming anything");
+      this.conflict = { text: twin
+        ? "Another computer is running the MeSticker print station right now. Only one may print: close it there, and this one takes over by itself within 5 minutes"
+        : "The old print page (booth/admin) is still open and connected to a printer. Close that browser tab: this station takes over by itself within 3 minutes" };
       this.tell("conflict", "Two print stations", this.conflict.text);
       return;
     }
     if (this.conflict) {
       this.conflict = null;
-      this.say("The old print page is gone: taking over");
+      this.say("The other one is gone: taking over");
       return this.report();
     }
     await this.api.report({ ...body, log: this.lines.slice(0, 15) });
@@ -834,6 +871,142 @@ export class Station {
     this.store.saveState();
     this.say(on ? "Paused: finishing the sheet in the printer, then stopping" : "Going again");
     this.reportSoon();
+  }
+
+  /** Drop an order that isn't in the printer. The site hears "failed", so it can be reprinted later. */
+  skip(id) {
+    const job = this.store.jobs.get(id);
+    if (!job || job.outcome) return { here: false };
+    if (this.workingOn === id || job.sheets.some((s) => s.state === "committed" || s.state === "sending")) throw new Error("It's in the printer now: too late to skip it");
+    Object.assign(job, { outcome: "failed", error: "skipped by the owner", doneAt: Date.now(), acked: job.kind !== "order" });
+    this.store.save(job);
+    this.say(`Order ${short(id)}: skipped`);
+    this.wakeFetch?.();
+    return { here: true };
+  }
+
+  /** The owner wants the printer off and on again. Never with a sheet in it. */
+  async restartPrinter() {
+    if (!this.button && !this.plug) throw new Error("No button robot set up: press the printer's own power button");
+    if (this.busy && this.busy !== "checking") throw new Error("The printer is busy. Wait for the sheet to come out");
+    if (this.maybePrinting() || this.store.open().some((j) => j.sheets.some((s) => s.state === "committed"))) throw new Error("A sheet may still be printing. Give it a few minutes");
+    for (let i = 0; this.busy && i < 600; i++) await sleep(50);
+    return this.using("restarting", async () => {
+      const p = await this.look();
+      if (p.is === "on" && needsHands(p.st.alerts).length) throw new Error(`Restarting won't fix this. ${fixText(p.st.alerts)}`);
+      if (p.is === "on" && isPaper(p.st.sub)) throw new Error("The printer is moving paper. Wait until it's done");
+      // a healthy one: the full off-and-on test. A stuck or dark one: the usual rescue
+      if (p.is === "on" && READY.has(p.st.state) && this.button) return "test";
+      if (!(await this.power("the owner asked", null, { test: true }))) throw new Error(`It didn't restart: ${this.powerWhy}`);
+      return { ok: (await this.waitIdle()) === "idle", steps: [{ s: 0, ok: true, text: "The printer is back on" }] };
+    }).then((r) => (r === "test" ? this.testButton() : r));
+  }
+
+  /** Stop the program, but never in the middle of a sheet. */
+  async stop() {
+    if (this.busy && this.busy !== "checking") throw new Error("Busy with a sheet: it stops when that's done");
+    this.say("Stopping");
+    this.busy = "stopping";
+    this.stopped = true;
+    await this.unlink();
+  }
+
+  /**
+   * How fast can a sheet be sent? Tries PACES from slow to fast, `reps` times each. NO PAPER: the last
+   * piece of the image is never sent and the job is cancelled each time. Stops at the first problem.
+   * Changes nothing by itself: savePace() does, and only to one step slower than the fastest clean one.
+   */
+  async speedTest(reps = 3) {
+    if (this.stress || this.speed) throw new Error("A test is already running");
+    if (this.store.open().length) throw new Error("Orders are waiting: let them finish first");
+    this.speed = { text: "Getting the test sheet" };
+    try {
+      const files = await this.api.testSheet();
+      if (!files.jpeg || !files.plt) throw new Error("Couldn't get the test sheet from the site");
+      for (let i = 0; this.busy && i < 600; i++) await sleep(50);
+      return await this.using("testing the speed", () => this.speedRun(files, reps));
+    } finally {
+      this.speed = null;
+    }
+  }
+  async speedRun(files, reps) {
+    const rows = [];
+    let problem = null, moved = false;
+    const others = (alerts) => alerts.filter((c) => !TRAY_OUT.has(c));
+    // idle again, and no paper ever moved?
+    const calm = async () => {
+      const until = Date.now() + this.t.idleWait;
+      for (let last = "no answer"; ; ) {
+        try {
+          const st = await this.status();
+          if (isPaper(st.sub)) {
+            moved = true;
+            return `the printer started "${st.subLabel}"`;
+          }
+          if (others(st.alerts).length) return fixText(others(st.alerts)) || `printer error ${others(st.alerts)}`;
+          if (READY.has(st.state) || (st.alerts.length && st.state !== 40)) return null; // (only the tray is out)
+          last = st.subLabel;
+        } catch (e) {
+          last = msg(e);
+        }
+        if (Date.now() >= until) return `the printer didn't go back to idle (${last})`;
+        await sleep(Math.min(500, this.t.jobPoll));
+      }
+    };
+    this.say("Speed test: no paper is used, every job is cancelled before its last piece");
+    problem = await calm();
+    if (problem) throw new Error(`The printer has to be on and idle first: ${problem}`);
+    for (const pace of PACES) {
+      const row = { pace, tries: [], ok: false };
+      rows.push(row);
+      for (let n = 1; n <= reps && !problem; n++) {
+        this.speed = { text: `${pace} ms, ${n} of ${reps}`, rows };
+        try {
+          const { printer } = await this.link();
+          const r = await within(printer.trialUpload(files.jpeg, files.plt, pace), this.t.relink * 2, "sending");
+          problem = await calm();
+          if (!problem) row.tries.push(r.ms / 1000);
+        } catch (e) {
+          problem = msg(e);
+          if (/took too long/.test(problem)) await this.unlink();
+          const after = await calm(); // did it at least recover?
+          if (after) problem += `, then ${after}`;
+        }
+      }
+      if (problem) {
+        row.problem = problem;
+        break;
+      }
+      row.ok = true;
+      this.say(`Speed test: ${pace} ms is clean, ${(row.tries.reduce((a, c) => a + c, 0) / row.tries.length).toFixed(1)} s a sheet`);
+    }
+    const clean = rows.filter((r) => r.ok).length;
+    const result = {
+      at: Date.now(), bytes: files.jpeg.length + files.plt.length, rows, problem,
+      fastest: clean ? PACES[clean - 1] : null,
+      // one step slower than the fastest clean one, and never slower than the vendor's
+      suggest: clean > 1 ? PACES[clean - 2] : PACES[0],
+    };
+    this.store.state.speed = result;
+    this.store.saveState();
+    if (problem) {
+      this.say(`Speed test stopped at ${rows.at(-1).pace} ms: ${problem}`);
+      if (moved) this.blindSince = Date.now(); // paper is moving: hands off its power
+      else if (await calm()) await this.recover();
+    }
+    return result;
+  }
+  /** Use a faster pace for first tries. Only what the last speed test vouches for; null or 120 = the normal one. */
+  savePace(ms) {
+    const S = this.store.state;
+    if (ms !== null && ms !== PACES[0]) {
+      if (!PACES.includes(ms) || !S.speed) throw new Error("Run the speed test first");
+      if (ms < S.speed.suggest) throw new Error(`Too fast: the test only vouches for ${S.speed.suggest} ms`);
+    }
+    S.pace = ms === PACES[0] ? null : ms;
+    this.store.saveState();
+    this.say(`Sending speed: ${S.pace ?? `${PACES[0]} (normal)`} ms`);
+    return { pace: S.pace ?? PACES[0] };
   }
 
   /** Switch the printer off and on with the button and report how it went. Uses no paper. */
@@ -956,6 +1129,21 @@ export class Station {
       stress: this.stress && { count: this.stress.count, done: this.stress.done, rows: this.stress.rows },
       check: [...this.store.jobs.values()].filter((j) => j.outcome === "failed" && j.kind === "order" && j.sheets.some((s) => s.state === "unclear")).slice(-10).map((j) => ({ id: j.id, short: short(j.id), text: j.error })),
       log: this.lines,
+      pid: process.pid,
+      connected: !!this.h,
+      conflict: !!this.conflict,
+      busy: !!this.busy && this.busy !== "checking",
+      jobs: this.store.open().map((j) => ({ id: j.id, short: short(j.id), kind: j.kind, sheets: j.sheets.length, printed: j.sheets.filter((s) => s.state === "printed").length, now: this.workingOn === j.id })),
+      pace: S.pace ?? PACES[0],
+      speed: this.speed ? { running: true, ...this.speed } : S.speed,
+      times: [...this.store.jobs.values()].flatMap((j) => j.sheets.filter((s) => s.at?.out).map((s) => ({ order: short(j.id), out: s.at.out, steps: timesOf(j, s) }))).sort((a, b) => b.out - a.out).slice(0, 8),
     };
   }
+}
+
+/** Where a sheet's time went, in seconds: [["in line", 4], ["download", 3], …]. */
+export function timesOf(job, s) {
+  const a = s.at ?? {};
+  const steps = [["in line", job.orderedAt, job.claimedAt], ["download", job.claimedAt, a.downloaded], ["wait for the printer", a.downloaded, a.sending], ["sending", a.sending, a.sent], ["getting ready", a.sent, a.colour], ["colours", a.colour, a.cut], ["cutting", a.cut, a.out]];
+  return steps.filter(([, from, to]) => from && to && to >= from).map(([what, from, to]) => [what, Math.round((to - from) / 100) / 10]);
 }
