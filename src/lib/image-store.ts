@@ -8,8 +8,8 @@
  */
 import { randomBytes } from "node:crypto";
 import { getDb, dbOn } from "@/lib/db";
-import { r2Get, r2On, r2Put } from "@/lib/r2";
-import type { SmallWidth } from "@/lib/small-image";
+import { r2Delete, r2Get, r2On, r2Put } from "@/lib/r2";
+import { SMALL_WIDTHS, type SmallWidth } from "@/lib/small-image";
 
 const RETENTION_DAYS = Number(process.env.IMAGE_RETENTION_DAYS) || 14;
 const MAX_MB = Number(process.env.IMAGE_STORE_MAX_MB) || 350;
@@ -141,17 +141,40 @@ export async function listRecent(kind: string, sinceSeconds: number) {
   return rows.map((r) => ({ url: `${publicBase()}/api/images/${r.id}`, uploadedAt: new Date(r.created_at as string).toISOString(), size: Number(r.bytes) }));
 }
 
-/** Delete stored images by their public URLs (a guest asking to be forgotten). */
-export async function deleteImages(urls: string[]) {
-  const blobs = urls.filter((u) => /\.blob\.vercel-storage\.com\//.test(u));
-  if (blobs.length && process.env.BLOB_READ_WRITE_TOKEN) {
-    const { del } = await import("@vercel/blob");
-    await del(blobs, { token: process.env.BLOB_READ_WRITE_TOKEN }).catch((e) => console.error("[image-store] blob delete failed:", e));
+/**
+ * Delete stored images by id, with their small copies, from the database and R2. One that fails doesn't
+ * stop the rest: returns the ones that didn't go, with why. Deciding what may go is up to the caller
+ * (see src/lib/guest-delete.ts: files are shared between pages).
+ */
+export async function removeStored(ids: string[]): Promise<Map<string, string>> {
+  const failed = new Map<string, string>();
+  const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  if (!ids.length) return failed;
+  // the database copy first: a read that finds only that one puts it back in R2
+  if (dbOn()) {
+    try {
+      await ensureTable();
+      await getDb()`DELETE FROM stored_images WHERE id = ANY(${ids})`;
+    } catch (e) {
+      return new Map(ids.map((id) => [id, why(e)]));
+    }
   }
-  const ids = urls.map((u) => u.split("/api/images/")[1]).filter((id): id is string => !!id && /^[\w.-]{6,80}$/.test(id));
-  if (!ids.length || !dbOn()) return;
-  await ensureTable();
-  await getDb()`DELETE FROM stored_images WHERE id = ANY(${ids})`;
+  if (!r2On()) return failed;
+  const todo = [...ids];
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (let id = todo.pop(); id; id = todo.pop()) {
+        try {
+          // the original first: while it's there, a view would make the small copies again
+          await r2Delete(id);
+          await Promise.all(SMALL_WIDTHS.map((w) => r2Delete(`w${w}-${id}`)));
+        } catch (e) {
+          failed.set(id, why(e));
+        }
+      }
+    })
+  );
+  return failed;
 }
 
 export async function prune() {

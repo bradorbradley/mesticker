@@ -128,6 +128,8 @@ async function compose(projectId: number, withItems: boolean) {
  *  state {projectId?} · photo {image, label?} · deletePhoto {id} · newProject {name} · saveProject {projectId, ...fields}
  *  suggest {brief} · star {id, starred} · hide {id} · preview {projectId} · finalize {projectId} · print {projectId, copies}
  *  invite {projectId, name, from?, free, videoUrl?} → {url, caption, code} · inviteInfo {projectId} → the invite already made, if any
+ *  deleteGuest {guestId, confirm?}: delete a guest, their pages and their image files for good (files someone else's page or
+ *    a print uses stay); without confirm: true it only counts. {retryFiles: true}: try files again that storage refused
  *  relayoutSheet {sheetId}: re-lay a guest's party-template sheet with the current layout (art kept)
  *  hideSheet {sheetId, hidden?=true}: hide/show a guest's sheet on their page
  *  giveToGuest {projectId, to (their /me link or order id), label?} → {sheetId, created, url}: the sheet on their page, to order
@@ -163,6 +165,15 @@ export async function POST(req: NextRequest) {
         if (!gid || !url) return NextResponse.json({ error: "guestId and url" }, { status: 400 });
         const r = await getDb()`DELETE FROM studio_guest_photos WHERE guest_id = ${gid} AND url = ${url} RETURNING url`;
         return NextResponse.json({ removed: r.length });
+      }
+      case "deleteGuest": {
+        // delete a guest for good, files included; without confirm: true it only says what would go
+        const { deleteGuest, retryFiles } = await import("@/lib/guest-delete");
+        const { guestStore } = await import("@/lib/guest-delete-store");
+        if (b.retryFiles === true) return NextResponse.json({ files: await retryFiles(guestStore()) });
+        if (typeof b.guestId !== "string" || !b.guestId) return NextResponse.json({ error: "guestId" }, { status: 400 });
+        const r = await deleteGuest(b.guestId, guestStore(), b.confirm === true);
+        return NextResponse.json(r, { status: r.found ? 200 : 404 });
       }
       case "concept": {
         // what a new sheet of this photo would look like (trim, lettering, corners, poses); draws and saves nothing

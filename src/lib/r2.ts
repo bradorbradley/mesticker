@@ -30,7 +30,7 @@ export const r2On = () => {
 const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex");
 const hmac = (k: string | Buffer, s: string) => createHmac("sha256", k).update(s).digest();
 
-async function r2(method: "PUT" | "GET", id: string, body?: Buffer, contentType?: string, query = "") {
+async function r2(method: "PUT" | "GET" | "DELETE", id: string, body?: Buffer, contentType?: string, query = "") {
   const { account, key, secret, bucket } = env();
   const host = `${account}.r2.cloudflarestorage.com`;
   const path = id ? `/${bucket}/${encodeURIComponent(id)}` : `/${bucket}`;
@@ -62,6 +62,13 @@ export async function r2Get(id: string): Promise<{ data: Buffer; contentType: st
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`R2 read failed: ${res.status}`);
   return { data: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "application/octet-stream" };
+}
+
+/** Gone afterwards, whether or not it was there. */
+export async function r2Delete(id: string) {
+  if (!id) throw new Error("R2 delete needs a file name"); // without one the request would be about the whole bucket
+  const res = await r2("DELETE", id);
+  if (!res.ok && res.status !== 404) throw new Error(`R2 delete failed: ${res.status}`);
 }
 
 /** object keys after `startAfter` that begin with `prefix` (ListObjectsV2), up to 1000 */
