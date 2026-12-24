@@ -59,9 +59,9 @@ export default function MakeStart() {
           <div className="flex h-full max-h-[300px] w-full items-center justify-center gap-2">
             <img src="/presets/hero-before.jpg" alt="A selfie" className="aspect-square w-[34%] -rotate-3 rounded-2xl object-cover shadow-md ring-4 ring-white" />
             <span className="text-2xl font-bold text-ink" aria-hidden="true">→</span>
-            <div className="grid w-[52%] grid-cols-2 gap-1.5">
-              {["default", "retro", "comic", "chibi"].map((t, i) => (
-                <img key={t} src={`/styles/${t}.webp`} alt="" className={`aspect-square w-full rounded-xl object-cover shadow-sm ring-2 ring-white ${i % 2 ? "rotate-2" : "-rotate-2"}`} />
+            <div className="relative h-full w-[56%]">
+              {([["suit", "-rotate-[9deg] left-0"], ["toon", "rotate-[9deg] right-0"], ["hat", "left-1/2 -translate-x-1/2"]] as const).map(([id, at]) => (
+                <img key={id} src={`/home/sheet-${id}.webp`} alt="" className={`absolute top-1/2 max-h-full w-[68%] -translate-y-1/2 rounded-[8px] object-contain shadow-lift ${at}`} />
               ))}
             </div>
           </div>

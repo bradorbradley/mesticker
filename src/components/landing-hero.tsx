@@ -1,18 +1,15 @@
 "use client";
 
-import { motion, MotionConfig } from "framer-motion";
+import { useEffect, useState } from "react";
+import { motion, MotionConfig, useReducedMotion } from "framer-motion";
 import { Camera, Sparkles, Package, ChevronDown, User } from "lucide-react";
 import { LogoOnBullseye, Wordmark } from "@/components/brand";
 import { hapticMedium } from "@/lib/haptics";
-import { OFFERED_STYLES } from "@/lib/sticker-styles";
 import { dollars, perSheet, sheetTotal } from "@/lib/studio-price";
 
 interface LandingHeroProps {
   onStart: () => void;
 }
-
-/** our own drawing in each style we offer, on a brand colour (the countdown's characters) */
-const STYLE_TILE: Record<string, string> = { default: "bg-sky-brand", chibi: "bg-bubble", yellow: "bg-blush", retro: "bg-sunshine" };
 
 const steps = [
   {
@@ -35,17 +32,70 @@ const steps = [
   },
 ];
 
-const MINI = ["default", "chibi", "yellow", "retro"];
+/** Real sheets from our own sheet maker. The first three all come from the one selfie shown above them. */
+const SELFIE_SHEETS = [
+  { id: "hat", name: "Just you", alt: "A sheet of 12 cartoon stickers of him in his hat, titled Bradley" },
+  { id: "suit", name: "In a suit", alt: "The same man in a black suit and sunglasses, 12 stickers titled Boss Mode" },
+  { id: "toon", name: "Yellow Toon", alt: "The same man as a yellow cartoon, 12 stickers titled Beach Day" },
+];
 
-/** a little sheet of 12, drawn from our own characters */
-function MiniSheet({ className = "" }: { className?: string }) {
+const MORE_SHEETS = [
+  { id: "jordan", name: "Birthdays", alt: "A birthday party sheet titled Jordan" },
+  { id: "dog", name: "Pets", alt: "A sheet of a long-haired dachshund titled Biscuit" },
+  { id: "couple", name: "Couples", alt: "A ski trip sheet of a couple titled Maya & Jordan" },
+  { id: "maya", name: "Vacations", alt: "A beach vacation sheet titled Maya" },
+];
+
+/** A whole sheet, just as it prints */
+function Sheet({ id, alt = "", className = "" }: { id: string; alt?: string; className?: string }) {
   return (
-    <div aria-hidden="true" className={`grid h-24 w-[62px] grid-cols-3 grid-rows-4 gap-0.5 rounded-lg border-2 border-pop bg-white p-1 shadow-soft ${className}`}>
-      {Array.from({ length: 12 }, (_, i) => (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img key={i} src={`/styles/dancer-${MINI[(i + Math.floor(i / 3)) % 4]}.webp`} alt="" loading="lazy" className="h-full min-h-0 w-full object-contain" />
-      ))}
-    </div>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={`/home/sheet-${id}.webp`} width={600} height={1031} alt={alt} loading="lazy" decoding="async" className={`h-auto rounded-[5%/3%] bg-white shadow-lift ${className}`} />
+  );
+}
+
+/** One selfie, three sheets: tap a sticker of you (or let it run) and the big sheet changes */
+function OneSelfie() {
+  const [at, setAt] = useState(0);
+  const [auto, setAuto] = useState(true);
+  const still = useReducedMotion();
+  useEffect(() => {
+    if (!auto || still) return;
+    const t = setInterval(() => setAt((n) => (n + 1) % SELFIE_SHEETS.length), 3200);
+    return () => clearInterval(t);
+  }, [auto, still]);
+  return (
+    <section className="px-5 pb-8 pt-2">
+      <h2 className="font-display text-[30px] font-extrabold leading-none">One selfie. A whole sheet of you.</h2>
+      <div className="relative mt-5 pl-[22%]">
+        <div className="relative aspect-[900/1546]">
+          {SELFIE_SHEETS.map((s, i) => (
+            <Sheet key={s.id} id={s.id} alt={i === at ? s.alt : ""} className={`absolute inset-0 w-full transition-opacity duration-500 ${i === at ? "opacity-100" : "opacity-0"}`} />
+          ))}
+        </div>
+        <figure className="absolute left-0 top-[9%] w-[34%] -rotate-6 rounded-[18px] bg-white p-1.5 shadow-lift">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/presets/hero-before.jpg" alt="The selfie all three sheets were made from" loading="lazy" className="aspect-square w-full rounded-[13px] object-cover" />
+          <figcaption className="pb-0.5 pt-1 text-center font-display text-[15px] font-extrabold leading-tight">Your selfie</figcaption>
+        </figure>
+      </div>
+      <div className="mt-5 grid grid-cols-3 gap-2">
+        {SELFIE_SHEETS.map((s, i) => (
+          <button
+            key={s.id}
+            type="button"
+            aria-pressed={i === at}
+            onClick={() => {
+              setAuto(false);
+              setAt(i);
+            }}
+            className={`min-h-[48px] rounded-[16px] px-1 font-display text-[15px] font-extrabold leading-tight transition-colors ${i === at ? "bg-ink text-white" : "bg-white text-ink shadow-soft"}`}
+          >
+            {s.name}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -91,95 +141,50 @@ function LandingHeroScreen({ onStart }: LandingHeroProps) {
         <a href="/mine" className="ms-hit mt-3 text-center text-[15px] font-semibold text-ink-soft">
           Already made stickers? <span className="font-bold text-pop underline-offset-2 hover:underline">Log in</span>
         </a>
-
-        {/* Before → After */}
-        <div className="mt-9 flex items-center justify-center gap-4">
-          <div className="h-32 w-32 overflow-hidden rounded-[20px] border-4 border-white shadow-card">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/presets/hero-before.jpg" alt="Your selfie" loading="lazy" className="h-full w-full object-cover" />
-          </div>
-          <span className="text-3xl font-bold" aria-hidden="true">
-            →
-          </span>
-          <div className="h-32 w-32 rotate-2 overflow-hidden rounded-[20px] border-4 border-white shadow-card">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/presets/hero-after.jpg" alt="Cartoon sticker result" loading="lazy" className="h-full w-full object-cover" />
-          </div>
-        </div>
       </div>
 
-      {/* Style preview marquee */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.6 }}
-        className="overflow-hidden py-4"
-      >
-        <h2 className="mb-3 px-5 font-display text-[24px] font-extrabold leading-tight">Styles you can try</h2>
-        <div className="relative">
-          {/* Fade edges */}
-          <div className="absolute left-0 top-0 bottom-0 w-12 bg-gradient-to-r from-background to-transparent z-10" />
-          <div className="absolute right-0 top-0 bottom-0 w-12 bg-gradient-to-l from-background to-transparent z-10" />
-          
-          <motion.div
-            className="flex gap-3 w-max"
-            animate={{ x: ["0%", "-50%"] }}
-            transition={{
-              x: {
-                duration: 20,
-                repeat: Infinity,
-                ease: "linear",
-              },
+      <OneSelfie />
+
+      {/* Swipe through finished sheets; the next one always peeks in */}
+      <section className="py-6">
+        <h2 className="px-5 font-display text-[30px] font-extrabold leading-none">Anyone. Any theme.</h2>
+        <p className="mt-2 px-5 text-[16px] leading-snug text-ink-soft">Say it and we draw it: the poses, the outfits, even the border.</p>
+        <div className="no-scrollbar flex snap-x snap-mandatory scroll-px-5 gap-4 overflow-x-auto px-5 pb-8 pt-5">
+          {MORE_SHEETS.map((s) => (
+            <figure key={s.id} className="w-[68%] flex-shrink-0 snap-start">
+              <Sheet id={s.id} alt={s.alt} className="w-full" />
+              <figcaption className="mt-3 text-center font-display text-[20px] font-extrabold">{s.name}</figcaption>
+            </figure>
+          ))}
+        </div>
+        <div className="px-5">
+          <button
+            onClick={() => {
+              hapticMedium();
+              onStart();
             }}
+            className="ms-btn w-full"
           >
-            {/* Four sets, sliding by two, so the loop never shows its end */}
-            {[0, 1, 2, 3].flatMap((set) => OFFERED_STYLES().filter((st) => STYLE_TILE[st.id]).map((st) => ({ st, set }))).map(({ st, set }) => (
-              <div
-                key={`${st.id}-${set}`}
-                aria-hidden={set > 0 || undefined}
-                className={`flex h-[148px] w-28 flex-shrink-0 flex-col items-center overflow-hidden rounded-[18px] border-[3px] border-white shadow-soft ${STYLE_TILE[st.id]}`}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/styles/dancer-${st.id}.webp`} alt="" loading="lazy" className="min-h-0 w-full flex-1 object-contain p-1.5" />
-                <p className="w-full bg-white py-1 text-center font-display text-[15px] font-extrabold leading-tight">{st.name}</p>
-              </div>
-            ))}
-          </motion.div>
+            Make mine free
+          </button>
         </div>
-      </motion.div>
+      </section>
 
-      {/* What you get — Product Showcase */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.7 }}
-        className="px-5 py-6"
-      >
-        <h2 className="mb-3 font-display text-[24px] font-extrabold leading-tight">What you get</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="ms-card flex flex-col items-center gap-2 p-4 text-center">
-            <div className="flex h-28 w-full items-center justify-center"><MiniSheet /></div>
-            <div>
-              <p className="font-display text-[18px] font-extrabold">Your sheet</p>
-              <p className="text-[14px] text-ink-soft">{dollars(sheetTotal(1))} · 12 stickers of you, printed and mailed</p>
+      {/* What you get: the printed thing in people's hands, and the price */}
+      <section className="px-5 py-6">
+        <h2 className="mb-4 font-display text-[30px] font-extrabold leading-none">Printed and mailed to you</h2>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/home/in-hand.webp" width={900} height={760} alt="Two people holding their printed sticker sheets" loading="lazy" className="h-auto w-full rounded-[24px] border-[5px] border-white shadow-card" />
+        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="ms-card px-1 py-3">
+              <p className="font-display text-[26px] font-extrabold leading-none">{dollars(sheetTotal(n))}</p>
+              <p className="mt-1 text-[14px] text-ink-soft">{n === 1 ? "1 sheet" : `${n} sheets`}</p>
             </div>
-          </div>
-
-          <div className="ms-card flex flex-col items-center gap-2 p-4 text-center">
-            <div className="relative flex h-28 w-full items-center justify-center">
-              <MiniSheet className="absolute -translate-x-5 -rotate-12" />
-              <MiniSheet className="absolute translate-x-5 rotate-12" />
-              <MiniSheet className="relative" />
-            </div>
-            <div>
-              <p className="font-display text-[18px] font-extrabold">More sheets</p>
-              <p className="text-[14px] text-ink-soft">
-                {dollars(sheetTotal(2))} for 2 · {dollars(sheetTotal(3))} for 3, then {dollars(perSheet(4))} each
-              </p>
-            </div>
-          </div>
+          ))}
         </div>
-      </motion.div>
+        <p className="mt-3 text-center text-[14px] text-ink-soft">12 stickers on every sheet · more sheets {dollars(perSheet(4))} each</p>
+      </section>
 
       {/* How it works */}
       <div className="px-5 pb-10">
