@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, noSuchTable } from "@/lib/db";
 import { uploadImage } from "@/lib/storage";
 
-// GET /api/creations — list the current user's creations
+// GET /api/creations — list the current user's creations (nobody signed in, or none: [])
 export async function GET() {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    return NextResponse.json([]);
   }
 
   const sql = getDb();
@@ -17,7 +17,11 @@ export async function GET() {
     WHERE user_id = ${session.user.id}
     ORDER BY created_at DESC
     LIMIT 50
-  `;
+  `.catch((e) => {
+    // that table was never made in production: nobody has any
+    if (noSuchTable(e)) return [];
+    throw e;
+  });
 
   const creations = rows.map((r) => ({
     id: r.id,

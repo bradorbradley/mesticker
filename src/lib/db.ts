@@ -11,6 +11,9 @@ const DB_PAUSED = true;
 export const databaseUrl = () => process.env.FRESH_DATABASE_URL || process.env.DATABASE_URL;
 export const dbOn = () => !!process.env.FRESH_DATABASE_URL || (!!process.env.DATABASE_URL && (!DB_PAUSED || process.env.DATABASE_ON === "1"));
 
+/** The query failed because its table was never created (accounts from before guest pages: users, creations, orders). */
+export const noSuchTable = (e: unknown) => (e as { code?: string } | null)?.code === "42P01";
+
 export function getDb() {
   const url = dbOn() ? databaseUrl() : undefined;
   if (!url) throw new Error("DATABASE_URL environment variable is not set");
