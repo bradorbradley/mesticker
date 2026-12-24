@@ -21,9 +21,9 @@ export const metadata = {
   },
 };
 
-const PHOTO = "/landing/pets/photo.jpg";
-const CARTOON = "/landing/pets/cartoon.png";
-const SHEET = "/landing/pets/sheet.png";
+const PHOTO = "/landing/pets/dog-photo.webp";
+const CARTOON = "/landing/pets/dog-cartoon.webp";
+const SHEET = "/home/sheet-dog.webp";
 
 const FAQS = [
   {

@@ -1,225 +1,462 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { motion, MotionConfig, useReducedMotion } from "framer-motion";
-import { Camera, Sparkles, Package, ChevronDown, User } from "lucide-react";
-import { LogoOnBullseye, Wordmark } from "@/components/brand";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { AnimatePresence, motion, MotionConfig, useInView, useReducedMotion, useScroll, useSpring, useTransform } from "framer-motion";
+import { ArrowRight, Camera, Mic, User } from "lucide-react";
+import { LogoOnBullseye, Rays, Spark, Wordmark } from "@/components/brand";
+import { Cut, Peek, PopSheet, type CutName } from "@/components/home/cast";
 import { hapticMedium } from "@/lib/haptics";
 import { dollars, perSheet, sheetTotal } from "@/lib/studio-price";
+import { USE_CASES } from "@/components/home/use-cases";
+import { cn } from "@/lib/utils";
 
-interface LandingHeroProps {
-  onStart: () => void;
+/* eslint-disable @next/next/no-img-element */
+
+const WRAP = "mx-auto w-full max-w-lg px-5";
+const H2 = "font-display text-[38px] font-extrabold leading-[0.98] tracking-[-0.5px]";
+
+/** Reduce Motion on: things simply appear */
+export default function LandingHero({ onStart }: { onStart: () => void }) {
+  const start = () => {
+    hapticMedium();
+    onStart();
+  };
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="relative overflow-x-clip">
+        <Hero onStart={start} />
+        <StickerStream />
+        <SelfieToSheet />
+        <SayIt onStart={start} />
+        <UseCases />
+        <StickIt />
+        <Printed onStart={start} />
+        <BookUs />
+        <Curtain onStart={start} />
+        <StickyBar onStart={start} />
+      </div>
+    </MotionConfig>
+  );
 }
 
-const steps = [
-  {
-    icon: Camera,
-    title: "Snap a selfie",
-    color: "bg-sky-brand",
-    desc: "Take a photo or upload from your gallery",
-  },
-  {
-    icon: Sparkles,
-    title: "Pick a style",
-    color: "bg-bubble",
-    desc: "MeSticker, Chibi, Yellow Toon, and more",
-  },
-  {
-    icon: Package,
-    title: "Get stickers",
-    color: "bg-sunshine",
-    desc: "Real kiss-cut stickers shipped to your door",
-  },
-];
+/* ---------- 1. hello, and the two doors ---------- */
 
-/** Real sheets from our own sheet maker. The first three all come from the one selfie shown above them. */
-const SELFIE_SHEETS = [
+function Hero({ onStart }: { onStart: () => void }) {
+  return (
+    <section className={cn(WRAP, "relative pb-10")}>
+      <header className="-mx-1 flex items-center justify-between pt-4">
+        <Wordmark />
+        <Link href="/mine" className="ms-pill">
+          <User size={16} strokeWidth={2.2} aria-hidden="true" /> Log in
+        </Link>
+      </header>
+      <h1 className="mt-3 font-display text-[40px] font-extrabold leading-[0.96] tracking-[-0.5px]">Turn yourself into a cartoon sticker</h1>
+
+      {/* the whole gang comes out from behind the logo */}
+      <div className="relative mx-auto mt-4 h-[290px] w-full max-w-[400px]">
+        <Peek eager name="jordan-jump" from="pop" delay={0.35} tilt={-10} say="Party time!" className="left-[-3%] top-[0%] !z-0 w-[33%]" />
+        <Peek eager name="astro" from="pop" delay={0.5} tilt={10} say="Any style. Even space." className="right-[-2%] top-[-3%] !z-0 w-[33%]" />
+        <LogoOnBullseye className="absolute left-1/2 top-[14px] z-[5] w-[236px] -translate-x-1/2" />
+        <Peek eager name="dog-wave" from="pop" delay={0.65} tilt={-6} say="Pets too!" className="bottom-[-3%] left-[-2%] w-[30%]" />
+        <Peek eager name="wed-dance" from="pop" delay={0.8} tilt={6} say="We do!" className="bottom-[-3%] right-[-3%] w-[34%]" />
+      </div>
+
+      <div className="mt-6 grid grid-cols-2 gap-3">
+        <motion.button type="button" onClick={onStart} whileTap={{ scale: 0.95, rotate: -1.5 }} className="ms-focus relative flex min-h-[156px] flex-col items-start overflow-hidden rounded-[26px] border-4 border-white bg-pop p-4 text-left text-white shadow-card">
+          <span className="font-display text-[25px] font-extrabold leading-[0.95]">Order online</span>
+          <span className="mt-1.5 max-w-[60%] text-[14px] font-medium leading-tight">From {dollars(sheetTotal(1))}, mailed to you</span>
+          <Go className="bg-white text-pop" />
+          <Cut eager name="maya-wave" className="ms-bob absolute -bottom-7 -right-1 w-[54%] max-w-[104px]" />
+        </motion.button>
+        <motion.div whileTap={{ scale: 0.95, rotate: 1.5 }}>
+          <Link href="/events" className="ms-focus relative flex h-full min-h-[156px] flex-col items-start overflow-hidden rounded-[26px] border-4 border-white bg-sunshine p-4 text-left shadow-card">
+            <span className="font-display text-[25px] font-extrabold leading-[0.95]">Book your event</span>
+            <span className="mt-1.5 max-w-[56%] text-[14px] font-medium leading-tight">We bring the booth</span>
+            <Go className="bg-ink text-white" />
+            <Cut eager name="jordan-friends" className="ms-bob absolute -bottom-3 -right-2 w-[60%] max-w-[104px]" />
+          </Link>
+        </motion.div>
+      </div>
+      <p className="mt-3 text-center text-[14px] text-ink-soft">Free to try · free US shipping</p>
+    </section>
+  );
+}
+
+function Go({ className }: { className: string }) {
+  return (
+    <span aria-hidden="true" className={cn("mt-auto flex h-9 w-9 items-center justify-center rounded-full", className)}>
+      <ArrowRight size={20} strokeWidth={2.6} />
+    </span>
+  );
+}
+
+/* ---------- 2. two rows of stickers that slide as you scroll ---------- */
+
+const ROW_A: CutName[] = ["cowgirl", "dog-frisbee", "elders-dance", "jordan-sing", "ski-snow", "chef", "team-five", "maya-float"];
+const ROW_B: CutName[] = ["xmas-sled", "rock", "dog-nap", "wed-kiss", "maya-surf", "jordan-gift", "wizard", "elders-hug"];
+
+function StickerStream() {
+  const ref = useRef<HTMLDivElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "end start"] });
+  const p = useSpring(scrollYProgress, { stiffness: 90, damping: 24 });
+  const left = useTransform(p, [0, 1], ["0%", "-46%"]);
+  const right = useTransform(p, [0, 1], ["-46%", "0%"]);
+  return (
+    <div ref={ref} aria-hidden="true" className="-rotate-2 scale-105 overflow-hidden bg-ink py-4">
+      {[ROW_A, ROW_B].map((row, r) => (
+        <motion.div key={r} style={{ x: r ? right : left }} className="flex w-max gap-4 py-1.5">
+          {[...row, ...row].map((n, i) => (
+            <span key={i} className="flex h-[104px] w-[104px] flex-shrink-0 items-center justify-center">
+              <Cut name={n} className={cn("max-h-full w-auto max-w-full", i % 2 ? "rotate-6" : "-rotate-6")} />
+            </span>
+          ))}
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- 3. one selfie fills a sheet, live ---------- */
+
+const LOOKS = [
   { id: "hat", name: "Just you", alt: "A sheet of 12 cartoon stickers of him in his hat, titled Bradley" },
   { id: "suit", name: "In a suit", alt: "The same man in a black suit and sunglasses, 12 stickers titled Boss Mode" },
   { id: "toon", name: "Yellow Toon", alt: "The same man as a yellow cartoon, 12 stickers titled Beach Day" },
 ];
 
-const MORE_SHEETS = [
-  { id: "jordan", name: "Birthdays", alt: "A birthday party sheet titled Jordan" },
-  { id: "dog", name: "Pets", alt: "A sheet of a long-haired dachshund titled Biscuit" },
-  { id: "couple", name: "Couples", alt: "A ski trip sheet of a couple titled Maya & Jordan" },
-  { id: "maya", name: "Vacations", alt: "A beach vacation sheet titled Maya" },
-];
-
-/** A whole sheet, just as it prints */
-function Sheet({ id, alt = "", className = "" }: { id: string; alt?: string; className?: string }) {
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={`/home/sheet-${id}.webp`} width={600} height={1031} alt={alt} loading="lazy" decoding="async" className={`h-auto rounded-[5%/3%] bg-white shadow-lift ${className}`} />
-  );
-}
-
-/** One selfie, three sheets: tap a sticker of you (or let it run) and the big sheet changes */
-function OneSelfie() {
+function SelfieToSheet() {
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useInView(ref, { once: true, amount: 0.45 });
   const [at, setAt] = useState(0);
-  const [auto, setAuto] = useState(true);
-  const still = useReducedMotion();
-  useEffect(() => {
-    if (!auto || still) return;
-    const t = setInterval(() => setAt((n) => (n + 1) % SELFIE_SHEETS.length), 3200);
-    return () => clearInterval(t);
-  }, [auto, still]);
+  const [run, setRun] = useState(0);
+  const snap = (i: number) => {
+    hapticMedium();
+    setAt(i);
+    setRun((n) => n + 1);
+  };
   return (
-    <section className="px-5 pb-8 pt-2">
-      <h2 className="font-display text-[30px] font-extrabold leading-none">One selfie. A whole sheet of you.</h2>
-      <div className="relative mt-5 pl-[22%]">
-        <div className="relative aspect-[900/1546]">
-          {SELFIE_SHEETS.map((s, i) => (
-            <Sheet key={s.id} id={s.id} alt={i === at ? s.alt : ""} className={`absolute inset-0 w-full transition-opacity duration-500 ${i === at ? "opacity-100" : "opacity-0"}`} />
-          ))}
-        </div>
-        <figure className="absolute left-0 top-[9%] w-[34%] -rotate-6 rounded-[18px] bg-white p-1.5 shadow-lift">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/presets/hero-before.jpg" alt="The selfie all three sheets were made from" loading="lazy" className="aspect-square w-full rounded-[13px] object-cover" />
-          <figcaption className="pb-0.5 pt-1 text-center font-display text-[15px] font-extrabold leading-tight">Your selfie</figcaption>
-        </figure>
+    <section className={cn(WRAP, "relative pb-20 pt-16")}>
+      <h2 className={H2}>One selfie in. 12 stickers out.</h2>
+      <p className="mt-3 text-[17px] leading-snug text-ink-soft">Tap the shutter and watch it happen.</p>
+      <div ref={ref} className="relative mt-6 pl-[24%]">
+        <PopSheet id={LOOKS[at].id} alt={LOOKS[at].alt} run={run} on={seen} />
+        {/* the camera: tap it to snap again, in the next look */}
+        <motion.button
+          type="button"
+          onClick={() => snap((at + 1) % LOOKS.length)}
+          aria-label="Snap: make the next sheet from this selfie"
+          initial={{ x: "-60%", rotate: -30 }}
+          whileInView={{ x: 0, rotate: -6 }}
+          viewport={{ once: true }}
+          whileTap={{ scale: 0.93 }}
+          transition={{ type: "spring", stiffness: 180, damping: 14 }}
+          className="ms-focus absolute left-[-1%] top-[13%] z-10 w-[39%] rounded-[22px] bg-ink p-2 pb-2.5 shadow-lift"
+        >
+          <span className="relative block overflow-hidden rounded-[15px]">
+            <img src="/presets/hero-before.jpg" alt="The selfie these sheets were made from" loading="lazy" className="aspect-square w-full object-cover" />
+            <motion.span key={`${run}-${seen}`} initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.5 }} className="absolute inset-0 bg-white" />
+          </span>
+          <span aria-hidden="true" className="ms-pulse mx-auto mt-2 flex h-12 w-12 items-center justify-center rounded-full border-4 border-white bg-pop text-white">
+            <Camera size={20} strokeWidth={2.6} />
+          </span>
+        </motion.button>
+        <Spark className="absolute -right-3 -top-4 w-9 rotate-12" />
       </div>
-      <div className="mt-5 grid grid-cols-3 gap-2">
-        {SELFIE_SHEETS.map((s, i) => (
-          <button
-            key={s.id}
-            type="button"
-            aria-pressed={i === at}
-            onClick={() => {
-              setAuto(false);
-              setAt(i);
-            }}
-            className={`min-h-[48px] rounded-[16px] px-1 font-display text-[15px] font-extrabold leading-tight transition-colors ${i === at ? "bg-ink text-white" : "bg-white text-ink shadow-soft"}`}
-          >
-            {s.name}
-          </button>
+      <div className="mt-6 grid grid-cols-3 gap-2">
+        {LOOKS.map((s, i) => (
+          <Chip key={s.id} on={i === at} onClick={() => snap(i)}>{s.name}</Chip>
         ))}
       </div>
     </section>
   );
 }
 
-/** Reduce Motion on: things simply appear */
-export default function LandingHero(p: LandingHeroProps) {
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <MotionConfig reducedMotion="user">
-      <LandingHeroScreen {...p} />
-    </MotionConfig>
+    <motion.button type="button" aria-pressed={on} onClick={onClick} whileTap={{ scale: 0.92 }} className={cn("ms-focus min-h-[48px] rounded-[16px] px-3 font-display text-[16px] font-extrabold leading-tight", on ? "bg-ink text-white" : "bg-white text-ink shadow-soft")}>
+      {children}
+    </motion.button>
   );
 }
 
-function LandingHeroScreen({ onStart }: LandingHeroProps) {
+/* ---------- 4. say it, we draw it ---------- */
+
+const WISHES: { name: string; text: string; cut: CutName }[] = [
+  { name: "Astronaut", text: "me as an astronaut", cut: "astro" },
+  { name: "Rodeo", text: "a rodeo queen with a lasso", cut: "cowgirl" },
+  { name: "Rock star", text: "a rock star in pink sparkles", cut: "rock" },
+  { name: "Wizard", text: "a wizard casting a spell", cut: "wizard" },
+  { name: "Pizza chef", text: "a pizza chef tossing dough", cut: "chef" },
+];
+
+function SayIt({ onStart }: { onStart: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inView = useInView(ref, { amount: 0.4 });
+  const still = useReducedMotion();
+  const [at, setAt] = useState(0);
+  const [typed, setTyped] = useState(0);
+  const [auto, setAuto] = useState(true);
+  const wish = WISHES[at];
+  const done = typed >= wish.text.length;
+
+  // types the wish, then the drawing pops; moves on by itself until someone picks one
+  useEffect(() => {
+    if (!inView) return;
+    if (still) return setTyped(wish.text.length);
+    if (!done) {
+      const t = setTimeout(() => setTyped((n) => n + 1), 42);
+      return () => clearTimeout(t);
+    }
+    if (!auto) return;
+    const t = setTimeout(() => {
+      setAt((n) => (n + 1) % WISHES.length);
+      setTyped(0);
+    }, 2300);
+    return () => clearTimeout(t);
+  }, [inView, still, done, typed, auto, wish.text.length]);
+
   return (
-    <div className="relative mx-auto flex min-h-dvh max-w-lg flex-col overflow-hidden">
-      <header className="flex items-center justify-between px-5 pt-4">
-        <Wordmark className="-ml-1" />
-        <a href="/mine" className="ms-pill">
-          <User size={16} strokeWidth={2.2} aria-hidden="true" /> Log in
-        </a>
-      </header>
+    <section ref={ref} className="ms-burst sun relative">
+      <Rays />
+      <div className={cn(WRAP, "relative pb-14 pt-14 text-center")}>
+        <h2 className={H2}>Say it. We draw it.</h2>
+        <p className="mx-auto mt-3 max-w-[32ch] text-[17px] font-medium leading-snug">Any style you can think of. We match the outfit, the poses, even the border.</p>
 
-      {/* Hero section: the logo on the rings it comes from. No entrance fades here, so it paints at once on weak signal. */}
-      <div className="flex flex-col px-5 pb-8 pt-3">
-        <h1 className="font-display text-[38px] font-extrabold leading-none tracking-[-0.4px]">Turn yourself into a cartoon sticker</h1>
-        <p className="mt-2 text-[17px] font-medium leading-snug text-ink-soft">
-          Snap a selfie, get real stickers. We print &amp; ship it to you.
-        </p>
-
-        <LogoOnBullseye className="mx-auto my-5 w-[min(100%,340px,calc(100svh-374px))] min-w-[230px]" />
-
-        {/* CTA Button */}
-        <button
-          onClick={() => {
-            hapticMedium();
-            onStart();
-          }}
-          className="ms-btn w-full"
-        >
-          Try it free
-        </button>
-        <p className="mt-4 text-center text-[14px] text-ink-soft">Free shipping in the US · ships in 3–5 days</p>
-        <a href="/mine" className="ms-hit mt-3 text-center text-[15px] font-semibold text-ink-soft">
-          Already made stickers? <span className="font-bold text-pop underline-offset-2 hover:underline">Log in</span>
-        </a>
-      </div>
-
-      <OneSelfie />
-
-      {/* Swipe through finished sheets; the next one always peeks in */}
-      <section className="py-6">
-        <h2 className="px-5 font-display text-[30px] font-extrabold leading-none">Anyone. Any theme.</h2>
-        <p className="mt-2 px-5 text-[16px] leading-snug text-ink-soft">Say it and we draw it: the poses, the outfits, even the border.</p>
-        <div className="no-scrollbar flex snap-x snap-mandatory scroll-px-5 gap-4 overflow-x-auto px-5 pb-8 pt-5">
-          {MORE_SHEETS.map((s) => (
-            <figure key={s.id} className="w-[68%] flex-shrink-0 snap-start">
-              <Sheet id={s.id} alt={s.alt} className="w-full" />
-              <figcaption className="mt-3 text-center font-display text-[20px] font-extrabold">{s.name}</figcaption>
-            </figure>
-          ))}
+        <div className="mt-6 flex min-h-[60px] items-center gap-2 rounded-[20px] border-[3px] border-ink bg-white py-2 pl-4 pr-2 text-left shadow-pop">
+          <p className="flex-1 text-[18px] font-semibold leading-tight">
+            <span className="sr-only">{wish.text}</span>
+            <span aria-hidden="true">{wish.text.slice(0, typed)}<span className="ms-caret">|</span></span>
+          </p>
+          <span aria-hidden="true" className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-pop text-white"><Mic size={20} /></span>
         </div>
-        <div className="px-5">
-          <button
-            onClick={() => {
-              hapticMedium();
-              onStart();
-            }}
-            className="ms-btn w-full"
-          >
-            Make mine free
-          </button>
+
+        <div className="relative mx-auto mt-5 h-[330px] w-full max-w-[340px]">
+          <AnimatePresence mode="popLayout">
+            {done ? (
+              <motion.div key={wish.cut} className="absolute inset-0 flex items-center justify-center" initial={{ scale: 0.1, rotate: -160 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0.1, rotate: 60, opacity: 0 }} transition={{ type: "spring", stiffness: 190, damping: 15 }}>
+                <Cut name={wish.cut} className="ms-bob max-h-full w-auto max-w-full drop-shadow-[0_14px_12px_rgba(58,10,30,0.3)]" />
+              </motion.div>
+            ) : (
+              <motion.div key="start" className="absolute inset-0 flex items-center justify-center" initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1, rotate: [0, -4, 4, -4, 0] }} exit={{ scale: 1.4, opacity: 0 }} transition={{ rotate: { duration: 0.6, repeat: Infinity }, duration: 0.25 }}>
+                <img src="/styles/dancer-default.webp" alt="" loading="lazy" className="h-[78%] w-auto" />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-      </section>
 
-      {/* What you get: the printed thing in people's hands, and the price */}
-      <section className="px-5 py-6">
-        <h2 className="mb-4 font-display text-[30px] font-extrabold leading-none">Printed and mailed to you</h2>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/home/in-hand.webp" width={900} height={760} alt="Two people holding their printed sticker sheets" loading="lazy" className="h-auto w-full rounded-[24px] border-[5px] border-white shadow-card" />
-        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="ms-card px-1 py-3">
-              <p className="font-display text-[26px] font-extrabold leading-none">{dollars(sheetTotal(n))}</p>
-              <p className="mt-1 text-[14px] text-ink-soft">{n === 1 ? "1 sheet" : `${n} sheets`}</p>
-            </div>
-          ))}
-        </div>
-        <p className="mt-3 text-center text-[14px] text-ink-soft">12 stickers on every sheet · more sheets {dollars(perSheet(4))} each</p>
-      </section>
-
-      {/* How it works */}
-      <div className="px-5 pb-10">
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.9 }}
-          className="mb-3 flex items-center gap-1.5"
-        >
-          <h2 className="font-display text-[24px] font-extrabold leading-tight">How it works</h2>
-          <ChevronDown size={18} aria-hidden="true" />
-        </motion.div>
-
-        <div className="flex flex-col gap-4">
-          {steps.map((step, i) => (
-            <motion.div
-              key={step.title}
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 1.0 + i * 0.15, duration: 0.4 }}
-              className="ms-card flex items-center gap-4 p-4"
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          {WISHES.map((w, i) => (
+            <Chip
+              key={w.cut}
+              on={i === at}
+              onClick={() => {
+                hapticMedium();
+                setAuto(false);
+                setAt(i);
+                setTyped(0);
+              }}
             >
-              <div
-                className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-[14px] ${step.color}`}
-              >
-                <step.icon size={22} className="text-ink" />
-              </div>
-              <div>
-                <p className="font-display text-[18px] font-extrabold leading-tight">{step.title}</p>
-                <p className="text-[15px] text-ink-soft mt-0.5">{step.desc}</p>
-              </div>
-            </motion.div>
+              {w.name}
+            </Chip>
           ))}
         </div>
+        <button type="button" onClick={onStart} className="ms-btn mt-7 w-full">Try your own idea</button>
       </div>
-    </div>
+    </section>
+  );
+}
+
+/* ---------- 5. what people make them for ---------- */
+
+function UseCases() {
+  return (
+    <section className={cn(WRAP, "relative pb-10 pt-16")}>
+      <h2 className={H2}>Who are you sticking?</h2>
+      <p className="mt-3 text-[17px] leading-snug text-ink-soft">Tap one to see a full sheet.</p>
+      <div className="mt-14 grid grid-cols-2 gap-x-3 gap-y-14">
+        {USE_CASES.map((u, i) => (
+          <motion.div key={u.slug} initial={{ y: 50, opacity: 0, rotate: i % 2 ? 4 : -4 }} whileInView={{ y: 0, opacity: 1, rotate: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ type: "spring", stiffness: 160, damping: 16 }} whileTap={{ scale: 0.95, rotate: i % 2 ? 2 : -2 }}>
+            <Link href={u.href} className={cn("ms-focus group relative block h-[218px] rounded-[26px] border-4 border-white p-4 shadow-card", u.bg)}>
+              {/* the character stands taller than its card */}
+              <motion.span className="absolute inset-x-0 -top-12 flex h-[168px] items-end justify-center" initial={{ y: 70, scale: 0.6 }} whileInView={{ y: 0, scale: 1 }} viewport={{ once: true, amount: 0.3 }} transition={{ type: "spring", stiffness: 220, damping: 12, delay: 0.12 + (i % 2) * 0.12 }}>
+                <Cut name={u.cast[0]} className="ms-bob max-h-full w-auto max-w-[94%] drop-shadow-[0_8px_7px_rgba(58,10,30,0.22)]" />
+              </motion.span>
+              <span className="absolute inset-x-4 bottom-3 block">
+                <span className="flex items-center justify-between font-display text-[23px] font-extrabold leading-none">
+                  {u.name} <ArrowRight aria-hidden="true" size={20} strokeWidth={2.8} className="transition-transform group-hover:translate-x-1" />
+                </span>
+                <span className="mt-1.5 block min-h-[34px] text-[14px] font-medium leading-tight">{u.hook}</span>
+              </span>
+            </Link>
+          </motion.div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- 6. peel one, stick it anywhere ---------- */
+
+const PEELS: { cut: CutName; to: [number, number]; tilt: number }[] = [
+  { cut: "dog-frisbee", to: [6, 10], tilt: -8 },
+  { cut: "rock", to: [70, 2], tilt: 9 },
+  { cut: "jordan-sing", to: [8, 58], tilt: 6 },
+  { cut: "maya-float", to: [64, 60], tilt: -7 },
+  { cut: "wizard", to: [38, 34], tilt: 4 },
+];
+
+function StickIt() {
+  const area = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState<Record<number, boolean>>({});
+  const [round, setRound] = useState(0);
+  const n = Object.values(stuck).filter(Boolean).length;
+  return (
+    <section className="relative bg-sky-brand">
+      <div className={cn(WRAP, "relative pb-14 pt-14")}>
+        <h2 className={H2}>Go on, peel one.</h2>
+        <p className="mt-3 text-[17px] font-medium leading-snug">Drag a sticker onto the laptop, or just tap it.</p>
+        <div ref={area} className="relative mt-6 h-[430px]">
+          {/* a laptop lid, a sad bare one */}
+          <div className="absolute inset-x-0 top-0 h-[252px]">
+            <div className="absolute inset-x-[3%] top-0 h-[236px] rounded-[20px_20px_8px_8px] bg-gradient-to-br from-[#fdfdfe] to-[#d5d9e2] shadow-lift" />
+            <div className="absolute inset-x-[-2%] bottom-0 h-[16px] rounded-[4px_4px_14px_14px] bg-[#b9bfcb]" />
+            <p className="absolute inset-x-0 top-[88px] text-center font-display text-[19px] font-extrabold text-ink/45" aria-live="polite">
+              {n === 0 ? "So bare. So sad." : ""}
+            </p>
+          </div>
+          {/* the backing they peel off */}
+          <div className="absolute inset-x-0 bottom-0 h-[150px] rounded-[22px] border-4 border-dashed border-cut-line/50 bg-white" />
+          {PEELS.map((p, i) => (
+            <Peel key={`${round}-${i}`} {...p} home={i} area={area} stuck={!!stuck[i]} onStick={() => setStuck((s) => ({ ...s, [i]: true }))} />
+          ))}
+          {n === PEELS.length && (
+            <motion.div initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 220, damping: 13 }} className="absolute inset-x-6 bottom-9 text-center">
+              <p className="font-display text-[24px] font-extrabold leading-tight">Much better.</p>
+              <button type="button" onClick={() => { setStuck({}); setRound((r) => r + 1); }} className="ms-hit mt-1 text-[16px] font-bold text-pop underline underline-offset-4">Peel them again</button>
+            </motion.div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Peel({ cut, to, tilt, home, area, stuck, onStick }: { cut: CutName; to: [number, number]; tilt: number; home: number; area: React.RefObject<HTMLDivElement | null>; stuck: boolean; onStick: () => void }) {
+  const me = useRef<HTMLButtonElement>(null);
+  const dragged = useRef(false);
+  const [byTap, setByTap] = useState(false);
+  const stick = () => {
+    if (stuck) return;
+    hapticMedium();
+    onStick();
+  };
+  return (
+    <motion.button
+      ref={me}
+      type="button"
+      aria-label="Stick this one on the laptop"
+      drag
+      dragConstraints={area}
+      dragElastic={0.12}
+      dragMomentum={false}
+      onDragStart={() => (dragged.current = true)}
+      onDragEnd={() => {
+        const a = area.current?.getBoundingClientRect(), b = me.current?.getBoundingClientRect();
+        if (a && b && b.top + b.height / 2 < a.top + 260) stick();
+        setTimeout(() => (dragged.current = false), 50);
+      }}
+      onClick={() => {
+        if (dragged.current || stuck) return;
+        setByTap(true);
+        stick();
+      }}
+      whileDrag={{ scale: 1.5, rotate: 0, zIndex: 40 }}
+      animate={{ scale: stuck ? 1.42 : 1, rotate: stuck ? tilt : 0, ...(byTap ? { left: `${to[0]}%`, top: `${to[1] * 0.5}%` } : {}) }}
+      transition={{ type: "spring", stiffness: 260, damping: 15 }}
+      style={{ left: `${2 + home * 19.6}%`, top: `${74 + (home % 2) * 4}%`, touchAction: "none" }}
+      className="ms-focus absolute z-20 flex h-[78px] w-[18%] cursor-grab items-center justify-center active:cursor-grabbing"
+    >
+      <Cut name={cut} className="max-h-full w-auto max-w-full drop-shadow-[0_4px_4px_rgba(58,10,30,0.25)]" />
+    </motion.button>
+  );
+}
+
+/* ---------- 7. the real thing, and the price ---------- */
+
+function Printed({ onStart }: { onStart: () => void }) {
+  return (
+    <section className={cn(WRAP, "relative pb-16 pt-16")}>
+      <h2 className={H2}>Real stickers. In your mailbox.</h2>
+      <div className="relative mt-7">
+        <motion.img initial={{ rotate: -9, y: 50 }} whileInView={{ rotate: -2, y: 0 }} viewport={{ once: true, amount: 0.3 }} transition={{ type: "spring", stiffness: 130, damping: 13 }} src="/home/in-hand.webp" width={900} height={760} alt="Two people holding their printed sticker sheets" loading="lazy" className="h-auto w-full rounded-[26px] border-[6px] border-white shadow-lift" />
+        <Peek name="team-pizza" from="right" tilt={8} say="Now stick me on something" className="-bottom-12 -right-6 w-[31%]" />
+      </div>
+      <div className="mt-16 grid grid-cols-3 gap-2.5 text-center">
+        {[1, 2, 3].map((n) => (
+          <motion.div key={n} initial={{ scale: 0.3, rotate: -14 }} whileInView={{ scale: 1, rotate: n === 2 ? 0 : n === 1 ? -3 : 3 }} viewport={{ once: true }} transition={{ type: "spring", stiffness: 260, damping: 13, delay: n * 0.1 }} className={cn("ms-card px-1 py-4", n === 3 && "!bg-sunshine")}>
+            <p className="font-display text-[33px] font-extrabold leading-none">{dollars(sheetTotal(n))}</p>
+            <p className="mt-1.5 text-[15px] font-semibold">{n === 1 ? "1 sheet" : `${n} sheets`}</p>
+          </motion.div>
+        ))}
+      </div>
+      <p className="mt-4 text-center text-[15px] text-ink-soft">12 stickers a sheet · {dollars(perSheet(4))} each after that · free US shipping</p>
+      <button type="button" onClick={onStart} className="ms-btn mt-6 w-full">Make mine free</button>
+    </section>
+  );
+}
+
+/* ---------- 8. book the booth ---------- */
+
+function BookUs() {
+  return (
+    <section className="ms-burst ms-flash relative">
+      <Rays />
+      <div className={cn(WRAP, "relative pb-[250px] pt-14 text-center")}>
+        <h2 className="ms-shout">Throwing a party?</h2>
+        <p className="ms-caption mt-5">We bring the booth. Every guest leaves with stickers of themselves.</p>
+        <div className="mt-7 flex flex-col gap-4">
+          <Link href="/events#book" className="ms-btn">Book your event</Link>
+          <Link href="/events" className="ms-btn2">See how it works</Link>
+        </div>
+        <Peek name="jordan-sing" say="One more song!" delay={0.05} className="-left-2 bottom-3 w-[37%]" />
+        <Peek name="jordan-friends" say="Squad!" delay={0.2} className="bottom-0 left-[30%] w-[43%]" />
+        <Peek name="wed-kiss" say="Mwah" delay={0.35} className="-right-2 bottom-4 w-[36%]" />
+      </div>
+    </section>
+  );
+}
+
+/* ---------- 9. everyone waves goodbye ---------- */
+
+function Curtain({ onStart }: { onStart: () => void }) {
+  return (
+    <section className={cn(WRAP, "relative -mb-16 pb-[170px] pt-16 text-center")}>
+      <h2 className={H2}>Your turn.</h2>
+      <button type="button" onClick={onStart} className="ms-btn mt-6 w-full"><Camera size={21} /> Take a selfie</button>
+      <Peek name="dog-roll" say="Belly rubs?" className="-left-3 bottom-0 w-[31%]" />
+      <Peek name="maya-jump" say="See you on a sheet!" delay={0.12} className="bottom-0 left-[24%] w-[29%]" />
+      <Peek name="jordan-balloons" say="Bye!" delay={0.24} className="bottom-0 left-[49%] w-[29%]" />
+      <Peek name="elders-wave" say="Call us!" delay={0.36} className="-right-3 bottom-0 w-[29%]" />
+    </section>
+  );
+}
+
+/** Once the two doors have scrolled away, they follow along at the bottom (until the footer). */
+function StickyBar({ onStart }: { onStart: () => void }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const on = () => setShow(window.scrollY > 760 && window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 330);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+  return (
+    <motion.div initial={false} animate={{ y: show ? 0 : 130 }} transition={{ type: "spring", stiffness: 260, damping: 26 }} inert={!show} className="fixed inset-x-0 bottom-0 z-50 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+      <div className="mx-auto flex max-w-md gap-2 rounded-[24px] bg-ink p-2 shadow-lift">
+        <button type="button" onClick={onStart} className="ms-focus min-h-[50px] flex-1 rounded-[17px] bg-pop font-display text-[18px] font-extrabold text-white">Order online</button>
+        <Link href="/events" className="ms-focus flex min-h-[50px] flex-1 items-center justify-center rounded-[17px] bg-sunshine font-display text-[18px] font-extrabold text-ink">Book your event</Link>
+      </div>
+    </motion.div>
   );
 }

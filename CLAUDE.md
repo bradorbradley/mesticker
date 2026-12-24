@@ -161,3 +161,7 @@ npm run lint         # ESLint
 - Database: `/api/admin/status` reads only R2 (station report + queue version) and is asked every 10 s while someone's looking; orders are read again only when the version moves. Numbers are kept 10 minutes. Small admin documents live in R2 as `sys/admin-*.json` (`docs.ts`).
 - Phone alerts: web push with node:crypto (`web-push.ts`), key derived from `AUTH_SECRET` (nothing to set up; changing the secret means turning alerts on again). Sent by `alertPhone` from `tellOwner`, `tellPhone` (station health) and a failed order; one per problem per cool-down (`alert-rules.ts`), quiet hours, no guest names or addresses. Emails are unchanged. The service worker (`/admin/sw.js`) is scoped to /admin and caches nothing.
 - Tests: `node --experimental-strip-types --test src/lib/admin/admin.test.mjs`.
+
+### Home page and its characters — `src/components/landing-hero.tsx`, `src/components/home/`
+- Two doors: Order online (→ /make) and Book your event (→ /events); then selfie → sheet, "Say it. We draw it.", use-case cards, the peel-a-sticker laptop, prices, the booth. Use cases live in `home/use-cases.ts`: each has a card and a page at `/for/<slug>` (pets keeps /pets).
+- The cast is invented (Maya, Jordan, Nana & Pop) plus Biscuit the dachshund: `public/home/c-<name>.webp`, sizes in `home/cuts.ts`. `Peek` = a character that pops up on scroll and talks when tapped; `PopSheet` = a real sheet whose 12 stickers pop in. Sheets are real output of our sheet maker. Everything respects Reduce Motion.
