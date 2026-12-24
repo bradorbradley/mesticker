@@ -6,11 +6,15 @@ import { loadStripe, type ConfirmPaymentData, type Stripe, type StripeExpressChe
 import { ChevronDown, CreditCard, LoaderCircle, Lock } from "lucide-react";
 import { post } from "@/lib/net";
 import { dollars } from "@/lib/studio-price";
+import { track, trackRef } from "@/lib/track";
 
 const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const stripePromise: Promise<Stripe | null> = key ? loadStripe(key) : Promise.resolve(null);
 
 export interface CartLine { sheet?: number; party?: string; qty: number }
+/** checkout_opened counts once per visit, not each time the bag is looked at (and again after paying) */
+let opened = false;
+
 interface Props {
   k: string;
   /** what they're buying; the server prices it again when they pay */
@@ -18,6 +22,8 @@ interface Props {
   amount: number;
   sheets: number;
   email: string | null;
+  /** the style they're buying (for our numbers) */
+  look: string;
   onPaid: () => void;
 }
 
@@ -34,6 +40,13 @@ export default function SheetCheckout(p: Props) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const shared = { ...p, busy, setBusy, setErr };
+
+  const { look, sheets, amount } = p;
+  useEffect(() => {
+    if (opened) return;
+    opened = true;
+    track("checkout_opened", { look, sheets, amount: amount / 100 });
+  }, [look, sheets, amount]);
 
   // a wallet button that's slow to report back must not leave them with nothing to pay with
   const [slow, setSlow] = useState(false);
@@ -90,7 +103,7 @@ function Group({ amount, children }: { amount: number; children: React.ReactNode
 interface Shared extends Props { busy: boolean; setBusy: (b: boolean) => void; setErr: (e: string | null) => void }
 
 /** They said yes: make the order, then charge it. */
-function usePay({ k, cart, amount, onPaid, busy, setBusy, setErr }: Shared) {
+function usePay({ k, cart, amount, look, onPaid, busy, setBusy, setErr }: Shared) {
   const stripe = useStripe();
   const elements = useElements();
   return async (extra: Partial<ConfirmPaymentData>) => {
@@ -100,7 +113,7 @@ function usePay({ k, cart, amount, onPaid, busy, setBusy, setErr }: Shared) {
     try {
       const sub = await elements.submit();
       if (sub.error) throw new Error(sub.error.message ?? "Check your details");
-      const r = await post<{ clientSecret?: string; paymentIntentId: string; amount: number }>("/api/me/pay", { k, cart });
+      const r = await post<{ clientSecret?: string; paymentIntentId: string; amount: number }>("/api/me/pay", { k, cart, track: trackRef(look) });
       if (!r.clientSecret) throw new Error("Something changed in your bag. Reload the page and try again.");
       // never charge anything but the price they were shown
       if (r.amount !== amount) throw new Error("The price changed. Reload the page and try again.");
@@ -113,6 +126,7 @@ function usePay({ k, cart, amount, onPaid, busy, setBusy, setErr }: Shared) {
       if (error) throw new Error(error.message ?? "That didn't go through, try again");
       if (paymentIntent?.status === "succeeded" || paymentIntent?.status === "processing") {
         await fetch("/api/me/pay/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k, pi: r.paymentIntentId }) }).catch(() => {});
+        opened = false;
         return onPaid();
       }
       throw new Error("That didn't go through, try again");

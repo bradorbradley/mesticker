@@ -163,6 +163,13 @@ export async function claimStudioAlert(sessionId: string): Promise<{ queueId: st
   return rows.length ? { queueId: String(rows[0].queue_id), sheets: Number(rows[0].sheets) } : null;
 }
 
+/** Did whoever placed this order pay for another one before it? */
+export async function paidBefore(sessionId: string): Promise<boolean> {
+  const [r] = await getDb()`SELECT EXISTS (SELECT 1 FROM studio_orders p WHERE p.session_id <> o.session_id AND p.status <> 'pending' AND (p.guest_id = o.guest_id OR p.order_id = o.order_id)) AS again
+    FROM studio_orders o WHERE o.session_id = ${sessionId}`;
+  return !!r?.again;
+}
+
 /** The photo the studio starts from for this order, when the owner set a better one (e.g. a solo shot instead of a group photo). */
 export async function studioPhoto(orderId: string): Promise<string | null> {
   await ensure();

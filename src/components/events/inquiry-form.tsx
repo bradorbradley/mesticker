@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Loader2, PartyPopper } from "lucide-react";
+import { track } from "@/lib/track";
 
 const EVENT_TYPES = ["Wedding", "Birthday party", "Bar / Bat Mitzvah", "Corporate event", "Brand activation / pop-up", "School or community", "Other"];
 
@@ -18,6 +19,7 @@ export default function InquiryForm() {
       const res = await fetch("/api/events/inquiry", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Something went wrong");
+      if (!data.website) track("booking_requested"); // a filled honeypot is a bot, and isn't saved
       setState("sent");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { post } from "@/lib/net";
 import { lookQuery, type Look } from "@/lib/looks";
+import { track } from "@/lib/track";
 import { shrinkPhoto, takeSnap } from "@/lib/snap";
 import { Camera, ImagePlus, LoaderCircle } from "lucide-react";
 import { Wordmark } from "@/components/brand";
@@ -21,6 +22,7 @@ export default function MakeStart({ look = null }: { look?: Look | null }) {
       const photo = typeof f === "string" ? f : await shrinkPhoto(f);
       setPreview(photo);
       const j = await post<{ k: string }>("/api/make", { photo }, { tries: 5, timeoutMs: 60_000 });
+      track("photo_added", {}, true);
       window.location.href = `/me/${j.k}${look ? `?${lookQuery(look)}` : ""}`;
     } catch (e) {
       setErr((e as Error).message);

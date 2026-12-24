@@ -85,7 +85,7 @@ export default function PrivacyPage() {
                 <li><b>Printful</b>: printing and shipping online orders</li>
                 <li><b>Vercel and Neon</b>: hosting, databases and image storage</li>
                 <li><b>Resend</b>: sending email</li>
-                <li><b>PostHog</b>: product analytics (no photos are sent to it)</li>
+                <li><b>PostHog</b>: counting visits and steps like &ldquo;sheet made&rdquo; (no photos, names, emails or private page links are sent to it)</li>
                 <li><b>Google</b>: sign-in, if you choose to sign in with Google</li>
               </ul>
               <p>We may also share information if the law requires it, to protect people&apos;s safety or our rights, or as part of a sale or merger of the business (in which case this policy would continue to apply).</p>
