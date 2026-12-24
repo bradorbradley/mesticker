@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
+import { Camera, Check, Images, Printer } from "lucide-react";
+import { Character, FlashProvider, Ico, Spark, Wordmark } from "./flash";
 import { SHEET_DESIGNS, STICKERS_PER_SHEET, bundlePrice, priceLabel, type SheetKind } from "@/lib/booth-config";
 import type { LaptopState, Pair } from "@/lib/booth-pair";
 import { getPartyEvent } from "@/lib/party-events";
@@ -136,10 +138,15 @@ export default function PhoneSnap({ code, eventSlug }: { code: string; eventSlug
   const price = bundlePrice(picked.length);
 
   return (
-    <div className="booth fixed inset-0 z-40 flex flex-col items-center overflow-auto px-6 pb-10 pt-8 text-center" style={{ gap: 18 }}>
-      <div className="font-fun text-2xl font-bold">
-        Me<span className="pop">Sticker</span>
-      </div>
+    <FlashProvider value={!single}>
+    <div className={`booth fixed inset-0 z-40 flex flex-col items-center overflow-auto px-6 pb-10 pt-8 text-center ${single ? "" : "booth-flash"}`} style={{ gap: 18 }}>
+      {single ? (
+        <div className="font-fun text-2xl font-bold">
+          Me<span className="pop">Sticker</span>
+        </div>
+      ) : (
+        <Wordmark style={{ width: 150 }} />
+      )}
 
       {needsGuest && event && guestChecked && !guest && (
         <GuestSignup
@@ -179,7 +186,7 @@ export default function PhoneSnap({ code, eventSlug }: { code: string; eventSlug
             {shot ? (
               <>
                 <button className="btn btn-lg btn-main" disabled={sending} onClick={send}>
-                  {sending ? "Sending…" : "Use this! →"}
+                  {sending ? "Sending…" : single ? "Use this! →" : "Use this!"}
                 </button>
                 <button className="btn btn-soft" disabled={sending} onClick={() => setShot(null)}>
                   Retake
@@ -188,28 +195,34 @@ export default function PhoneSnap({ code, eventSlug }: { code: string; eventSlug
             ) : (
               <>
                 <button className="btn btn-lg btn-main" onClick={() => selfieRef.current?.click()}>
-                  🤳 Take a selfie
+                  <Ico e="🤳" i={Camera} />
+                  Take a selfie
                 </button>
                 <button className="btn btn-soft" onClick={() => uploadRef.current?.click()}>
-                  🖼️ Upload a photo
+                  <Ico e="🖼️" i={Images} />
+                  Upload a photo
                 </button>
               </>
             )}
           </div>
-          {error && <p className="t-body text-[var(--pink)]">{error}</p>}
-          <p className="t-body max-w-sm opacity-70">👯 Groups welcome. 🤪 Big faces make the best stickers.</p>
+          {error && <p className="t-body booth-bad">{error}</p>}
+          <p className="t-body max-w-sm opacity-70">{single ? "👯 Groups welcome. 🤪 Big faces make the best stickers." : "Groups welcome. Big faces make the best stickers."}</p>
         </>
       ) : step === "attract" ? (
         <p className="t-lead max-w-sm">This session has ended. Scan the QR code on the booth screen to start again.</p>
       ) : step === "printing" || step === "done" || laptop?.paid ? (
         <>
-          <motion.div style={{ fontSize: 72 }} initial={{ scale: 0.4 }} animate={{ scale: 1 }}>
-            🎉
-          </motion.div>
+          {single ? (
+            <motion.div style={{ fontSize: 72 }} initial={{ scale: 0.4 }} animate={{ scale: 1 }}>
+              🎉
+            </motion.div>
+          ) : (
+            <Character who="dog" style={{ height: 130 }} />
+          )}
           <h1 className="t-h2 !text-[32px]">
             {laptop?.freeMode ? "Printing" : "Paid!"} <span className="pop">Printing now</span>
           </h1>
-          <p className="t-lead max-w-sm">Your sheets are printing at the booth. It takes about 2 minutes a sheet: head over to collect them.</p>
+          <p className="t-lead max-w-sm">Your sheets are printing at the booth. It takes about {single ? 2 : 5} minutes a sheet: head over to collect them.</p>
           {guest && <p className="t-body max-w-sm">We&apos;ll also email all your stickers to {guest.email}.</p>}
           {laptop?.sticker && (
             // eslint-disable-next-line @next/next/no-img-element
@@ -228,7 +241,7 @@ export default function PhoneSnap({ code, eventSlug }: { code: string; eventSlug
               transition={{ type: "spring", stiffness: 160, damping: 12 }}
             />
           ) : (
-            <div style={{ fontSize: 56 }}>✨</div>
+            single ? <div style={{ fontSize: 56 }}>✨</div> : <Spark style={{ position: "static", width: 64 }} />
           )}
           <h1 className="t-h2 !text-[28px]">
             {single ? (
@@ -249,14 +262,15 @@ export default function PhoneSnap({ code, eventSlug }: { code: string; eventSlug
                 <button
                   key={d.id}
                   className={on ? "btn btn-main justify-between" : "btn btn-soft justify-between"}
-                  style={{ textAlign: "left" }}
+                  aria-pressed={on}
+                  style={{ textAlign: "left", minHeight: 68 }}
                   onClick={() => toggle(d.id)}
                 >
                   <span>
-                    {d.emoji} {d.name}
-                    <span className="block text-xs font-normal opacity-80">{d.blurb} · {STICKERS_PER_SHEET} stickers</span>
+                    {d.name}
+                    <span className="block font-[Figtree] text-[13px] font-semibold">{d.blurb} · {STICKERS_PER_SHEET} stickers</span>
                   </span>
-                  <span>{on ? "✓" : "+ Add"}</span>
+                  {on ? <Check aria-label="In your order" className="booth-ico" /> : <span>Add</span>}
                 </button>
               );
             })}
@@ -271,11 +285,12 @@ export default function PhoneSnap({ code, eventSlug }: { code: string; eventSlug
                   post({ print: true }).catch(() => setPrintAsked(false));
                 }}
               >
-                {printAsked ? "Sending to the printer…" : single ? "🖨️ Print my stickers" : `🖨️ Print ${picked.length === 1 ? "my sheet" : `my ${picked.length} sheets`}`}
+                {!single && <Printer aria-hidden className="booth-ico" />}
+                {printAsked ? "Sending to the printer…" : single ? "🖨️ Print my stickers" : `Print ${picked.length === 1 ? "my sheet" : `my ${picked.length} sheets`}`}
               </button>
             ) : payReady ? (
               <a className="btn btn-lg btn-main justify-center" href={laptop!.payUrl!}>
-                Pay {priceLabel(price)} →
+                Pay {priceLabel(price)}{single && " →"}
               </a>
             ) : (
               <button className="btn btn-lg btn-main opacity-70" disabled>
@@ -300,5 +315,6 @@ export default function PhoneSnap({ code, eventSlug }: { code: string; eventSlug
         </>
       )}
     </div>
+    </FlashProvider>
   );
 }

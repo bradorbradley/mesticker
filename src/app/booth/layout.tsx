@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import KioskHelper from "@/components/booth/kiosk-helper";
 import "./booth.css";
+import "./flash.css";
 
 export const metadata: Metadata = {
   title: "MeSticker Booth",

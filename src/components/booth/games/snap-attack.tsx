@@ -18,7 +18,7 @@ type Pop = { id: number; hole: number; gold: boolean; until: number; hit?: boole
 type Hit = { id: number; hole: number; text: string };
 
 const HOLES = 6;
-const TINTS = ["#ffe4ef", "#e6f9ff", "#fff3d1", "#efe9ff", "#dcfce7", "#ffe9d6"];
+const TINTS = ["#ffdce8", "#d7f1ff", "#fff3b8", "#ffdce8", "#fff1f6", "#ffc9dc"];
 
 export default function SnapAttack() {
   const [pops, setPops] = useState<Pop[]>([]);
@@ -113,7 +113,7 @@ export default function SnapAttack() {
         } catch {}
         return nb;
       });
-      const text = pop.gold ? `✨ GOLD +${pts}` : nextCombo >= 5 ? `🔥 x${nextCombo} +${pts}` : `📸 +${pts}`;
+      const text = pop.gold ? `GOLD +${pts}` : nextCombo >= 5 ? `x${nextCombo} +${pts}` : `+${pts}`;
       const hit = { id: nextId.current++, hole, text };
       setHits((h) => [...h, hit]);
       setTimeout(() => setHits((h) => h.filter((x) => x.id !== hit.id)), 900);
@@ -124,11 +124,11 @@ export default function SnapAttack() {
   return (
     <div className="flex h-full w-full flex-col" style={{ padding: u(2), gap: u(1.4) }}>
       <div className="flex shrink-0 flex-wrap items-center justify-between" style={{ gap: u(0.8) }}>
-        <div className="t-h3">Tap Snap to take his picture! 📸</div>
+        <div className="t-h3">Tap Snap to take his picture!</div>
         <div className="flex" style={{ gap: u(1) }}>
           {combo >= 3 && (
             <motion.span key={combo} className="chip whitespace-nowrap bg-[var(--orange)] text-white" initial={{ scale: 1.4 }} animate={{ scale: 1 }}>
-              🔥 x{combo}
+              x{combo}
             </motion.span>
           )}
           <span className="chip whitespace-nowrap bg-[var(--purple)] text-white">Score {score}</span>
@@ -167,7 +167,7 @@ export default function SnapAttack() {
                       transition={{ duration: 0.4 }}
                     >
                       <SnapRig
-                        className={cn("h-full", pop.gold && "[filter:sepia(1)_saturate(4)_hue-rotate(-12deg)_brightness(1.15)_drop-shadow(0_0_12px_#feca57)]")}
+                        className={cn("h-full", pop.gold && "[filter:sepia(1)_saturate(4)_hue-rotate(-12deg)_brightness(1.15)_drop-shadow(0_0_12px_#ffd21f)]")}
                         expression={pop.hit ? "surprised" : pop.gold ? "happy" : pop.face}
                         look={pop.hit ? { x: 0, y: 0 } : pop.look}
                       />

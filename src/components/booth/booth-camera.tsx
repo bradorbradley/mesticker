@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { sounds } from "@/lib/booth-sounds";
+import { Camera, ArrowLeft, Images, Smartphone } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Character, Ico, useFlash } from "./flash";
 import Mascot from "./mascot";
 import { u } from "./units";
 
@@ -29,6 +32,7 @@ export default function BoothCamera({
   /** event booths: their own mascot instead of ours */
   mascot?: React.ReactNode;
 }) {
+  const look = useFlash();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [ready, setReady] = useState(false);
@@ -155,6 +159,25 @@ export default function BoothCamera({
     onBackToLive(videoRef, streamRef, setReady);
   };
 
+  const others = (
+    <>
+      <button className="btn btn-soft" onClick={onBack}>
+        <Ico e="←" i={ArrowLeft} />
+        Back
+      </button>
+      <button className="btn btn-soft" disabled={count !== null} onClick={() => fileRef.current?.click()}>
+        <Ico e="🖼️" i={Images} />
+        Upload a photo
+      </button>
+      {onMobile && (
+        <button className="btn btn-soft" disabled={count !== null} onClick={onMobile}>
+          <Ico e="📲" i={Smartphone} />
+          Complete from another device
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div
       className="flex h-full w-full items-center justify-center landscape:flex-row portrait:flex-col"
@@ -166,12 +189,15 @@ export default function BoothCamera({
         {aside}
         {!shot && !aside && (
           <ul className="t-lead short:hidden portrait:hidden" style={{ display: "grid", gap: u(0.8) }}>
-            <li>⬆️ Look at the camera above the screen</li>
-            <li>👯 Groups welcome — squeeze in!</li>
-            <li>🤪 Big faces make the best stickers</li>
+            <li>{!look && "⬆️ "}Look at the camera above the screen</li>
+            <li>{look ? "Groups welcome: squeeze in!" : "👯 Groups welcome — squeeze in!"}</li>
+            <li>{!look && "🤪 "}Big faces make the best stickers</li>
           </ul>
         )}
-        {aside ? null : mascot ?? <Mascot className="self-start short:hidden portrait:hidden" flash={flash} mood={count !== null ? "working" : "idle"} style={{ height: u(20) }} />}
+        {/* the walk-up booth's laptop: the other choices sit here, so the camera gets the room */}
+        {look && !shot && !aside && <div className="grid short:hidden portrait:hidden" style={{ gap: u(1.1) }}>{others}</div>}
+        {look && shot && <Character who="dog" className="self-start short:hidden portrait:hidden" style={{ height: u(20) }} />}
+        {aside || look ? null : mascot ?? <Mascot className="self-start short:hidden portrait:hidden" flash={flash} mood={count !== null ? "working" : "idle"} style={{ height: u(20) }} />}
       </div>
 
       {/* viewfinder */}
@@ -192,7 +218,7 @@ export default function BoothCamera({
           )}
           {error && !shot && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--lav)] p-6 text-center" style={{ gap: u(1.2) }}>
-              <div style={{ fontSize: u(4) }}>📷</div>
+              {look ? <Camera aria-hidden style={{ width: u(5), height: u(5) }} /> : <div style={{ fontSize: u(4) }}>📷</div>}
               <div className="t-lead text-[var(--ink)]">{error}</div>
               <div className="flex flex-wrap justify-center" style={{ gap: u(1) }}>
                 <button className="btn btn-main" onClick={() => setAttempt((a) => a + 1)}>
@@ -203,7 +229,8 @@ export default function BoothCamera({
                 </button>
                 {onMobile && (
                   <button className="btn btn-soft" onClick={onMobile}>
-                    📲 Complete from another device
+                    <Ico e="📲" i={Smartphone} />
+                    Complete from another device
                   </button>
                 )}
               </div>
@@ -214,7 +241,7 @@ export default function BoothCamera({
               <motion.div
                 key={count}
                 className="font-fun absolute inset-0 flex items-center justify-center font-bold text-white"
-                style={{ fontSize: u(18), textShadow: "0 0.08em 0.3em rgba(91,63,214,0.6)" }}
+                style={{ fontSize: u(18), textShadow: look ? "0.03em 0.045em 0 #3a0a1e" : "0 0.08em 0.3em rgba(91,63,214,0.6)" }}
                 initial={{ scale: 1.8, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.6, opacity: 0 }}
@@ -245,24 +272,14 @@ export default function BoothCamera({
                 Retake
               </button>
               <button className="btn btn-lg btn-main" onClick={() => { sounds.tap(); onCapture(shot); }}>
-                Use this! →
+                {look ? "Use this!" : "Use this! →"}
               </button>
             </>
           ) : (
             <>
-              <button className="btn btn-soft" onClick={onBack}>
-                ← Back
-              </button>
-              <button className="btn btn-soft" disabled={count !== null} onClick={() => fileRef.current?.click()}>
-                🖼️ Upload a photo
-              </button>
-              {onMobile && (
-                <button className="btn btn-soft" disabled={count !== null} onClick={onMobile}>
-                  📲 Complete from another device
-                </button>
-              )}
+              <div className={cn("contents", look && "landscape:hidden short:!contents")}>{others}</div>
               <button className="btn btn-lg btn-main" disabled={!ready || count !== null} onClick={startCountdown}>
-                {count !== null ? "Smile! 😁" : "📸 I'm ready"}
+                {count !== null ? (look ? "Smile!" : "Smile! 😁") : <><Ico e="📸" i={Camera} />I&apos;m ready</>}
               </button>
             </>
           )}
