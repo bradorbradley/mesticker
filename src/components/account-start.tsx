@@ -112,7 +112,7 @@ export default function AccountStart({ name, email, via, left }: { name: string 
         )}
         {overlay === "custom" && (
           <Panel onClose={() => setOverlay(null)} title="Design your own">
-            <p className="text-[15px] text-[#4A4560]">Snap your selfie first. As soon as your first sheet is made, tap Custom to design your own look with us.</p>
+            <p className="text-[15px] text-[#4A4560]">Snap your selfie first. As soon as your first sheet is made, tap Design with me to create your own look with us.</p>
             <button onClick={() => setOverlay(null)} className="mt-4 h-12 w-full rounded-2xl bg-[#C2185B] font-bold text-white">Got it</button>
           </Panel>
         )}
