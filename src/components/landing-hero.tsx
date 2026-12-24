@@ -5,6 +5,7 @@ import { Camera, Sparkles, Package, ChevronDown, User } from "lucide-react";
 import { LogoOnBullseye, Wordmark } from "@/components/brand";
 import { hapticMedium } from "@/lib/haptics";
 import { OFFERED_STYLES } from "@/lib/sticker-styles";
+import { dollars, perSheet, sheetTotal } from "@/lib/studio-price";
 
 interface LandingHeroProps {
   onStart: () => void;
@@ -33,6 +34,20 @@ const steps = [
     desc: "Real kiss-cut stickers shipped to your door",
   },
 ];
+
+const MINI = ["default", "chibi", "yellow", "retro"];
+
+/** a little sheet of 12, drawn from our own characters */
+function MiniSheet({ className = "" }: { className?: string }) {
+  return (
+    <div aria-hidden="true" className={`grid h-24 w-[62px] grid-cols-3 grid-rows-4 gap-0.5 rounded-lg border-2 border-pop bg-white p-1 shadow-soft ${className}`}>
+      {Array.from({ length: 12 }, (_, i) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={i} src={`/styles/dancer-${MINI[(i + Math.floor(i / 3)) % 4]}.webp`} alt="" loading="lazy" className="h-full min-h-0 w-full object-contain" />
+      ))}
+    </div>
+  );
+}
 
 /** Reduce Motion on: things simply appear */
 export default function LandingHero(p: LandingHeroProps) {
@@ -142,64 +157,24 @@ function LandingHeroScreen({ onStart }: LandingHeroProps) {
       >
         <h2 className="mb-3 font-display text-[24px] font-extrabold leading-tight">What you get</h2>
         <div className="grid grid-cols-2 gap-3">
-          {/* Sticker Pack Card */}
-          <div className="ms-card p-4 flex flex-col items-center text-center gap-2">
-            <div className="relative w-full h-24 flex items-center justify-center">
-              {/* Fan layout: 3 overlapping copies */}
-              {[-12, 0, 12].map((rotate, i) => (
-                <div
-                  key={i}
-                  className="absolute w-16 h-16 rounded-lg overflow-hidden shadow-card border border-border"
-                  style={{
-                    transform: `rotate(${rotate}deg)`,
-                    zIndex: i,
-                    left: `calc(50% - 32px + ${(i - 1) * 6}px)`,
-                  }}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/presets/hero-after.jpg"
-                    alt="Sticker"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ))}
-            </div>
+          <div className="ms-card flex flex-col items-center gap-2 p-4 text-center">
+            <div className="flex h-28 w-full items-center justify-center"><MiniSheet /></div>
             <div>
-              <p className="font-display text-[18px] font-extrabold">Stack of Me</p>
-              <p className="text-[14px] text-ink-soft">
-                $14.99 · 6 of one sticker
-              </p>
+              <p className="font-display text-[18px] font-extrabold">Your sheet</p>
+              <p className="text-[14px] text-ink-soft">{dollars(sheetTotal(1))} · 12 stickers of you, printed and mailed</p>
             </div>
           </div>
 
-          {/* Variation Sheet Card */}
-          <div className="ms-card p-4 flex flex-col items-center text-center gap-2">
-            <div className="relative w-full h-24 flex items-center justify-center">
-              {/* Mini 2x3 grid */}
-              <div className="grid grid-cols-3 grid-rows-2 gap-1">
-                {[...Array(6)].map((_, i) => (
-                  <div
-                    key={i}
-                    className="w-7 h-7 rounded-md overflow-hidden border border-border bg-muted/30"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/presets/hero-after.jpg"
-                      alt={`Variation ${i + 1}`}
-                      className="w-full h-full object-cover"
-                      style={{
-                        filter: `hue-rotate(${i * 40}deg)`,
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
+          <div className="ms-card flex flex-col items-center gap-2 p-4 text-center">
+            <div className="relative flex h-28 w-full items-center justify-center">
+              <MiniSheet className="absolute -translate-x-5 -rotate-12" />
+              <MiniSheet className="absolute translate-x-5 rotate-12" />
+              <MiniSheet className="relative" />
             </div>
             <div>
-              <p className="font-display text-[18px] font-extrabold">Pack of Me</p>
+              <p className="font-display text-[18px] font-extrabold">More sheets</p>
               <p className="text-[14px] text-ink-soft">
-                $14.99 · 6 unique poses
+                {dollars(sheetTotal(2))} for 2 · {dollars(sheetTotal(3))} for 3, then {dollars(perSheet(4))} each
               </p>
             </div>
           </div>

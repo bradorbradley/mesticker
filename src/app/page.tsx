@@ -20,7 +20,8 @@ import {
   Lock,
 } from "lucide-react";
 import { formatPrice } from "@/lib/pricing";
-import { useCart, FIRST_SHEET_CENTS, ADDITIONAL_SHEET_CENTS } from "@/lib/cart";
+import { useCart } from "@/lib/cart";
+import { perSheet, sheetTotal } from "@/lib/studio-price";
 import { composeSheetClient } from "@/lib/compose-sheet-client";
 import LandingHero from "@/components/landing-hero";
 import CameraCapture from "@/components/camera-capture";
@@ -561,7 +562,6 @@ export default function Home() {
           sourceCartoon: i.sourceCartoon,
           prompts: i.prompts || [],
         })),
-        totalCents: cart.totalCents,
       }),
       signal: controller.signal,
     })
@@ -618,7 +618,6 @@ export default function Home() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         paymentIntentId,
-        totalCents: cart.totalCents,
         items: cart.items.map((i) => ({
           generatedImage: i.composedImage,
           stylePreset: selectedStyle?.id || "unknown",
@@ -993,7 +992,7 @@ export default function Home() {
                     </div>
                     {sheetCount > 1 && (
                       <p className="text-[13px] text-muted-foreground -mt-1 text-right">
-                        {formatPrice(FIRST_SHEET_CENTS)} first · {formatPrice(ADDITIONAL_SHEET_CENTS)} each additional
+                        {formatPrice(perSheet(sheetCount))} a sheet when you get 2 or more
                       </p>
                     )}
                   </div>
@@ -1190,7 +1189,7 @@ export default function Home() {
                       </div>
                       <div className="flex-1 text-left min-w-0">
                         <p className="text-sm font-bold truncate">
-                          Variations Pack — {formatPrice(FIRST_SHEET_CENTS)}
+                          Variations Pack — {formatPrice(sheetTotal(1))}
                         </p>
                         <p className="text-[13px] text-muted-foreground truncate">
                           {packError
@@ -1271,7 +1270,7 @@ export default function Home() {
                 )}
                 {cart.count > 1 && !paymentComplete && (
                   <p className="text-[13px] text-muted-foreground text-center -mt-2">
-                    {formatPrice(FIRST_SHEET_CENTS)} first sheet · {formatPrice(ADDITIONAL_SHEET_CENTS)} each additional
+                    {formatPrice(perSheet(cart.count))} a sheet when you get 2 or more
                   </p>
                 )}
 
@@ -1324,14 +1323,14 @@ export default function Home() {
                 ) : (
                   <>
                     <div className="flex flex-col gap-2 mb-4 max-h-[40dvh] overflow-y-auto">
-                      {cart.items.map((item, idx) => (
+                      {cart.items.map((item) => (
                         <div key={item.id} className="flex items-center gap-3 p-2 rounded-xl bg-muted/30 border border-border">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={item.thumbnail} alt="" className="w-12 h-12 rounded-lg object-contain bg-background" />
                           <div className="flex-1 min-w-0">
                             <p className="text-[13px] font-bold truncate">{item.label}</p>
                             <p className="text-[13px] text-muted-foreground">
-                              {idx === 0 ? formatPrice(FIRST_SHEET_CENTS) : `${formatPrice(ADDITIONAL_SHEET_CENTS)} (additional sheet)`}
+                              {formatPrice(perSheet(cart.count))}
                             </p>
                           </div>
                           <button onClick={() => cart.removeItem(item.id)} className="w-7 h-7 rounded-full bg-background flex items-center justify-center text-muted-foreground hover:text-problem">

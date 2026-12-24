@@ -3,14 +3,20 @@ import { ArrowRight, Sparkles, Truck, Star, Heart, Gift, Package, Camera } from 
 import HowItWorks from "@/components/how-it-works";
 import ImageRevealSlider from "@/components/image-reveal";
 import { Wordmark } from "@/components/brand";
+import { dollars, perSheet, sheetTotal } from "@/lib/studio-price";
+
+const ONE = dollars(sheetTotal(1));
+const TWO = dollars(sheetTotal(2));
+const THREE = dollars(sheetTotal(3));
+const EACH = dollars(perSheet(4));
 
 export const metadata = {
   title: "Custom Pet Stickers from your photo · MeSticker",
   description:
-    "Turn a photo of your dog or cat into a custom cartoon sticker sheet. 6 stickers per sheet, kiss-cut, ships free in the US. Made in 30 seconds.",
+    "Turn a photo of your dog or cat into a custom cartoon sticker sheet. 12 stickers on a sheet, kiss-cut, ships free in the US.",
   openGraph: {
     title: "Custom Pet Stickers · MeSticker",
-    description: "Your pet as a cartoon. Six stickers per sheet, ships free.",
+    description: "Your pet as a cartoon. 12 stickers on a sheet, ships free in the US.",
     images: ["/og-image.png"],
   },
 };
@@ -22,15 +28,15 @@ const SHEET = "/landing/pets/sheet.png";
 const FAQS = [
   {
     q: "What if the photo angle is weird?",
-    a: "Front-facing or 3/4 angle works best. If the result isn't great, you can try again — your photo is remembered, just pick a different style and generate again.",
+    a: "Front-facing or 3/4 angle works best. If the result isn't great, you can try again — tell us what to change, or start again with another photo.",
   },
   {
     q: "How long until they arrive?",
-    a: "3–5 business days anywhere in the US. Free shipping on every order. International shipping rates shown at checkout.",
+    a: "Usually 3–7 days. Shipping is free, and we mail to US addresses only for now.",
   },
   {
     q: "What's a kiss-cut sticker?",
-    a: "The vinyl is cut so the sticker peels off cleanly but the backing stays as one piece. Easy to peel, doesn't curl, doesn't tear.",
+    a: "Each sticker is cut around its own shape, but the backing stays in one piece. You peel them off one at a time.",
   },
   {
     q: "Will it look like my actual pet?",
@@ -38,7 +44,7 @@ const FAQS = [
   },
   {
     q: "Can I order multiple sheets?",
-    a: "$14.99 for the first sheet, $9.99 for each additional. Add as many as you want to your cart before checking out.",
+    a: `Yes. ${ONE} for one sheet, ${TWO} for two, ${THREE} for three, then ${EACH} each after that.`,
   },
   {
     q: "Can I get my refund if I don't like it?",
@@ -69,8 +75,8 @@ export default function PetsPage() {
             on every water bottle.
           </h1>
           <p className="text-base text-muted-foreground leading-relaxed">
-            Snap a photo. We turn them into a custom cartoon sheet of 6 kiss-cut
-            stickers. Shipped to your door in 3–5 days.
+            Snap a photo. We turn them into a custom sheet of 12 kiss-cut
+            cartoon stickers, printed and mailed to you.
           </p>
 
           {/* Hero reveal */}
@@ -86,7 +92,7 @@ export default function PetsPage() {
           </p>
 
           <Link
-            href="/?source=pets"
+            href="/make?source=pets"
             className="ms-btn w-full"
           >
             <Sparkles size={18} />
@@ -98,9 +104,9 @@ export default function PetsPage() {
               <Truck size={12} /> Free US shipping
             </span>
             <span>·</span>
-            <span>3–5 days</span>
+            <span>3–7 days</span>
             <span>·</span>
-            <span>$14.99/sheet</span>
+            <span>{ONE} a sheet</span>
           </p>
         </section>
 
@@ -126,13 +132,13 @@ export default function PetsPage() {
             <li className="flex items-start gap-2">
               <Star size={14} className="text-primary mt-0.5 flex-shrink-0" />
               <span>
-                <strong>One kiss-cut sticker sheet,</strong> 5.83″ × 8.27″, with 6 copies of your pet
+                <strong>One kiss-cut sticker sheet,</strong> about 4″ × 7″, with 12 stickers of your pet
               </span>
             </li>
             <li className="flex items-start gap-2">
               <Star size={14} className="text-primary mt-0.5 flex-shrink-0" />
               <span>
-                <strong>Premium white vinyl</strong> — waterproof, dishwasher-safe, won&apos;t curl or fade
+                <strong>12 different poses</strong> — no two stickers on the sheet are the same
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -144,7 +150,7 @@ export default function PetsPage() {
             <li className="flex items-start gap-2">
               <Star size={14} className="text-primary mt-0.5 flex-shrink-0" />
               <span>
-                <strong>Free US shipping</strong>, tracked, arrives in 3–5 business days
+                <strong>Free US shipping</strong>, usually 3–7 days
               </span>
             </li>
           </ul>
@@ -157,7 +163,7 @@ export default function PetsPage() {
             {[
               { icon: Camera, title: "Water bottles", body: "Cover your Hydro Flask" },
               { icon: Heart, title: "Laptops", body: "Personality at every coffee shop" },
-              { icon: Gift, title: "Gifts for dog people", body: "$14.99 = thoughtful gift" },
+              { icon: Gift, title: "Gifts for dog people", body: `${ONE} = thoughtful gift` },
               { icon: Package, title: "Goody bags", body: "Birthday parties, meetups" },
             ].map(({ icon: Icon, title, body }, i) => (
               <div
@@ -176,14 +182,14 @@ export default function PetsPage() {
         <section className="rounded-3xl border-2 border-primary/30 bg-primary/5 p-6 flex flex-col gap-3 shadow-card text-center">
           <h2 className="font-display text-xl font-extrabold">Simple pricing</h2>
           <div className="flex items-baseline justify-center gap-2">
-            <span className="font-display text-5xl font-extrabold">$14.99</span>
-            <span className="text-sm text-muted-foreground">/ first sheet</span>
+            <span className="font-display text-5xl font-extrabold">{ONE}</span>
+            <span className="text-sm text-muted-foreground">for one sheet</span>
           </div>
           <p className="text-sm text-muted-foreground">
-            Each additional sheet only <strong className="text-foreground">$9.99</strong>
+            <strong className="text-foreground">{TWO}</strong> for two · <strong className="text-foreground">{THREE}</strong> for three · then {EACH} each
           </p>
           <p className="text-[13px] text-muted-foreground">
-            Free US shipping · Free worldwide on orders $35+
+            Free US shipping
           </p>
         </section>
 
@@ -227,7 +233,7 @@ export default function PetsPage() {
             In your hand by next week.
           </h2>
           <Link
-            href="/?source=pets"
+            href="/make?source=pets"
             className="ms-btn w-full"
           >
             <Sparkles size={18} />
@@ -235,7 +241,7 @@ export default function PetsPage() {
             <ArrowRight size={16} />
           </Link>
           <p className="text-[13px] text-muted-foreground">
-            About 30 seconds. No sign-up. Free shipping.
+            Free to make. You only pay if you want it printed.
           </p>
         </section>
       </div>
