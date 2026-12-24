@@ -29,7 +29,8 @@ export async function POST(req: NextRequest) {
   const pi = await getStripe().paymentIntents.create({
     amount: built.amount,
     currency: "usd",
-    automatic_payment_methods: { enabled: true },
+    // card covers Apple Pay and Google Pay; must match the types in sheet-checkout.tsx
+    payment_method_types: ["card", "link"],
     description: `MeSticker · ${built.sheets} sticker sheet${built.sheets === 1 ? "" : "s"} · ${built.lines.map((l) => `${l.qty}× ${l.label}`).join(", ")}`,
     ...(o.email ? { receipt_email: o.email } : {}),
     // "booth" keeps the web-app webhook from sending it to Printful; "studio" marks it a mail order
