@@ -1,5 +1,6 @@
 "use client";
 
+import SelfieInput from "@/components/selfie-input";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, MotionConfig, useDragControls } from "framer-motion";
@@ -1895,10 +1896,10 @@ function ContactForm({ k, name, setName, onSaved, cta }: { k: string; name: stri
 
 function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data: string) => void }) {
   const [err, setErr] = useState<string | null>(null);
-  const take = async (f: File | undefined) => {
+  const take = async (f: File | string | undefined) => {
     if (!f) return;
     try {
-      onPhoto(await shrink(f));
+      onPhoto(typeof f === "string" ? f : await shrink(f));
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -1908,7 +1909,7 @@ function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data
       <p className="text-[14px] text-ink-soft">A clear photo of your face works best. We&apos;ll make a new sheet from it.</p>
       <label className="ms-btn mt-3 w-full cursor-pointer">
         <Camera size={19} /> Take a selfie
-        <input type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => take(e.target.files?.[0])} />
+        <SelfieInput onPhoto={take} />
       </label>
       <label className="ms-btn2 sm mt-2 w-full cursor-pointer">
         <ImagePlus size={18} /> Upload a photo
@@ -2122,7 +2123,7 @@ export function Create({ want, left, sheets, styles, busy, onShot, onDesign }: {
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-ink p-3 text-center text-white">
             <Camera size={38} className="[@media(max-height:760px)]:hidden" />
             <p className={cn(DISPLAY, "text-[22px] leading-tight")}>Allow your camera to snap a selfie</p>
-            <p className="text-[15px] text-white/85">Your phone will ask next. Tap Allow.</p>
+            <p className="text-[15px] text-white/85">Your browser may ask next. Tap Allow.</p>
             <button onClick={() => setCamOn(true)} className="ms-btn sm shrink-0 !shadow-none">Turn on camera</button>
             <button onClick={() => fileRef.current?.click()} className="ms-hit text-[15px] font-bold text-white underline underline-offset-2">Upload a photo instead</button>
           </div>
