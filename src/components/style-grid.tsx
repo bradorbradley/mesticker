@@ -34,6 +34,15 @@ const styleColors: Record<string, string> = {
   custom: "from-violet-400 to-fuchsia-500",
 };
 
+// only our own drawings: some presets' stock pictures show other companies' characters
+const OWN_PREVIEW: Record<string, string | null> = {
+  pixar: "/events/styles/pixar.webp",
+  simpsons: "/events/styles/simpsons.webp",
+  spongebob: null,
+  "rick-and-morty": null,
+};
+const preview = (p: StylePreset) => (p.id in OWN_PREVIEW ? OWN_PREVIEW[p.id] : p.previewImage);
+
 export default function StyleGrid({
   onSelect,
   disabled,
@@ -165,15 +174,21 @@ export default function StyleGrid({
               />
 
               {/* Preview image */}
-              {!isRandom && !isCustom && preset.previewImage && (
+              {!isRandom && !isCustom && preview(preset) && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={preset.previewImage}
+                  src={preview(preset) ?? ""}
                   alt={preset.name}
                   className="absolute inset-0 w-full h-full object-cover object-top"
                   draggable={false}
                   loading="lazy"
                 />
+              )}
+
+              {!isRandom && !isCustom && !preview(preset) && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <Sparkles size={28} className="text-white/80" aria-hidden="true" />
+                </div>
               )}
 
               {/* Random icon */}

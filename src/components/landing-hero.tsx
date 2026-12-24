@@ -4,11 +4,14 @@ import { motion, MotionConfig } from "framer-motion";
 import { Camera, Sparkles, Package, ChevronDown, User } from "lucide-react";
 import { LogoOnBullseye, Wordmark } from "@/components/brand";
 import { hapticMedium } from "@/lib/haptics";
-import { stylePresets } from "@/lib/presets";
+import { OFFERED_STYLES } from "@/lib/sticker-styles";
 
 interface LandingHeroProps {
   onStart: () => void;
 }
+
+/** our own drawing in each style we offer, on a brand colour (the countdown's characters) */
+const STYLE_TILE: Record<string, string> = { default: "bg-sky-brand", chibi: "bg-bubble", yellow: "bg-blush", retro: "bg-sunshine" };
 
 const steps = [
   {
@@ -114,22 +117,16 @@ function LandingHeroScreen({ onStart }: LandingHeroProps) {
               },
             }}
           >
-            {/* Double the items for seamless loop */}
-            {[...stylePresets.filter(p => p.id !== "random"), ...stylePresets.filter(p => p.id !== "random")].map((preset, i) => (
+            {/* Four sets, sliding by two, so the loop never shows its end */}
+            {[0, 1, 2, 3].flatMap((set) => OFFERED_STYLES().filter((st) => STYLE_TILE[st.id]).map((st) => ({ st, set }))).map(({ st, set }) => (
               <div
-                key={`${preset.id}-${i}`}
-                className="relative flex-shrink-0 w-28 h-28 rounded-[18px] overflow-hidden border-[3px] border-white shadow-soft"
+                key={`${st.id}-${set}`}
+                aria-hidden={set > 0 || undefined}
+                className={`flex h-[148px] w-28 flex-shrink-0 flex-col items-center overflow-hidden rounded-[18px] border-[3px] border-white shadow-soft ${STYLE_TILE[st.id]}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={preset.previewImage}
-                  alt={preset.name}
-                  loading="lazy"
-                  className="w-full h-full object-cover object-top"
-                />
-                <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-ink/85 to-transparent p-1.5 pt-5">
-                  <p className="text-[13px] leading-tight text-white font-bold text-center">{preset.name}</p>
-                </div>
+                <img src={`/styles/dancer-${st.id}.webp`} alt="" loading="lazy" className="min-h-0 w-full flex-1 object-contain p-1.5" />
+                <p className="w-full bg-white py-1 text-center font-display text-[15px] font-extrabold leading-tight">{st.name}</p>
               </div>
             ))}
           </motion.div>
