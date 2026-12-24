@@ -5,7 +5,8 @@ import { DEFAULT_STYLE_ID, customLook, styleById, type CustomStyle } from "@/lib
 import { PARTY_THEMES, isSceneTheme } from "@/lib/party-themes";
 import { conceptFromPhoto } from "@/lib/scene-theme";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
-import { getStyle, markPrefetch, prefetchFailed, saveStyle, setSheetExtras, setStylePreview, sheetExtras } from "@/lib/me-account";
+import { loggedInAccount } from "@/lib/account-link";
+import { signInPage, getStyle, markPrefetch, prefetchFailed, saveStyle, setSheetExtras, setStylePreview, sheetExtras } from "@/lib/me-account";
 import { drawPose, outfitLock } from "@/lib/sheet-poses";
 import { warmDecor, warmTitle } from "@/lib/party-studio";
 import { moderatePrompt } from "@/lib/moderation";
@@ -37,7 +38,15 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   if (!studioOn()) return NextResponse.json({ error: "Not available right now" }, { status: 503 });
   if (!checkRateLimit(`me-make:${getClientIP(req)}`, 20, 3600_000).allowed) return NextResponse.json({ error: "Too many tries, take a break and come back" }, { status: 429 });
   const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string; versionOf?: number; feedback?: string };
-  const o = await pageOwner(b.k);
+  let o = await pageOwner(b.k);
+  // already signed in, on a page they started on the website before signing in: it's theirs, never ask again
+  if (!("error" in o) && !o.hasContact && o.creation.event === "web") {
+    const who = await loggedInAccount().catch(() => null);
+    if (who) {
+      await signInPage(o.orderId, who).catch((e) => console.error("[me/make] sign-in", e));
+      o = await pageOwner(b.k);
+    }
+  }
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
 
   // a new version of one of their sheets: same photo, same look, same name, plus what they want changed

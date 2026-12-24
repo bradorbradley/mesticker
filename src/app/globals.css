@@ -539,3 +539,40 @@ body {
     transition: none;
   }
 }
+
+/* === Home page: characters that never quite stand still === */
+.ms-bob {
+  animation: ms-bob 3.4s ease-in-out infinite;
+}
+@keyframes ms-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.2deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(1.8deg);
+  }
+}
+.ms-pulse {
+  animation: ms-pulse 1.6s ease-in-out infinite;
+}
+@keyframes ms-pulse {
+  50% {
+    transform: scale(1.12);
+  }
+}
+.ms-caret {
+  animation: ms-caret 0.9s steps(2) infinite;
+}
+@keyframes ms-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-bob,
+  .ms-pulse,
+  .ms-caret {
+    animation: none;
+  }
+}

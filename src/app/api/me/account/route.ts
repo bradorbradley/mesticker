@@ -1,3 +1,4 @@
+import { bringAlong } from "@/lib/me-account";
 import { NextRequest, NextResponse } from "next/server";
 import { orderFromKey } from "@/lib/me-link";
 import { getCreation, setGuestEmail, validEmail } from "@/lib/guests";
@@ -11,6 +12,7 @@ export async function POST(req: NextRequest) {
   if (!orderId || !(await getCreation(orderId))) return NextResponse.json({ error: "This link isn't valid" }, { status: 404 });
   if (!validEmail(email)) return NextResponse.json({ error: "Please enter a valid email" }, { status: 400 });
   const guest = await setGuestEmail(orderId, { email, name: typeof name === "string" ? name : null, marketing: !!marketing });
+  if (guest) await bringAlong(orderId, guest.id).catch((e) => console.error("[me/account] bring sheets along", e));
   if (!guest) return NextResponse.json({ error: "Couldn't save that, try again" }, { status: 500 });
   return NextResponse.json({ ok: true, name: guest.name });
 }

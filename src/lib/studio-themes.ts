@@ -108,7 +108,7 @@ export const DECK: DeckLook[] = [
   },
   {
     id: "simpsons",
-    name: "Yellow Toon",
+    name: "Simpsons",
     tagline: "Bright yellow, big round eyes",
     // described, not named: naming the show gets refused by the image model's safety filter
     prompt:

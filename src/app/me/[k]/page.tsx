@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { loggedInAccount } from "@/lib/account-link";
 import { orderFromKey } from "@/lib/me-link";
 import { creationsOf, getCreation, getGuest, hasEmail } from "@/lib/guests";
 import { getPartyEvent } from "@/lib/party-events";
@@ -7,7 +8,8 @@ import { SHEET_LIMIT, guestPhotos, printedByPreview, sheetsLeft, studioOn, studi
 import { getProject } from "@/lib/design-studio";
 import { getOrder } from "@/lib/booth-queue";
 import { confirmStudioOrder } from "@/lib/studio-notify";
-import { contactOf, guestIdsForEmail, partyPageInfo, sheetsExtras, stylesOf } from "@/lib/me-account";
+import { wantedLook } from "@/lib/looks";
+import { bringAlong, contactOf, guestIdsForEmail, partyPageInfo, sheetsExtras, stylesOf } from "@/lib/me-account";
 import StickerHome, { type HomeSheet, type PartySheetCard } from "@/components/sticker-home";
 import { getGift, giftStillFree } from "@/lib/gifts";
 import { sharesOf, shareUrl } from "@/lib/sheet-share";
@@ -21,12 +23,14 @@ export const metadata = { title: "Your stickers · MeSticker", robots: { index: 
  * Booth links open on their party sheet, invite links on the sheet made for them, and links from
  * mesticker.fun/make start drawing their first sheet right away.
  */
-export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string; tab?: string; style?: string }> }) {
+export default async function MePage({ params, searchParams }: { params: Promise<{ k: string }>; searchParams: Promise<{ paid?: string; payment_intent?: string; tab?: string; style?: string; look?: string; idea?: string }> }) {
   const { k } = await params;
   const sp = await searchParams;
   // ?paid=cs_… after Stripe Checkout; ?paid=pi_…&payment_intent=pi_… after an in-page payment that needed a bank check
   const paid = sp.payment_intent ?? sp.paid;
   const orderId = orderFromKey(k);
+  // first: paying can move the page to the account with that email
+  const paidOk = paid && orderId ? await confirmStudioOrder(paid, orderId) : false;
   const creation = orderId ? await getCreation(orderId) : null;
   if (!orderId || !creation) notFound();
   const guest = creation.guestId ? await getGuest(creation.guestId) : null;
@@ -36,7 +40,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const on = studioOn();
   const ownerId = guest?.id ?? `order:${orderId}`;
   const ownerIds = Array.from(new Set([ownerId, `order:${orderId}`]));
-  const paidOk = paid ? await confirmStudioOrder(paid, orderId) : false;
+  if (on && guest) await bringAlong(orderId, guest.id).catch((e) => console.error("[me] bring sheets along", e));
   const raw = on ? await studioSheets(ownerId, orderId).catch(() => []) : [];
   const extras = on ? await sheetsExtras(raw.map((s) => s.id)).catch(() => new Map()) : new Map();
   // printed: their mail orders that went to the printer, plus a studio sheet's own prints
@@ -57,6 +61,8 @@ export default async function MePage({ params, searchParams }: { params: Promise
   const styles = on ? await stylesOf(ownerIds).catch(() => []) : [];
   const left = on ? await sheetsLeft(ownerId).catch(() => null) : null;
   const contact = guest ? await contactOf(guest.id).catch(() => null) : null;
+  // signed in on this phone: never ask who they are on a page they started themselves
+  const who = !(contact?.phone || contact?.email) && creation.event === "web" ? await loggedInAccount().catch(() => null) : null;
   const gift = on ? await getGift(orderId).catch(() => null) : null;
   const giftFree = gift ? await giftStillFree(gift) : false;
   // the sheets they've sent to the people on them (only theirs: a copy they received is a different group)
@@ -68,9 +74,9 @@ export default async function MePage({ params, searchParams }: { params: Promise
   return (
     <StickerHome
       k={k}
-      name={guest?.name?.split(" ")[0] ?? gift?.name ?? null}
-      hasAccount={!!(contact?.phone || contact?.email)}
-      email={contact?.email ?? null}
+      name={guest?.name?.split(" ")[0] ?? gift?.name ?? who?.name?.split(" ")[0] ?? null}
+      hasAccount={!!(contact?.phone || contact?.email || who)}
+      email={contact?.email ?? who?.email ?? null}
       instagram={contact?.instagram ?? null}
       linkPhoto={linkPhoto}
       sheets={sheets}
@@ -84,7 +90,7 @@ export default async function MePage({ params, searchParams }: { params: Promise
       google={(await auth().catch(() => null))?.user?.email ?? null}
       landParty={creation.event !== "web" && creation.event !== "gift" && party.some((c) => c.orderId === orderId) ? orderId : null}
       shares={shares}
-      startStyle={sp.style ?? null}
+      startLook={wantedLook(sp)}
       myLink={myLink}
       gift={gift ? { from: gift.from, free: giftFree, sheetId: gift.sheetId ?? null, videoUrl: gift.videoUrl ?? null } : null}
     />

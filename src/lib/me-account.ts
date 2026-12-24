@@ -132,7 +132,12 @@ export async function joinPhoneAccount(orderId: string, phone: string): Promise<
   const sql = getDb();
   const [g] = await sql`SELECT id FROM event_guests WHERE phone = ${phone}`;
   if (!g) return null;
-  const guestId = String(g.id);
+  return joinAccount(orderId, String(g.id));
+}
+
+/** Put this link, and what was made on it, on an account. */
+async function joinAccount(orderId: string, guestId: string): Promise<string> {
+  const sql = getDb();
   const [c] = await sql`SELECT guest_id FROM guest_creations WHERE order_id = ${orderId}`;
   const was = (c?.guest_id as string) ?? null;
   await sql`UPDATE guest_creations SET guest_id = ${guestId} WHERE order_id = ${orderId}`;
@@ -144,6 +149,44 @@ export async function joinPhoneAccount(orderId: string, phone: string): Promise<
   }
   await adoptLink(orderId, guestId);
   return guestId;
+}
+
+/**
+ * A page that moved to another guest record (paying with an email that already has an account does that)
+ * brings along what was made on it. Also mends pages that moved before this did: only things whose own
+ * guest has no page left. Safe to run any time.
+ */
+export async function bringAlong(orderId: string, ownerId: string): Promise<void> {
+  await ensureAccountTables();
+  const sql = getDb();
+  const left = await sql`SELECT DISTINCT s.guest_id FROM (
+      SELECT guest_id FROM studio_sheets WHERE order_id = ${orderId} AND NOT bonus
+      UNION SELECT guest_id FROM studio_orders WHERE order_id = ${orderId}) s
+    WHERE s.guest_id <> ${ownerId} AND s.guest_id NOT LIKE 'order:%'
+      AND NOT EXISTS (SELECT 1 FROM guest_creations c WHERE c.guest_id = s.guest_id)`;
+  for (const { guest_id: was } of left) {
+    await sql`UPDATE studio_sheets SET guest_id = ${ownerId} WHERE guest_id = ${was} AND order_id = ${orderId} AND NOT bonus`;
+    await sql`UPDATE studio_orders SET guest_id = ${ownerId} WHERE guest_id = ${was} AND order_id = ${orderId}`;
+    await sql`UPDATE studio_styles SET owner_id = ${ownerId} WHERE owner_id = ${was}`;
+    await sql`INSERT INTO studio_guest_photos (guest_id, url, created_at) SELECT ${ownerId}, url, created_at FROM studio_guest_photos WHERE guest_id = ${was} ON CONFLICT DO NOTHING`;
+  }
+}
+
+/**
+ * Someone signed in (Google, or a link we emailed them) is on this page: it's theirs now. If their email
+ * already has an account from another page, this page joins it (saving the email here again would silently
+ * do nothing, and the page would keep asking who they are). A page that belongs to someone else stays theirs.
+ */
+export async function signInPage(orderId: string, who: { email: string; name: string | null }): Promise<void> {
+  await ensureAccountTables();
+  const sql = getDb();
+  const [cur] = await sql`SELECT g.id, g.email, g.phone FROM guest_creations c JOIN event_guests g ON g.id = c.guest_id WHERE c.order_id = ${orderId}`;
+  const email = who.email.trim().toLowerCase();
+  if (cur && (cur.phone || hasEmail(cur.email as string)) && String(cur.email).toLowerCase() !== email) return;
+  const [mine] = await sql`SELECT id, name FROM event_guests WHERE lower(email) = ${email} ORDER BY updated_at DESC LIMIT 1`;
+  if (!mine) return void (await saveContact(orderId, { name: who.name, email, phone: null, instagram: null, sms: false }));
+  if (cur?.id !== mine.id) await joinAccount(orderId, String(mine.id));
+  if (!mine.name && who.name) await sql`UPDATE event_guests SET name = ${who.name.slice(0, 40)}, updated_at = NOW() WHERE id = ${mine.id}`;
 }
 
 /** The newest link (order) of the account with this phone. */

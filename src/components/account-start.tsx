@@ -5,6 +5,7 @@ import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { LoaderCircle, LogOut, ShoppingBag } from "lucide-react";
 import { Create, CreateTile, EmptySpot, Panel, SLIDE, TabBar, TopBar, type View } from "@/components/sticker-home";
 import { post } from "@/lib/net";
+import { lookQuery, type Look } from "@/lib/looks";
 import { cn } from "@/lib/utils";
 
 const DISPLAY = "font-display font-extrabold";
@@ -15,7 +16,7 @@ const TABS: View[] = ["library", "create", "shop"];
  * on Create. The first photo makes their page (with this email) and carries on there, into the countdown.
  */
 /** Reduce Motion on: things simply appear */
-export default function AccountStart(p: { name: string | null; email: string; via: "google" | "email"; left: number }) {
+export default function AccountStart(p: { look?: Look | null; name: string | null; email: string; via: "google" | "email"; left: number }) {
   return (
     <MotionConfig reducedMotion="user">
       <AccountStartScreen {...p} />
@@ -23,7 +24,7 @@ export default function AccountStart(p: { name: string | null; email: string; vi
   );
 }
 
-function AccountStartScreen({ name, email, via, left }: { name: string | null; email: string; via: "google" | "email"; left: number }) {
+function AccountStartScreen({ look = null, name, email, via, left }: { look?: Look | null; name: string | null; email: string; via: "google" | "email"; left: number }) {
   const [view, setViewRaw] = useState<View>("create");
   const [dir, setDir] = useState(0);
   const viewRef = useRef(view);
@@ -38,14 +39,14 @@ function AccountStartScreen({ name, email, via, left }: { name: string | null; e
   const [err, setErr] = useState<string | null>(null);
   const first = name?.trim().split(/\s+/)[0] || null;
 
-  const start = async (photo: string, o: { style?: string }) => {
+  const start = async (photo: string, o: { style?: string; idea?: string }) => {
     setErr(null);
     setStarting(photo);
     try {
       const j = await post<{ k: string }>("/api/make", { photo }, { tries: 5, timeoutMs: 60_000 });
       // remember the new page on this phone, then carry on there (it opens on the countdown)
       await fetch("/api/me/remember", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k: j.k }) }).catch(() => {});
-      window.location.replace(`/me/${j.k}${o.style ? `?style=${encodeURIComponent(o.style)}` : ""}`);
+      window.location.replace(`/me/${j.k}${o.idea && look ? `?${lookQuery(look)}` : o.style ? `?style=${encodeURIComponent(o.style)}` : ""}`);
     } catch (e) {
       setErr((e as Error).message);
       setStarting(null);
@@ -63,7 +64,7 @@ function AccountStartScreen({ name, email, via, left }: { name: string | null; e
                 {first ? <>Hi <b className="text-ink">{first}</b>! </> : null}Snap a selfie to make your first sticker sheet.
               </p>
               {err && <p className="ms-oops mx-4 mt-2">{err}</p>}
-              <Create left={left} sheets={[]} styles={[]} busy={!!starting} onShot={(data, o) => void start(data, o)} onDesign={() => setOverlay("custom")} />
+              <Create want={look} left={left} sheets={[]} styles={[]} busy={!!starting} onShot={(data, o) => void start(data, o)} onDesign={() => setOverlay("custom")} />
             </>
           )}
           {view === "library" && (
@@ -106,7 +107,6 @@ function AccountStartScreen({ name, email, via, left }: { name: string | null; e
               <p><span className="text-ink-soft">Name</span> <b className="ml-1">{name || "—"}</b></p>
               <p className="truncate"><span className="text-ink-soft">Email</span> <b className="ml-1">{email}</b></p>
               <p className="truncate text-[13px] text-ok">{via === "google" ? "Signed in with Google" : "Logged in by email"}</p>
-              <p className="pt-1 text-[13px] text-ink-soft">{left} free {left === 1 ? "sheet" : "sheets"} to start · every order unlocks 5 more</p>
             </div>
             <button
               onClick={async () => {

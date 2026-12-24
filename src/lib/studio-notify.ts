@@ -1,3 +1,4 @@
+import { bringAlong } from "@/lib/me-account";
 import { getStripe } from "@/lib/stripe";
 import { claimStudioAlert, markStudioPaid } from "@/lib/studio";
 import { tellOwner } from "@/lib/owner-alert";
@@ -42,6 +43,8 @@ export async function confirmStudioOrder(sessionId: string, forOrder?: string): 
       const c = await getCreation(orderId).catch(() => null);
       const g = c?.guestId ? await getGuest(c.guestId).catch(() => null) : null;
       if (!g || !hasEmail(g.email)) await setGuestEmail(orderId, { email: paidEmail, name: ship?.name ?? undefined, marketing: false }).catch(() => {});
+      const now = (await getCreation(orderId).catch(() => null))?.guestId;
+      if (now && now !== c?.guestId) await bringAlong(orderId, now).catch((e) => console.error("[studio] bring sheets along", e));
     }
     const first = await claimStudioAlert(sessionId);
     if (first) {

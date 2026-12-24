@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth, signIn } from "@/lib/auth";
 import { meKey, orderFromKey } from "@/lib/me-link";
 import { getCreation } from "@/lib/guests";
-import { latestOrderForEmail, saveContact } from "@/lib/me-account";
+import { latestOrderForEmail, signInPage } from "@/lib/me-account";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
 
   const fromPage = orderFromKey(k);
   if (fromPage && (await getCreation(fromPage))) {
-    await saveContact(fromPage, { name, email, phone: null, instagram: null, sms: false }).catch((e) => console.error("[me/google] save", e));
+    await signInPage(fromPage, { name, email }).catch((e) => console.error("[me/google] save", e));
     const res = NextResponse.redirect(`${site}/me/${k}`);
     res.cookies.set("ms_me", String(k), COOKIE);
     return res;
