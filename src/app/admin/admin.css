@@ -1,0 +1,53 @@
+/* The owner admin's look: the MeSticker brand kit's "Fresh peel" (quiet everyday) mood.
+   Everything hangs off .ms-admin, so no other page changes. */
+@font-face { font-family: "Admin Baloo"; src: url("./fonts/baloo-2-800.woff2") format("woff2"); font-weight: 600 800; font-display: swap; }
+@font-face { font-family: "Admin Figtree"; src: url("./fonts/figtree-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Admin Figtree"; src: url("./fonts/figtree-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Admin Figtree"; src: url("./fonts/figtree-700.woff2") format("woff2"); font-weight: 600 800; font-display: swap; }
+
+.ms-admin {
+  --pop-pink: #d90f5b;
+  --bubble: #ff8fb9;
+  --blush: #ffdce8;
+  --liner: #fff1f6;
+  --paper: #fff;
+  --sunshine: #ffd21f;
+  --sky: #9bdcff;
+  --ink: #3a0a1e;
+  --ink-soft: #6b2a45;
+  --hairline: #f3bfd3;
+  --cut-line: #c2608a;
+  --status-ok: #005f8a;
+  --status-problem: #a83200;
+  --shadow-card: 0 0 0 1px #f6ccdc, 0 12px 26px rgba(150, 10, 70, 0.14);
+  --shadow-button: 0 0 0 1px #f3bfd3, 0 7px 0 -1px #f0b3cb, 0 14px 22px rgba(150, 10, 70, 0.22);
+  --shadow-pill: 0 0 0 1px var(--hairline), 0 4px 10px rgba(150, 10, 70, 0.1);
+  --font-display: "Admin Baloo", "Arial Rounded MT Bold", system-ui, sans-serif;
+  --font-body: "Admin Figtree", system-ui, sans-serif;
+  background: var(--liner);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+.ms-admin :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+/* the one main action on a screen */
+.ms-admin .ms-btn { min-height: 58px; border: 4px solid var(--paper); border-radius: 20px; background: var(--pop-pink); color: var(--paper); box-shadow: var(--shadow-button); font: 800 19px/1.1 var(--font-display); }
+.ms-admin .ms-btn::before { content: ""; position: absolute; left: 12px; top: 6px; width: 20px; height: 5px; border-radius: 9px; background: rgba(255, 255, 255, 0.75); transform: rotate(-6deg); }
+.ms-admin .ms-btn:active { transform: translateY(5px); }
+/* every other action */
+.ms-admin .ms-btn2 { min-height: 58px; border: 2px dashed var(--cut-line); border-radius: 20px; background: var(--paper); color: var(--ink); font: 800 19px/1.1 var(--font-display); }
+.ms-admin .ms-btn2:active { transform: translateY(2px); }
+.ms-admin .ms-stop { border-color: var(--status-problem); color: var(--status-problem); }
+.ms-admin .ms-pill { min-height: 44px; border-radius: 22px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-pill); font: 700 15px/1 var(--font-body); }
+.ms-admin .ms-pill:active { transform: translateY(1px); }
+.ms-admin :is(.ms-btn, .ms-btn2):disabled:not([aria-busy="true"]) { background: var(--blush); color: var(--ink-soft); box-shadow: none; }
+.ms-admin .ms-btn:disabled:not([aria-busy="true"])::before { display: none; }
+
+.ms-admin .ms-badge { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1.5px currentColor; font: 700 13px/1 var(--font-body); white-space: nowrap; }
+.ms-admin .ms-badge.ok { color: var(--status-ok); }
+.ms-admin .ms-badge.wait { background: var(--sunshine); color: var(--ink); }
+.ms-admin .ms-badge.problem { color: var(--status-problem); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-admin *, .ms-admin ::before { animation-duration: 0.01ms !important; transition: none !important; }
+}

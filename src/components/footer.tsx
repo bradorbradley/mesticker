@@ -4,8 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 export default function Footer() {
-  // the guest page is an app with its own tab bar: no site footer under it
-  if (usePathname()?.startsWith("/me/")) return null;
+  // the guest page and the owner's admin are apps with their own tab bar: no site footer under them
+  const path = usePathname();
+  if (path?.startsWith("/me/") || path === "/admin") return null;
   return (
     <footer className="mt-16 border-t border-border bg-background/50">
       <div className="mx-auto max-w-md px-6 py-8 flex flex-col gap-4 text-center">
