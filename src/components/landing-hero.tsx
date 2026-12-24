@@ -72,7 +72,7 @@ function LandingHeroScreen({ onStart }: LandingHeroProps) {
       <div className="flex flex-col px-5 pb-8 pt-3">
         <h1 className="font-display text-[38px] font-extrabold leading-none tracking-[-0.4px]">Turn yourself into a cartoon sticker</h1>
         <p className="mt-2 text-[17px] font-medium leading-snug text-ink-soft">
-          Turn your selfie into a cartoon sticker. <span className="font-bold text-ink">For real.</span> We print &amp; ship it to you.
+          Snap a selfie, get real stickers. We print &amp; ship it to you.
         </p>
 
         <LogoOnBullseye className="mx-auto my-5 w-[min(100%,340px,calc(100svh-374px))] min-w-[230px]" />

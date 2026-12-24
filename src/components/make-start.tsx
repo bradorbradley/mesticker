@@ -50,7 +50,7 @@ export default function MakeStart() {
   return (
     <main className="mx-auto flex h-[100svh] max-w-md flex-col px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 text-ink">
       <Link href="/" className="ms-focus -ml-1 self-start"><Wordmark /></Link>
-      <h1 className="mt-3 font-display text-[36px] font-extrabold leading-none tracking-[-0.4px]">Turn yourself into a sticker sheet</h1>
+      <h1 className="mt-3 font-display text-[36px] font-extrabold leading-none tracking-[-0.4px]">Turn yourself into a cartoon sticker</h1>
       <p className="mt-2 text-[16px] font-medium leading-snug text-ink-soft">Snap a selfie and watch 12 stickers of you appear. We print the sheet and mail it to you.</p>
       <div className="relative mt-4 flex max-h-[360px] min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[24px] bg-sky-brand p-4 shadow-card">
         {preview ? (
