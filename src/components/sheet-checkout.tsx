@@ -1,148 +1,185 @@
 "use client";
 
-import { useState } from "react";
-import { AddressElement, Elements, ExpressCheckoutElement, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe, type StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js";
-import { ChevronDown, LoaderCircle, Lock } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AddressElement, Elements, ExpressCheckoutElement, LinkAuthenticationElement, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
+import { loadStripe, type ConfirmPaymentData, type Stripe, type StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js";
+import { ChevronDown, CreditCard, LoaderCircle, Lock } from "lucide-react";
+import { post } from "@/lib/net";
 import { dollars } from "@/lib/studio-price";
 
 const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const stripePromise: Promise<Stripe | null> = key ? loadStripe(key) : Promise.resolve(null);
 
+export interface CartLine { sheet?: number; party?: string; qty: number }
+interface Props {
+  k: string;
+  /** what they're buying; the server prices it again when they pay */
+  cart: CartLine[];
+  amount: number;
+  sheets: number;
+  email: string | null;
+  onPaid: () => void;
+}
+
 /**
- * The guest page's checkout, in place: Apple Pay / Google Pay / Link first (one tap, address and
- * email from the wallet), card + shipping address underneath. Mailed free in the US.
+ * The guest page's checkout, in place. The Apple Pay / Link button is there straight away (no
+ * server call first): one tap, and the wallet gives the address and email. Card is the fallback.
+ * The PaymentIntent is only made once they've said yes (`/api/me/pay`), so changing how many
+ * sheets just updates the amount on the button. Apple Pay needs the domain registered in Stripe
+ * (Settings → Payment method domains; mesticker.fun is). Mailed free in the US.
  */
-export default function SheetCheckout(p: { k: string; clientSecret: string; paymentIntentId: string; amount: number; sheets: number; email: string | null; onPaid: () => void }) {
+export default function SheetCheckout(p: Props) {
+  const [card, setCard] = useState(false);
+  const [wallets, setWallets] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const shared = { ...p, busy, setBusy, setErr };
+
+  // a wallet button that's slow to report back must not leave them with nothing to pay with
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(t);
+  }, []);
+  const showCard = card || wallets === false || (slow && wallets === null);
+
+  // two Elements groups on purpose: an empty card form must never hold up a wallet payment
+  return (
+    <div>
+      {wallets !== false && (
+        <div className="relative min-h-[54px]">
+          <Group amount={p.amount}><Wallets {...shared} onReady={setWallets} /></Group>
+          {wallets === null && <div className="absolute inset-x-0 top-0 h-[54px] animate-pulse rounded-xl bg-[#F1ECF5]" />}
+        </div>
+      )}
+      {wallets && (
+        <button type="button" onClick={() => setCard((c) => !c)} className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 text-[14px] font-bold text-[#4A4560]" aria-expanded={card}>
+          <CreditCard size={16} /> Pay with card instead <ChevronDown size={16} className={card ? "rotate-180 transition-transform" : "transition-transform"} />
+        </button>
+      )}
+      {showCard && <Group amount={p.amount}><CardForm {...shared} /></Group>}
+      {busy && !showCard && <p className="mt-2 flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#6B6580]"><LoaderCircle className="animate-spin" size={14} /> Placing your order…</p>}
+      {err && <p role="alert" className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{err}</p>}
+      <p className="mt-2 flex items-center justify-center gap-1.5 text-[12px] text-[#6B6580]"><Lock size={12} /> Secure checkout by Stripe · free US shipping</p>
+    </div>
+  );
+}
+
+function Group({ amount, children }: { amount: number; children: React.ReactNode }) {
   return (
     <Elements
       stripe={stripePromise}
       options={{
-        clientSecret: p.clientSecret,
+        mode: "payment",
+        amount,
+        currency: "usd",
+        paymentMethodTypes: ["card", "link"], // must match /api/me/pay
         appearance: {
           theme: "stripe",
-          variables: { colorPrimary: "#C2185B", colorText: "#1E1B2E", borderRadius: "12px", fontFamily: "Nunito, system-ui, sans-serif" },
+          variables: { colorPrimary: "#C2185B", colorText: "#1E1B2E", borderRadius: "12px", fontFamily: "Nunito, system-ui, sans-serif", fontSizeBase: "16px" },
         },
         fonts: [{ cssSrc: "https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700&display=swap" }],
       }}
     >
-      <Inner {...p} />
+      {children}
     </Elements>
   );
 }
 
-function Inner({ k, paymentIntentId, amount, sheets, email: knownEmail, onPaid }: { k: string; paymentIntentId: string; amount: number; sheets: number; email: string | null; onPaid: () => void }) {
+interface Shared extends Props { busy: boolean; setBusy: (b: boolean) => void; setErr: (e: string | null) => void }
+
+/** They said yes: make the order, then charge it. */
+function usePay({ k, cart, amount, onPaid, busy, setBusy, setErr }: Shared) {
   const stripe = useStripe();
   const elements = useElements();
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [card, setCard] = useState(false);
-  const [wallets, setWallets] = useState<boolean | null>(null);
-  const [email, setEmail] = useState(knownEmail ?? "");
-  const returnUrl = () => `${window.location.origin}/me/${k}?paid=${paymentIntentId}`;
-
-  const done = async () => {
-    await fetch("/api/me/pay/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k, pi: paymentIntentId }) }).catch(() => {});
-    onPaid();
-  };
-
-  const onExpress = async (e: StripeExpressCheckoutElementConfirmEvent) => {
-    if (!stripe || !elements) return;
+  return async (extra: Partial<ConfirmPaymentData>) => {
+    if (!stripe || !elements || busy) throw new Error("busy");
     setBusy(true);
     setErr(null);
-    const a = e.shippingAddress?.address;
-    const { error, paymentIntent } = await stripe.confirmPayment({
-      elements,
-      redirect: "if_required",
-      confirmParams: {
-        return_url: returnUrl(),
-        ...(e.billingDetails?.email ? { receipt_email: e.billingDetails.email } : {}),
-        ...(a ? { shipping: { name: e.shippingAddress?.name || e.billingDetails?.name || "", address: { line1: a.line1 ?? "", line2: a.line2 ?? undefined, city: a.city ?? "", state: a.state ?? "", postal_code: a.postal_code ?? "", country: a.country ?? "US" } } } : {}),
-      },
-    });
-    if (error) {
-      setErr(error.message ?? "That didn't go through, try again");
+    try {
+      const sub = await elements.submit();
+      if (sub.error) throw new Error(sub.error.message ?? "Check your details");
+      const r = await post<{ clientSecret?: string; paymentIntentId: string; amount: number }>("/api/me/pay", { k, cart });
+      if (!r.clientSecret) throw new Error("Something changed in your bag. Reload the page and try again.");
+      // never charge anything but the price they were shown
+      if (r.amount !== amount) throw new Error("The price changed. Reload the page and try again.");
+      const { error, paymentIntent } = await stripe.confirmPayment({
+        elements,
+        clientSecret: r.clientSecret,
+        redirect: "if_required",
+        confirmParams: { return_url: `${window.location.origin}/me/${k}?paid=${r.paymentIntentId}`, ...extra },
+      });
+      if (error) throw new Error(error.message ?? "That didn't go through, try again");
+      if (paymentIntent?.status === "succeeded" || paymentIntent?.status === "processing") {
+        await fetch("/api/me/pay/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k, pi: r.paymentIntentId }) }).catch(() => {});
+        return onPaid();
+      }
+      throw new Error("That didn't go through, try again");
+    } catch (e) {
+      setErr((e as Error).message);
       setBusy(false);
-    } else if (paymentIntent?.status === "succeeded" || paymentIntent?.status === "processing") await done();
-    else setBusy(false);
-  };
-
-  const onCard = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!stripe || !elements) return;
-    setBusy(true);
-    setErr(null);
-    const sub = await elements.submit();
-    if (sub.error) {
-      setErr(sub.error.message ?? "Check your details");
-      return setBusy(false);
+      throw e;
     }
-    const addr = await elements.getElement(AddressElement)?.getValue();
-    const v = addr?.value;
-    const { error, paymentIntent } = await stripe.confirmPayment({
-      elements,
-      redirect: "if_required",
-      confirmParams: {
-        return_url: returnUrl(),
-        ...(email.trim() ? { receipt_email: email.trim() } : {}),
-        ...(v ? { shipping: { name: v.name, address: { ...v.address, line2: v.address.line2 ?? undefined } } } : {}),
-      },
-    });
-    if (error) {
-      setErr(error.message ?? "That didn't go through, try again");
-      setBusy(false);
-    } else if (paymentIntent?.status === "succeeded" || paymentIntent?.status === "processing") await done();
-    else setBusy(false);
+  };
+}
+
+function Wallets({ onReady, ...p }: Shared & { onReady: (any: boolean) => void }) {
+  const pay = usePay(p);
+  const onExpress = async (e: StripeExpressCheckoutElementConfirmEvent) => {
+    const a = e.shippingAddress?.address;
+    await pay({
+      ...(e.billingDetails?.email ? { receipt_email: e.billingDetails.email } : {}),
+      ...(a ? { shipping: { name: e.shippingAddress?.name || e.billingDetails?.name || "", address: { line1: a.line1 ?? "", line2: a.line2 ?? undefined, city: a.city ?? "", state: a.state ?? "", postal_code: a.postal_code ?? "", country: a.country ?? "US" } } } : {}),
+    }).catch(() => e.paymentFailed({ reason: "fail" }));
   };
 
   return (
-    <div>
-      <div className="min-h-[52px]">
-        <ExpressCheckoutElement
-          onConfirm={onExpress}
-          onClick={({ resolve }) =>
-            resolve({
-              emailRequired: true,
-              shippingAddressRequired: true,
-              allowedShippingCountries: ["US"],
-              shippingRates: [{ id: "free", amount: 0, displayName: "Free US shipping", deliveryEstimate: { minimum: { unit: "business_day", value: 3 }, maximum: { unit: "business_day", value: 7 } } }],
-              lineItems: [{ name: `${sheets} sticker sheet${sheets === 1 ? "" : "s"}`, amount }],
-            })
-          }
-          onReady={({ availablePaymentMethods }) => {
-            const any = !!availablePaymentMethods && Object.values(availablePaymentMethods).some(Boolean);
-            setWallets(any);
-            if (!any) setCard(true);
-          }}
-          options={{ buttonType: { applePay: "buy", googlePay: "buy" }, buttonHeight: 52, paymentMethods: { applePay: "auto", googlePay: "auto", link: "auto", amazonPay: "never", paypal: "never" } }}
-        />
-        {wallets === null && <div className="h-[52px] animate-pulse rounded-xl bg-[#F1ECF5]" />}
-      </div>
+    <ExpressCheckoutElement
+      onConfirm={onExpress}
+      onClick={({ resolve }) =>
+        resolve({
+          emailRequired: true,
+          shippingAddressRequired: true,
+          allowedShippingCountries: ["US"],
+          shippingRates: [{ id: "free", amount: 0, displayName: "Free US shipping", deliveryEstimate: { minimum: { unit: "business_day", value: 3 }, maximum: { unit: "business_day", value: 7 } } }],
+          lineItems: [{ name: `${p.sheets} sticker sheet${p.sheets === 1 ? "" : "s"}`, amount: p.amount }],
+        })
+      }
+      onReady={({ availablePaymentMethods }) => {
+        const any = !!availablePaymentMethods && Object.values(availablePaymentMethods).some(Boolean);
+        onReady(any);
+      }}
+      onLoadError={() => onReady(false)}
+      options={{ buttonType: { applePay: "buy", googlePay: "buy" }, buttonHeight: 54, layout: { maxColumns: 1, maxRows: 2, overflow: "auto" }, paymentMethodOrder: ["apple_pay", "google_pay", "link"], paymentMethods: { applePay: "always", googlePay: "always", link: "auto", amazonPay: "never", paypal: "never" } }}
+    />
+  );
+}
 
-      {wallets && (
-        <button type="button" onClick={() => setCard((c) => !c)} className="mt-3 flex w-full items-center justify-center gap-1.5 text-[14px] font-bold text-[#4A4560]" aria-expanded={card}>
-          Or pay with card <ChevronDown size={16} className={card ? "rotate-180 transition-transform" : "transition-transform"} />
-        </button>
-      )}
+function CardForm(p: Shared) {
+  const { amount, busy, email: knownEmail } = p;
+  const stripe = useStripe();
+  const elements = useElements();
+  const pay = usePay(p);
+  const [email, setEmail] = useState(knownEmail ?? "");
+  const onCard = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const addr = await elements?.getElement(AddressElement)?.getValue();
+    const v = addr?.value;
+    await pay({
+      ...(email.trim() ? { receipt_email: email.trim() } : {}),
+      ...(v ? { shipping: { name: v.name, address: { ...v.address, line2: v.address.line2 ?? undefined } } } : {}),
+    }).catch(() => {});
+  };
 
-      {card && (
-        <form onSubmit={onCard} className="mt-3 space-y-3">
-          {!knownEmail && (
-            <label className="block text-[13px] font-bold text-[#1E1B2E]">
-              Email for your receipt
-              <input type="email" required autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" className="mt-1 h-11 w-full rounded-xl border border-[#E0DAE6] bg-white px-3 text-[16px] outline-none focus:border-[#C2185B]" />
-            </label>
-          )}
-          <AddressElement options={{ mode: "shipping", allowedCountries: ["US"] }} />
-          <PaymentElement options={{ layout: "tabs", wallets: { applePay: "never", googlePay: "never" } }} />
-          <button type="submit" disabled={busy || !stripe} className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1E1B2E] text-[17px] font-bold text-white disabled:opacity-60">
-            {busy ? <LoaderCircle className="animate-spin" size={20} /> : <Lock size={17} />} Pay {dollars(amount)}
-          </button>
-        </form>
-      )}
-      {busy && !card && <p className="mt-2 flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#6B6580]"><LoaderCircle className="animate-spin" size={14} /> Placing your order…</p>}
-      {err && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{err}</p>}
-      <p className="mt-3 flex items-center justify-center gap-1.5 text-[12px] text-[#6B6580]"><Lock size={12} /> Secure checkout by Stripe · free US shipping</p>
-    </div>
+  return (
+    <form onSubmit={onCard} className="mt-2 space-y-3">
+      {/* the email fills in everything else for anyone who has used Link before */}
+      <LinkAuthenticationElement options={knownEmail ? { defaultValues: { email: knownEmail } } : undefined} onChange={(e) => setEmail(e.value.email)} />
+      <AddressElement options={{ mode: "shipping", allowedCountries: ["US"] }} />
+      <PaymentElement options={{ layout: "tabs", wallets: { applePay: "never", googlePay: "never" } }} />
+      <button type="submit" disabled={busy || !stripe} className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white disabled:opacity-60">
+        {busy ? <LoaderCircle className="animate-spin" size={20} /> : <Lock size={17} />} Pay {dollars(amount)}
+      </button>
+    </form>
   );
 }

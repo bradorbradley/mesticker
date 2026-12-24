@@ -74,7 +74,6 @@ export type View = "library" | "sheet" | "create" | "shop" | "thanks";
 const TABS: View[] = ["library", "sheet", "create", "shop"];
 /** what a sheet is called in the phone's history: all its versions share one key */
 const keyOfSheet = (x: HomeSheet) => `s${x.groupId ?? x.id}`;
-interface Pay { clientSecret: string; paymentIntentId: string; amount: number; sheets: number }
 /** one sheet in the bag */
 interface BagLine { key: string; sheet?: number; party?: string; qty: number; label: string; preview: string | null }
 const bagQty = (b: BagLine[]) => b.reduce((n, l) => n + l.qty, 0);
@@ -187,10 +186,10 @@ export default function StickerHome(p: Props) {
   const [fresh, setFresh] = useState<number | null>(null); // the sheet just made: the big reveal plays for it
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<null | "contact" | "photo" | "zoom" | "video" | "limit" | "profile">(null);
-  const [pay, setPay] = useState<Pay | null>(null);
+  // "Buy now" on a sheet: just that sheet, paid for right here (the bag has its own checkout in Shop)
+  const [pay, setPay] = useState<BagLine | null>(null);
   // the bag: several sheets (any mix, any quantities) in one checkout, kept on this phone
   const [bag, setBag] = useState<BagLine[]>([]);
-  const payCart = useRef<{ sheet?: number; party?: string; qty: number }[] | null>(null);
   useEffect(() => {
     try {
       const raw = localStorage.getItem(`ms-bag-${p.k}`);
@@ -214,8 +213,7 @@ export default function StickerHome(p: Props) {
   // "Send to Diane": the panel, and the links already made
   const [sharing, setSharing] = useState<{ sheet: HomeSheet; name: string; made: ShareInfo | null; busy: boolean; copied: boolean } | null>(null);
   const [shares, setShares] = useState<ShareInfo[]>(p.shares ?? []);
-  const pendingBuy = useRef<BagLine[] | null>(null);
-  const paidBag = useRef(false);
+  const pendingBuy = useRef<BagLine | null>(null);
   const pending = useRef<MakeOpts | null>(null);
   const lastMake = useRef<MakeOpts | null>(null);
   const titleRef = useRef(name);
@@ -638,21 +636,12 @@ export default function StickerHome(p: Props) {
   };
 
   /** the sheet on screen as a bag line */
+  const bagCount = (l: BagLine | null) => (l ? bag.find((x) => x.key === l.key)?.qty ?? 0 : 0);
   const curLine = (): BagLine | null =>
     cur?.sheetUrl ? { key: `s${cur.id}`, sheet: cur.id, qty, label: cur.label ?? styleById(cur.look)?.name ?? "Sheet", preview: cur.sheetUrl }
     : curParty ? { key: `p${curParty.orderId}`, party: curParty.orderId, qty, label: curParty.event, preview: curParty.url } : null;
 
-  /** Order this sheet: into the bag (this many), then to Shop to pay */
-  const orderThis = () => {
-    const l = curLine();
-    if (!l) return;
-    setBag((b) => (b.some((x) => x.key === l.key) ? b.map((x) => (x.key === l.key ? { ...x, qty: l.qty } : x)) : [...b, l]));
-    setQty(1);
-    setView("shop");
-  };
-
-  const addToBag = () => {
-    const l = curLine();
+  const addToBag = (l: BagLine | null) => {
     if (!l) return;
     setBag((b) => {
       const had = b.find((x) => x.key === l.key);
@@ -663,42 +652,64 @@ export default function StickerHome(p: Props) {
     setTimeout(() => setAdded(false), 2600);
   };
 
-  /** Pay for these sheets (the one on screen, or the whole bag). */
-  const buy = async (lines?: BagLine[], skipInfo = false) => {
-    const list = lines ?? (curLine() ? [curLine()!] : []);
-    if (!list.length) return;
-    payCart.current = list.map((l) => (l.sheet ? { sheet: l.sheet, qty: l.qty } : { party: l.party!, qty: l.qty }));
-    if (!skipInfo && (!accountRef.current || !first(titleRef.current))) {
-      pendingBuy.current = list;
+  const toCart = (list: BagLine[]) => list.map((l) => (l.sheet ? { sheet: l.sheet, qty: l.qty } : { party: l.party!, qty: l.qty }));
+  /** a gift page's free sheet goes through Stripe's own page, which applies its code */
+  const giftPays = !!p.gift?.free;
+  /** sheets of theirs with no name on top yet */
+  const nameless = (list: BagLine[]) => list.flatMap((l) => sheets.filter((x) => x.id === l.sheet && x.theme && !x.projectId && !x.title));
+
+  /** Buy this sheet now. The email and address come with the payment, so nothing is asked before it. */
+  const buyNow = async (l: BagLine | null, skipInfo = false) => {
+    if (!l) return;
+    setError(null);
+    const t = first(titleRef.current);
+    const todo = nameless([l]);
+    if (todo.length && !t && !skipInfo) {
+      pendingBuy.current = l;
       return setNeedInfo(true);
     }
+    if (!giftPays) setPay(l);
     setBuying(true);
-    setError(null);
     try {
       // a sheet with no name on it yet gets theirs before they pay for it
-      const t = first(titleRef.current);
-      for (const l of list) {
-        const s0 = l.sheet ? sheets.find((x) => x.id === l.sheet) : null;
-        if (s0?.theme && !s0.projectId && t && !s0.title) {
-          const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: s0.id, title: t });
-          if (r.sheetUrl) upsert({ ...s0, sheetUrl: r.sheetUrl, title: r.title ?? t });
-        }
+      for (const s0 of t ? todo : []) {
+        const r = await post<{ sheetUrl: string; title: string | null }>("/api/me/finish", { k: p.k, sheet: s0.id, title: t });
+        if (r.sheetUrl) upsert({ ...s0, sheetUrl: r.sheetUrl, title: r.title ?? t });
       }
-      const cart = payCart.current;
-      const r = await post<Pay & { checkout?: boolean }>("/api/me/pay", { k: p.k, cart });
-      if (r.checkout) {
-        // a gift's free sheet: Stripe Checkout applies its code
-        const c = await post<{ url: string }>("/api/me/order", { k: p.k, cart });
-        window.location.href = c.url;
-        return;
-      }
-      paidBag.current = !!lines;
-      setPay(r);
+      if (giftPays) await orderGift([l]);
     } catch (e) {
+      setPay(null);
       setError((e as Error).message);
     } finally {
       setBuying(false);
     }
+  };
+  const orderGift = async (list: BagLine[]) => {
+    const c = await post<{ url: string }>("/api/me/order", { k: p.k, cart: toCart(list) });
+    window.location.href = c.url;
+  };
+  const giftBag = async () => {
+    setBuying(true);
+    setError(null);
+    await orderGift(bag).catch((e) => setError((e as Error).message));
+    setBuying(false);
+  };
+  const paidFor = (whole: boolean) => {
+    if (whole) setBag([]);
+    setPay(null);
+    setAccount(true);
+    accountRef.current = true;
+    setView("thanks");
+    window.scrollTo({ top: 0 });
+  };
+  /** every sheet of theirs, as a bag line of one */
+  const lineOf = (c: NonNullable<Current>): BagLine | null => {
+    if (c.kind === "party") {
+      const x = partyList.find((y) => y.orderId === c.orderId);
+      return x ? { key: `p${x.orderId}`, party: x.orderId, qty: 1, label: x.event, preview: x.url } : null;
+    }
+    const x = sheets.find((y) => y.id === c.id);
+    return x?.sheetUrl ? { key: `s${x.id}`, sheet: x.id, qty: 1, label: x.label ?? styleById(x.look)?.name ?? "Sheet", preview: x.sheetUrl } : null;
   };
 
   const onContactSaved = (nm: string | null) => {
@@ -846,6 +857,8 @@ export default function StickerHome(p: Props) {
               account={account}
               onEdit={(t) => { setEditing(t); setEditLabel(t.label); }}
               onOpen={openSheet}
+              inBag={(c) => bagCount(lineOf(c))}
+              onBag={(c) => addToBag(lineOf(c))}
               onNew={() => setView("create")}
               onAccount={() => setOverlay("contact")}
             />
@@ -957,6 +970,9 @@ export default function StickerHome(p: Props) {
           ))}
           </SwipeArea>
 
+          {/* buying is one tap away at every point: under the cartoon, and again under the sheet */}
+          {image && !building && <BuyRow className="mt-4" free={freeGift} inBag={bagCount(curLine())} busy={buying} onBuy={() => buyNow(curLine())} onBag={() => addToBag(curLine())} />}
+
           {/* the whole sheet below it */}
           <section ref={sheetRef} className="scroll-mt-[64px] pt-4" aria-label="Your sticker sheet">
             {building ? (
@@ -979,23 +995,13 @@ export default function StickerHome(p: Props) {
             ) : null}
           </section>
 
-          {/* buying lives in Shop: one button here drops this sheet in the bag */}
-          {(image || building) && (() => {
-            const l = curLine();
-            const inBag = !!l && bag.some((x) => x.key === l.key);
-            return (
-              <div className="mx-auto mt-3 max-w-[360px]">
-                <button
-                  onClick={() => (freeGift && !inBag ? orderThis() : addToBag())}
-                  disabled={!image}
-                  className={cn("flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-bold shadow-[0_8px_20px_rgba(194,24,91,0.28)] transition-colors disabled:opacity-60 disabled:shadow-none", inBag ? "bg-[#1E1B2E] text-white" : "bg-[#C2185B] text-white")}
-                >
-                  {!image ? <><LoaderCircle className="animate-spin" size={18} /> Drawing…</> : inBag ? <><Check size={19} /> In bag · Add another</> : <><ShoppingBag size={19} /> {freeGift ? "Get it free" : `Add to bag · ${dollars(sheetTotal(1))}`}</>}
-                </button>
-                <p className="mt-1.5 text-center text-[12px] font-semibold text-[#2E7D4F]">2 for {dollars(sheetTotal(2))} · 3 for {dollars(sheetTotal(3))} · mix any sheets</p>
-              </div>
-            );
-          })()}
+          {image && !building && (
+            <>
+              <BuyRow className="mt-3" free={freeGift} inBag={bagCount(curLine())} busy={buying} onBuy={() => buyNow(curLine())} onBag={() => addToBag(curLine())} />
+              <p className="mt-1.5 text-center text-[12px] font-semibold text-[#2E7D4F]">2 for {dollars(sheetTotal(2))} · 3 for {dollars(sheetTotal(3))} · mix any sheets</p>
+              {error && !pay && !needInfo && <p role="alert" className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
+            </>
+          )}
 
           {/* change it: type (or say) what should change; a new draft appears in the carousel */}
           {cur?.sheetUrl && !building && <EditBox k={p.k} busy={editBusy} note={editNote} onSubmit={submitEdit} />}
@@ -1010,8 +1016,8 @@ export default function StickerHome(p: Props) {
                 <div className="mt-6 rounded-[24px] bg-white p-6 text-center shadow-sm ring-1 ring-black/5">
                   <ShoppingBag className="mx-auto text-[#C2185B]" size={34} />
                   <p className="mt-2 text-[16px] font-bold">Your bag is empty</p>
-                  <p className="text-[14px] text-[#6B6580]">{items.length ? "Open a sheet in your Library and tap Add to bag." : "Make a sheet to order it."}</p>
-                  <button onClick={() => setView(items.length ? "library" : "create")} className="mt-4 h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">{items.length ? "Go to Library" : "Go to Create"}</button>
+                  <p className="text-[14px] text-[#6B6580]">{items.length ? "Pick one of your sheets below." : "Make a sheet to order it."}</p>
+                  {!items.length && <button onClick={() => setView("create")} className="mt-4 h-12 rounded-2xl bg-[#C2185B] px-6 font-bold text-white">Go to Create</button>}
                 </div>
               ) : (
                 <div className="mt-4 rounded-[24px] bg-white p-4 shadow-sm ring-1 ring-black/5">
@@ -1031,21 +1037,42 @@ export default function StickerHome(p: Props) {
                     </div>
                     <div className={cn(FREDOKA, "text-[28px] font-bold leading-none")}>{dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}</div>
                   </div>
-                  {bagQty(bag) < 3 && (
-                    <button onClick={() => setView("library")} className="mt-3 w-full rounded-2xl bg-[#E7F6EC] px-3 py-2.5 text-left text-[13px] font-semibold text-[#2E7D4F]">
-                      Add 1 more sheet: {bagQty(bag) + 1} for {dollars(sheetTotal(bagQty(bag) + 1))} (save {dollars((bagQty(bag) + 1) * sheetTotal(1) - sheetTotal(bagQty(bag) + 1))}) →
-                    </button>
-                  )}
                   {bagQty(bag) > MAX_SHEETS && <p className="mt-1 text-[12px] text-[#A3124B]">Up to {MAX_SHEETS} sheets per order.</p>}
-                  <button onClick={() => buy(bag)} disabled={buying || bagQty(bag) > MAX_SHEETS} className="mt-3 flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white disabled:opacity-60">
-                    {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Pay · {dollars(sheetTotal(Math.min(MAX_SHEETS, bagQty(bag))))}
-                  </button>
-                  <p className="mt-1.5 text-center text-[12px] text-[#6B6580]">Apple Pay, Google Pay or card · free US shipping</p>
+                  <div className="mt-3">
+                    {giftPays ? (
+                      <button onClick={giftBag} disabled={buying || bagQty(bag) > MAX_SHEETS} className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white disabled:opacity-60">
+                        {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Check out
+                      </button>
+                    ) : bagQty(bag) <= MAX_SHEETS ? (
+                      <SheetCheckout k={p.k} cart={toCart(bag)} amount={sheetTotal(bagQty(bag))} sheets={bagQty(bag)} email={p.email} onPaid={() => paidFor(true)} />
+                    ) : null}
+                  </div>
                   {error && !needInfo && !pay && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
                 </div>
               )}
-              <button onClick={() => setView(items.length ? "library" : "create")} className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-[#E2DCEB] bg-white text-[15px] font-bold">
-                <Plus size={17} /> Add another sheet
+              {/* their other sheets: one tap adds each, without leaving */}
+              {(() => {
+                const more = items.map((x) => lineOf(x.c)).filter((l): l is BagLine => !!l && !bag.some((b) => b.key === l.key)).slice(0, 12);
+                const n = bagQty(bag);
+                if (!more.length || n >= MAX_SHEETS) return null;
+                return (
+                  <section className="mt-5">
+                    <h2 className={cn(FREDOKA, "text-[18px] font-semibold")}>{n ? "Add another" : "Tap to add"}</h2>
+                    {n > 0 && n < 3 && <p className="text-[13px] font-semibold text-[#2E7D4F]">{n + 1} sheets for {dollars(sheetTotal(n + 1))}{(n + 1) * sheetTotal(1) > sheetTotal(n + 1) ? ` (save ${dollars((n + 1) * sheetTotal(1) - sheetTotal(n + 1))})` : ""}</p>}
+                    <div className="-mx-4 mt-2 flex gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">
+                      {more.map((l) => (
+                        <button key={l.key} onClick={() => addToBag(l)} aria-label={`Add ${l.label} to the bag`} className="relative w-[92px] shrink-0 text-left">
+                          <SmartImage src={l.preview!} w={320} lazy className="aspect-[1170/2010] w-full rounded-lg bg-white shadow-sm ring-1 ring-black/5" />
+                          <span className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-[#C2185B] text-white shadow"><Plus size={18} strokeWidth={2.8} /></span>
+                          <span className="mt-1 block truncate text-[12px] font-bold">{l.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })()}
+              <button onClick={() => setView("create")} className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-[#E2DCEB] bg-white text-[15px] font-bold">
+                <Plus size={17} /> Make a new sheet
               </button>
             </main>
           )}
@@ -1054,7 +1081,7 @@ export default function StickerHome(p: Props) {
 
       {/* added: a little note above the tabs that points at Shop */}
       <AnimatePresence>
-        {added && view === "sheet" && (
+        {added && (view === "sheet" || view === "library") && (
           <motion.button
             initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }}
             onClick={() => setView("shop")}
@@ -1124,18 +1151,31 @@ export default function StickerHome(p: Props) {
       </AnimatePresence>
       <AnimatePresence>
         {(needInfo || pay) && (
-          <Panel onClose={() => { setNeedInfo(false); setPay(null); }} title={pay ? (pay.sheets === 1 ? "Pay for your sheet" : `Pay for ${pay.sheets} sheets`) : "Who's it for?"}>
+          <Panel onClose={() => { setNeedInfo(false); setPay(null); setError(null); }} title={pay ? "Buy now" : "Who's it for?"}>
             {!pay && needInfo && (
               <>
-                <p className="text-[14px] text-[#4A4560]">Your name goes on top of the sheet{account ? "." : ", and we'll email your order updates."}</p>
-                {account ? (
-                  <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; setName(nm); setNeedInfo(false); buy(pendingBuy.current ?? undefined, true); }} />
+                <p className="text-[14px] text-[#4A4560]">The name goes on top of the sheet.</p>
+                <NameOnly name={name} setName={setName} onDone={(nm) => { titleRef.current = nm; setName(nm); setNeedInfo(false); buyNow(pendingBuy.current, true); }} />
+              </>
+            )}
+            {pay && (
+              <>
+                <div className="mb-3 flex items-center gap-3">
+                  {pay.preview && <SmartImage src={(pay.sheet && sheets.find((x) => x.id === pay.sheet)?.sheetUrl) || pay.preview} w={320} className="h-[86px] w-[50px] shrink-0 rounded-md bg-white shadow-sm ring-1 ring-black/5" />}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[15px] font-bold">{pay.label}</p>
+                    <p className={cn(FREDOKA, "text-[24px] font-bold leading-tight")}>{dollars(sheetTotal(pay.qty))}</p>
+                    {pay.qty < 3 && <p className="text-[12px] font-semibold text-[#2E7D4F]">{pay.qty + 1} for {dollars(sheetTotal(pay.qty + 1))}</p>}
+                  </div>
+                  <Stepper small value={pay.qty} onChange={(n) => setPay({ ...pay, qty: Math.max(1, Math.min(MAX_SHEETS, n)) })} />
+                </div>
+                {buying ? (
+                  <p className="flex h-[54px] items-center justify-center gap-2 text-[14px] font-bold text-[#6B6580]"><LoaderCircle className="animate-spin" size={18} /> Putting your name on it…</p>
                 ) : (
-                  <ContactForm k={p.k} name={name} setName={setName} cta="Continue to payment" onSaved={(nm) => { onContactSaved(nm); setNeedInfo(false); buy(pendingBuy.current ?? undefined, true); }} />
+                  <SheetCheckout k={p.k} cart={toCart([pay])} amount={sheetTotal(pay.qty)} sheets={pay.qty} email={p.email} onPaid={() => paidFor(false)} />
                 )}
               </>
             )}
-            {pay && <SheetCheckout k={p.k} {...pay} email={p.email} onPaid={() => { setPay(null); if (paidBag.current) setBag([]); setView("thanks"); }} />}
             {error && <p className="mt-2 rounded-xl bg-[#FDE8EF] px-3 py-2 text-center text-[13px] font-semibold text-[#A3124B]">{error}</p>}
           </Panel>
         )}
@@ -1720,6 +1760,20 @@ function SheetBuilding({ sheet, name, phase, error, weak, onRetry }: { sheet: Ho
 
 // ---------------------------------------------------------------- order bits
 
+/** Buy now (pays right here) or drop it in the bag. */
+function BuyRow({ free, inBag, busy, onBuy, onBag, className }: { free: boolean; inBag: number; busy: boolean; onBuy: () => void; onBag: () => void; className?: string }) {
+  return (
+    <div className={cn("mx-auto flex max-w-[360px] gap-2.5", className)}>
+      <button onClick={onBuy} disabled={busy} className="flex h-[54px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C2185B] text-[17px] font-bold text-white shadow-[0_8px_20px_rgba(194,24,91,0.28)] active:scale-[0.98] disabled:opacity-60">
+        {busy ? <LoaderCircle className="animate-spin" size={19} /> : <Zap size={18} fill="white" />} {free ? "Get it free" : `Buy now · ${dollars(sheetTotal(1))}`}
+      </button>
+      <button onClick={onBag} className="flex h-[54px] items-center justify-center gap-1.5 rounded-2xl border-2 border-[#1E1B2E] bg-white px-4 text-[15px] font-bold text-[#1E1B2E] active:scale-[0.98]">
+        {inBag ? <><Check size={17} /> In bag ({inBag})</> : <><ShoppingBag size={17} /> Add to bag</>}
+      </button>
+    </div>
+  );
+}
+
 function Stepper({ value, onChange, small }: { value: number; onChange: (n: number) => void; small?: boolean }) {
   const b = small ? "h-9 w-9" : "h-11 w-11";
   return (
@@ -1911,7 +1965,8 @@ function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data
 
 /** Library: their original photos, one per sheet; tap one to see the reveal and the sheet, ready to buy. */
 type EditTarget = { kind: "sheet" | "party"; id: string; label: string; mode: "menu" | "rename" | "delete" };
-function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdit }: {
+function Library({ sheets, party, left, account, inBag, onBag, onOpen, onNew, onAccount, onEdit }: {
+  inBag: (c: NonNullable<Current>) => number; onBag: (c: NonNullable<Current>) => void;
   sheets: HomeSheet[]; party: PartySheetCard[]; left: number; account: boolean;
   onOpen: (c: NonNullable<Current>) => void; onNew: () => void; onAccount: () => void; onEdit: (t: EditTarget) => void;
 }) {
@@ -1942,6 +1997,9 @@ function Library({ sheets, party, left, account, onOpen, onNew, onAccount, onEdi
             {x.sheet && <span className="absolute bottom-9 right-2 block w-[30%] rotate-3"><SmartImage src={x.sheet} w={320} lazy={i > 5} className="aspect-[1170/2010] w-full rounded-md bg-white shadow-md ring-2 ring-white" /></span>}
             <span className="flex items-center gap-1.5 truncate px-2.5 py-2 pr-9 text-[13px] font-bold"><span className="truncate">{x.label}</span></span>
             {x.printed > 0 && <span className="absolute left-2 top-2 flex"><PrintedBadge n={x.printed} /></span>}
+          </button>
+          <button onClick={() => onBag(x.c)} aria-label={`Add ${x.label} to the bag`} className={cn("absolute right-2 top-2 flex h-9 min-w-9 items-center justify-center gap-1 rounded-full px-2 text-[13px] font-bold shadow-md", inBag(x.c) ? "bg-[#1E1B2E] text-white" : "bg-white text-[#C2185B] ring-1 ring-black/5")}>
+            {inBag(x.c) ? <><Check size={15} /> {inBag(x.c)}</> : <ShoppingBag size={17} />}
           </button>
           <button onClick={() => onEdit({ ...x.edit, label: x.label, mode: "menu" })} aria-label={`Rename or delete ${x.label}`} className="absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full text-[#6B6580] active:bg-[#F4F2F7]">
             <MoreHorizontal size={18} />
