@@ -1,22 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { inBoothApp, isKiosk } from "@/lib/booth-screen";
 
 /**
  * Only on the booth's own screen (opened with ?kiosk=1 by the print station's launcher):
  * - a small "back in a minute" while the unattended print station needs its owner. It never blocks
  *   the booth: photos and orders go on, and print when the printer is back.
- * - hold the top left corner for 3 seconds: the owner's print station page on this computer.
+ * - hold the top left corner for 3 seconds: the owner's print station page on this computer
+ *   (inside the Booth app, the app itself listens for that hold and asks for the PIN).
  */
 export default function KioskHelper() {
   const [on, setOn] = useState(false);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    try {
-      if (new URLSearchParams(window.location.search).get("kiosk") === "1") sessionStorage.setItem("mesticker-kiosk", "1");
-      setOn(sessionStorage.getItem("mesticker-kiosk") === "1");
-    } catch {}
+    setOn(isKiosk());
   }, []);
 
   useEffect(() => {
@@ -33,7 +32,7 @@ export default function KioskHelper() {
     let hold: ReturnType<typeof setTimeout> | undefined;
     const drop = () => clearTimeout(hold);
     const down = (e: PointerEvent) => {
-      if (e.clientX < 70 && e.clientY < 70) hold = setTimeout(() => window.location.assign("http://127.0.0.1:4747/"), 3000);
+      if (!inBoothApp() && e.clientX < 70 && e.clientY < 70) hold = setTimeout(() => window.location.assign("http://127.0.0.1:4747/"), 3000);
     };
     window.addEventListener("pointerdown", down);
     window.addEventListener("pointerup", drop);

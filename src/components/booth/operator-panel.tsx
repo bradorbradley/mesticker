@@ -40,6 +40,7 @@ export interface GenStats {
 
 /** Hidden staff panel — opened by holding the MeSticker logo for 2 seconds. */
 export default function OperatorPanel({
+  locked = false,
   settings,
   update,
   lastGen,
@@ -50,6 +51,8 @@ export default function OperatorPanel({
   onReset,
   onClose,
 }: {
+  /** in the Booth app: payment and paper live in the app's own admin */
+  locked?: boolean;
   settings: BoothSettings;
   update: (patch: Partial<BoothSettings>) => void;
   lastGen: GenStats | null;
@@ -81,6 +84,7 @@ export default function OperatorPanel({
           </button>
         </div>
 
+        {!locked && (<>
         <div className={row}>
           <div>
             <div className="text-xl font-semibold">Sticker sheets left</div>
@@ -112,6 +116,7 @@ export default function OperatorPanel({
             {settings.freeMode ? "On" : "Off"}
           </button>
         </div>
+        </>)}
 
         <div className={row}>
           <div className="text-xl font-semibold">Prints today</div>
@@ -182,9 +187,11 @@ export default function OperatorPanel({
           <button className={small} disabled={!canReprint} onClick={onReprint}>
             Open the Liene kit again
           </button>
-          <button className={small} disabled={!canMarkPaid} onClick={onMarkPaid}>
-            Mark as paid (cash)
-          </button>
+          {!locked && (
+            <button className={small} disabled={!canMarkPaid} onClick={onMarkPaid}>
+              Mark as paid (cash)
+            </button>
+          )}
           <button className={small} onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}>
             Fullscreen
           </button>

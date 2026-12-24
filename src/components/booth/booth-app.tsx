@@ -1,5 +1,6 @@
 "use client";
 
+import { inBoothApp, STAFF_EVENT } from "@/lib/booth-screen";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import QRCode from "qrcode";
@@ -343,6 +344,16 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   const [digitalUrl, setDigitalUrl] = useState<string | null>(null);
   const [settings, setSettings] = useState<BoothSettings | null>(null);
   const [operatorOpen, setOperatorOpen] = useState(false);
+  // in the Booth app: no staff panel by holding the logo (the app asks for the owner's PIN first), and
+  // "free" comes only from the owner's switch on the server, never from this page's own settings
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    if (!inBoothApp()) return;
+    setLocked(true);
+    const open = () => setOperatorOpen(true);
+    window.addEventListener(STAFF_EVENT, open);
+    return () => window.removeEventListener(STAFF_EVENT, open);
+  }, []);
   const [paid, setPaid] = useState(false);
   // Sticker is done but the guest is mid-game: the "It's ready!" takeover plays first.
   const [stickerReady, setStickerReady] = useState(false);
@@ -766,7 +777,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
       clearInterval(t);
     };
   }, []);
-  const freeMode = !!event?.free || eventFree || (settings?.freeMode ?? BOOTH_FREE_MODE);
+  const freeMode = !!event?.free || eventFree || (locked ? BOOTH_FREE_MODE : (settings?.freeMode ?? BOOTH_FREE_MODE));
 
   // ---- "Take from mobile": the guest's phone takes the photo, then either device picks sheets / pays.
   // This laptop stays the brain (it makes the stickers and sends the print order); the phone
@@ -891,7 +902,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
           if (s === "camera") setPhoto(null);
           setStep(s);
         }}
-        onSecret={() => setOperatorOpen(true)}
+        onSecret={() => !locked && setOperatorOpen(true)}
         onHome={step !== "attract" && step !== "printing" ? reset : undefined}
       />
 
@@ -1022,7 +1033,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
                 variants={variants}
                 picked={picked}
                 freeMode={freeMode}
-                sheetsLeft={settings?.sheetsLeft ?? SHEETS_PER_CASSETTE}
+                sheetsLeft={locked ? SHEETS_PER_CASSETTE : (settings?.sheetsLeft ?? SHEETS_PER_CASSETTE)}
                 onToggle={(id) => {
                   sounds.tap();
                   setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : SHEET_DESIGNS.map((d) => d.id).filter((x) => x === id || p.includes(x))));
@@ -1113,6 +1124,7 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
 
       {operatorOpen && settings && (
         <OperatorPanel
+          locked={locked}
           settings={settings}
           update={updateSettings}
           lastGen={lastGen}

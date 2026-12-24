@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEvent, setEvent } from "@/lib/booth-event";
-import { boothOpen } from "@/lib/booth-queue";
+import { boothOpen, stationAuthorized } from "@/lib/booth-queue";
 import { dbOn } from "@/lib/db";
 
 /**
  * Event settings (see src/lib/booth-event.ts).
  *   GET  → { free }                       anyone (the booth and guest phones read it)
- *   POST { free: boolean } → { free }     station key only (/booth/admin)
+ *   POST { free: true } → { free }        always needs the station key: it makes every sheet free, so no
+ *                                         guest's phone may do it, even while the booth controls are open
+ *   POST { free: false } → { free }       like the other booth controls (boothOpen)
  */
 export const dynamic = "force-dynamic";
 
@@ -22,8 +24,8 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   if (!process.env.MCP_SECRET) return NextResponse.json({ error: "Set MCP_SECRET" }, { status: 503 });
-  if (!boothOpen(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json().catch(() => ({}));
+  if (!(body.free === true ? stationAuthorized(request) : boothOpen(request))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (typeof body.free !== "boolean") return NextResponse.json({ error: "Send { free: true | false }" }, { status: 400 });
   try {
     return NextResponse.json(await setEvent({ free: body.free }));

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { awaitingPayment, bumpOrder, claimNext, openCount, finish, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
+import { awaitingPayment, bumpOrder, claimNext, openCount, finish, salesSince, getOrder, listOrders, loadStationReport, saveStationReport, markVerified, setStage, boothOpen, stationAuthorized, QUEUE_STAGES, type QueueStage, type QueueStatus } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 import { logHealth, stationHealth } from "@/lib/station-health";
 import { tellOwner } from "@/lib/owner-alert";
@@ -11,6 +11,7 @@ import { queueIdle, readQueueState, settleQueue } from "@/lib/queue-signal";
  *
  *   GET  ?status=queued|printing|done|failed   → { orders, v }   (no status: latest 50)
  *   GET  ?since=<v>  → { unchanged: true, v } when nothing in the queue changed since version v (no database)
+ *   GET  ?sales=<ISO time>  → { sales }: orders and money since then. Always needs the station key.
  *   POST { action: "claim", boothId?, includeUnverified? } → { order | null }
  *   POST { action: "done" | "failed" | "requeue", id, error? } → { order }
  *   POST { action: "progress", id, stage: "preparing" | "printing" } → { ok }  (shown live on the guest's screen)
@@ -42,6 +43,17 @@ export async function GET(request: NextRequest) {
   const denied = guard(request);
   if (denied) return denied;
   if (request.nextUrl.searchParams.get("station")) return NextResponse.json({ station: await loadStationReport().catch(() => null) });
+  const sales = request.nextUrl.searchParams.get("sales");
+  if (sales !== null) {
+    if (!stationAuthorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const from = Date.parse(sales);
+    if (!(from > Date.now() - 48 * 3600_000)) return NextResponse.json({ error: "sales needs a time in the last 2 days" }, { status: 400 });
+    try {
+      return NextResponse.json({ sales: await salesSince(new Date(from)) });
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "Queue failed" }, { status: 500 });
+    }
+  }
   const status = request.nextUrl.searchParams.get("status") as QueueStatus | null;
   if (status && !STATUSES.includes(status)) return NextResponse.json({ error: "Bad status" }, { status: 400 });
   try {

@@ -6,7 +6,7 @@ import { deliverCreation } from "@/lib/guest-email";
 import { isFreeEvent } from "@/lib/booth-event";
 import { uploadJson } from "@/lib/storage";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
-import { enqueue, type QueueItem } from "@/lib/booth-queue";
+import { enqueue, getOrder, type QueueItem } from "@/lib/booth-queue";
 import { checkoutPaid } from "@/lib/booth-payment";
 import { parseSheets } from "@/lib/booth-config";
 import { warnIfStationQuiet } from "@/lib/station-health";
@@ -98,7 +98,8 @@ async function queueOrder(order: OrderIn, kitUrl: string, guides: string[], item
   const productId = sheets.join("+");
   const freeEventOrder = order.event ? await eventOrder(order, id, items).catch((e) => (console.error("[booth/kit] event order:", e), false)) : false;
   // no card payment: only a prepaid (free) event lets it print
-  const verified = checkoutId ? await checkoutPaid(checkoutId, productId) : freeEventOrder || (await isFreeEvent());
+  // (and never one that was already waiting unpaid: turning the free switch on doesn't let it go)
+  const verified = checkoutId ? await checkoutPaid(checkoutId, productId) : freeEventOrder || ((await isFreeEvent()) && (await getOrder(id))?.verified !== false);
   try {
     // a party sheet's QR (on the backing) opens the guest's own page
     const printItems = order.event ? await withQr(items, pageUrl(id)) : items;
