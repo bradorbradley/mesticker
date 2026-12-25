@@ -23,12 +23,19 @@ export function signedByMeta(raw: string, header: string | null): boolean {
   return want.length === got.length && timingSafeEqual(want, got);
 }
 
+/** TEST BRANCH ONLY: nothing goes to Instagram, the replies are collected here. */
+export const captured: { at: number; message: unknown }[] = [];
 export async function graph(path: string, body?: unknown): Promise<Record<string, unknown>> {
+  if (body !== undefined || !path.startsWith("/")) {
+    const form: unknown = body;
+    if (body && !(form instanceof FormData)) captured.push({ at: Date.now(), message: (body as { message: unknown }).message });
+    return { message_id: `test-${Date.now()}-${captured.length}` };
+  }
   const url = path.startsWith("/") ? base() + path : `${base().slice(0, base().lastIndexOf("/"))}/${path}`;
   const r = await fetch(url, {
     method: body ? "POST" : "GET",
-    headers: { Authorization: `Bearer ${token()}`, ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
-    ...(body ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
+    headers: { Authorization: `Bearer ${token()}`, ...((body as unknown) instanceof FormData ? {} : { "Content-Type": "application/json" }) },
+    ...(body ? { body: (body as object) instanceof FormData ? (body as FormData) : JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(30_000),
   });
   const j = (await r.json().catch(() => ({}))) as { error?: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string; fbtrace_id?: string } } & Record<string, unknown>;
@@ -66,7 +73,7 @@ export async function handleOf(id: string): Promise<string | null> {
 /** The photo they sent (a short-lived link on Meta's own servers). */
 export async function fetchPhoto(url: string): Promise<Buffer> {
   const u = new URL(url);
-  if (u.protocol !== "https:" || !/(^|\.)(fbcdn\.net|fbsbx\.com|cdninstagram\.com)$/.test(u.hostname)) throw new Error("Not an Instagram photo link");
+  if (u.protocol !== "https:" || !/(^|\.)(fbcdn\.net|fbsbx\.com|cdninstagram\.com|mesticker\.fun)$/.test(u.hostname)) throw new Error("Not an Instagram photo link");
   const r = await fetch(u, { signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new Error(`Photo ${r.status}`);
   const b = Buffer.from(await r.arrayBuffer());

@@ -4,7 +4,6 @@ import { getDb } from "@/lib/db";
  * Where each Instagram chat is up to: ids, the state of their sheet, and the last few lines of the chat
  * (`recent`, so the bot can follow the conversation; gone after "start over" or two quiet days).
  */
-const OLD_HANDOVER = "They asked something the bot can't answer. Read it in Instagram.";
 let made: Promise<unknown> | null = null;
 const ensure = () =>
   (made ??= (async () => {
@@ -23,7 +22,6 @@ const ensure = () =>
     // of the chat. wish: what they want on the sheet, said before it was time to draw it
     await sql`ALTER TABLE ig_chats ADD COLUMN IF NOT EXISTS run INT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS recent JSONB, ADD COLUMN IF NOT EXISTS wish JSONB`;
     // the bot used to hand over anything it didn't understand, and stay quiet: let it answer those chats again (the owner still sees the note)
-    await sql`UPDATE ig_chats SET human_until = NULL, quiet = NULL WHERE quiet = 'asked' AND problem = ${OLD_HANDOVER}`;
     // every message id seen (theirs) or sent (ours): Meta repeats deliveries, and echoes our own messages back
     await sql`CREATE TABLE IF NOT EXISTS ig_messages (mid TEXT PRIMARY KEY, ours BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
     await sql`CREATE TABLE IF NOT EXISTS ig_draws (id SERIAL PRIMARY KEY, igsid TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
@@ -51,7 +49,6 @@ export async function firstTime(mid: string): Promise<boolean> {
   await ensure();
   const sql = getDb();
   const r = await sql`INSERT INTO ig_messages (mid) VALUES (${mid}) ON CONFLICT DO NOTHING RETURNING mid`;
-  if (Math.random() < 0.01) await sql`DELETE FROM ig_messages WHERE created_at < NOW() - INTERVAL '7 days'`.catch(() => {});
   if (Math.random() < 0.05) await sql`UPDATE ig_chats SET recent = NULL WHERE recent IS NOT NULL AND updated_at < NOW() - INTERVAL '2 days'`.catch(() => {});
   return r.length > 0;
 }
