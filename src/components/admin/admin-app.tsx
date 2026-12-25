@@ -92,9 +92,9 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
     }
   }, []);
   useQuietPoll(loadEvents, tab === "events" ? 5 * 60_000 : 3600_000);
-  const mark = useCallback(async (id: string, answered: boolean) => {
+  const change = useCallback(async (what: { id: string; answered: boolean } | { id: string; send: string; req: string }) => {
     try {
-      setEvents(await call<Requests>("/api/admin/events", { id, answered }));
+      setEvents(await call<Requests>("/api/admin/events", what));
       return true;
     } catch (e) {
       setToast(e instanceof Error ? e.message : "That didn't work.");
@@ -170,7 +170,7 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
         {lost && <p role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-[color:var(--sunshine)] px-4 py-3 text-[15px] font-bold "><WifiOff size={18} className="shrink-0" /> {lost}</p>}
         {tab === "now" && <Now head={head} station={live} queue={queue} now={now} onOpen={setOpen} act={act} goQueue={() => go("queue")} />}
         {tab === "queue" && <Queue queue={queue} now={now} onOpen={setOpen} act={act} />}
-        {tab === "events" && <Events data={events} error={eventsLost} now={now} mark={mark} />}
+        {tab === "events" && <Events data={events} error={eventsLost} now={now} change={change} />}
         {tab === "chats" && <ChatList data={chats} error={chatsLost} now={now} wake={wake} />}
         {tab === "numbers" && <Numbers />}
         {tab === "alerts" && <Alerts email={email} logOut={logOut} />}
