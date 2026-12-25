@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   try {
     const source = (await studioSource("", String(b.photo)))!;
     const people = await countPeople(source).catch(() => 1);
-    const plan = await planBold(source, people, b.wish || null);
+    const plan = await planBold(source, people, b.wish || null, String(b.title ?? "").slice(0, 24));
     lap("plan");
     if (b.planOnly) return NextResponse.json({ at, people, plan });
     const before = { ...usageTotals };
