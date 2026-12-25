@@ -9,7 +9,7 @@ import { Wordmark } from "@/components/brand";
 /** phone logins (texted code) switch on with texting; until then it's email (a link to their page) */
 const PHONE = process.env.NEXT_PUBLIC_PHONE_ACCOUNTS === "1";
 
-export default function FindMine({ emailReady = false }: { emailReady?: boolean }) {
+export default function FindMine({ emailReady = false, problem = null }: { emailReady?: boolean; problem?: "google" | "expired" | null }) {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState<string | null>(null);
@@ -46,7 +46,12 @@ export default function FindMine({ emailReady = false }: { emailReady?: boolean 
     <main className="mx-auto flex min-h-[100svh] max-w-md flex-col px-5 pt-4 text-ink">
       <Link href="/" className="ms-focus -ml-1 self-start"><Wordmark /></Link>
       <h1 className="mt-6 font-display text-[32px] font-extrabold leading-[1.05]">Log in to your stickers</h1>
-      <p className="mt-1 text-[16px] leading-snug text-ink-soft">Use the Google account with the email you gave us at a party or when you made your stickers.</p>
+      <p className="mt-1 text-[16px] leading-snug text-ink-soft">Use the email you gave us at a party or when you made your stickers.</p>
+      {problem && !sent && (
+        <p role="alert" className="ms-oops mt-3">
+          {problem === "expired" ? "That link has expired. Log in again and you're back." : "Google didn't finish logging you in. Try again, or get a link by email below."}
+        </p>
+      )}
       <GoogleButton className="mt-4" />
       <div className="my-5 flex items-center gap-3 text-[13px] font-semibold text-ink-soft"><span className="h-px flex-1 bg-hairline" /> or <span className="h-px flex-1 bg-hairline" /></div>
       {!PHONE && !emailReady ? (

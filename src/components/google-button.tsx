@@ -1,5 +1,16 @@
-/** "Continue with Google": the one-tap login for the guest pages (see /api/me/google). */
+"use client";
+
+import { useEffect, useState } from "react";
+import { isInApp } from "@/lib/in-app";
+
+/**
+ * "Continue with Google": the one-tap login for the guest pages (see /api/me/google). Google blocks
+ * logins inside apps like Instagram, so there it says to use email instead.
+ */
 export default function GoogleButton({ k, label = "Continue with Google", className = "" }: { k?: string; label?: string; className?: string }) {
+  const [inApp, setInApp] = useState(false);
+  useEffect(() => setInApp(isInApp(navigator.userAgent)), []);
+  if (inApp) return <p className={`rounded-[18px] border-2 border-hairline bg-white px-4 py-3 text-center text-[15px] font-semibold text-ink-soft ${className}`}>Google login doesn&apos;t work inside this app. Use your email below.</p>;
   return (
     <a
       href={`/api/me/google${k ? `?k=${encodeURIComponent(k)}` : ""}`}

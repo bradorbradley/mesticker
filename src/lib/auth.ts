@@ -5,6 +5,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   // No database adapter: the users/accounts tables were never created in production, and a
   // JWT session needs none (the Google id is the user id; guest pages are found by email).
   session: { strategy: "jwt" },
+  // a login that fails lands on our own page, with a way on, not on the library's "Server error"
+  pages: { signIn: "/mine", error: "/mine" },
   providers: [
     Google({
       clientId: process.env.GOOGLE_CLIENT_ID!,
