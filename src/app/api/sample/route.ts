@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { pageOwner } from "@/lib/studio-guest";
-import { boldPrompt, letteringPrompt, planBold } from "@/lib/bold-sheet";
+import { boldPrompt, letteringPrompt, planBold, sixPrompt, topPrompt } from "@/lib/bold-sheet";
 import { composePartySheet, decorPrompt, drawArt } from "@/lib/party-sheet";
 import { drawIllustration } from "@/lib/generation";
 import { engine, usageTotals, withEngine, type Engine } from "@/lib/ai";
+import { drawSix, drawTop } from "@/lib/group-draw";
 import { cutoutWhiteBackground } from "@/lib/cutout";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
 import { getImage } from "@/lib/image-store";
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
 
 async function draw(req: NextRequest) {
   if (process.env.VERCEL_ENV === "production") return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const b = (await req.json().catch(() => ({}))) as { k?: string; photo?: string; title?: string; wish?: string; backdrop?: "all" | "stars"; planOnly?: boolean; recent?: boolean; engine?: Engine };
+  const b = (await req.json().catch(() => ({}))) as { k?: string; photo?: string; title?: string; wish?: string; backdrop?: "all" | "stars"; planOnly?: boolean; grouped?: boolean; recent?: boolean; engine?: Engine };
   const o = await pageOwner(b.k);
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
   if (b.recent) return NextResponse.json({ ids: (await getDb()`SELECT id, bytes, created_at FROM stored_images WHERE created_at > NOW() - INTERVAL '3 hours' ORDER BY id`).map((x) => [x.id, x.bytes, x.created_at]) });
@@ -43,17 +44,31 @@ async function draw(req: NextRequest) {
     if (b.planOnly) return NextResponse.json({ engine: engine(), at, people, plan });
     const failed: number[] = [];
     const title = String(b.title ?? "").slice(0, 24);
-    const [drawn, titlePng, d0, d1] = await Promise.all([
-      Promise.all(plan.stickers.map((_, i) => {
-        const p = boldPrompt(plan, i, people, b.backdrop === "all" || i < 2);
-        return drawSticker(source, p, "preview").catch(() => drawSticker(source, p, "preview")).catch((e) => (console.warn("[sample]", i, e), failed.push(i + 1), null));
-      })).then((x) => (lap("stickers"), x)),
-      title ? drawIllustration(letteringPrompt(title, plan), true, "high").then(async (img) => sharp(Buffer.from((await cutoutWhiteBackground(img)).split(",")[1], "base64")).ensureAlpha().trim({ threshold: 10 }).png().toBuffer()).then((x) => (lap("title"), x)) : null,
-      drawArt(decorPrompt(plan.theme.decor[0], plan.theme), "1:1").catch(() => null),
-      drawArt(decorPrompt(plan.theme.decor[1], plan.theme), "1:1").catch(() => null),
+    const alone = (i: number) => {
+      const p = boldPrompt(plan, i, people, b.backdrop === "all" || i < 2);
+      return drawSticker(source, p, "preview").catch(() => drawSticker(source, p, "preview")).then(load).catch((e) => (console.warn("[sample]", i, e), failed.push(i + 1), null));
+    };
+    const redrawn: number[] = [];
+    const lettering = () => drawIllustration(letteringPrompt(title, plan), true, "high").then(async (img) => sharp(Buffer.from((await cutoutWhiteBackground(img)).split(",")[1], "base64")).ensureAlpha().trim({ threshold: 10 }).png().toBuffer());
+    const corner = (i: number) => drawArt(decorPrompt(plan.theme.decor[i], plan.theme), "1:1").catch(() => null);
+    const grouped = async () => {
+      const hero = await alone(0);
+      lap("hero");
+      if (!hero) throw new Error("The first sticker didn't come out");
+      const ref = `data:image/png;base64,${(await sharp(hero).resize(768, 768, { fit: "inside" }).png().toBuffer()).toString("base64")}`;
+      const rest = await Promise.all([[1, 6], [7, 5]].map(([from, n]) => drawSix([source, ref], sixPrompt(plan, from, n, people), n).catch((e) => (console.warn("[sample] group", from, e), Array<null>(n).fill(null)))));
+      return [hero, ...(await Promise.all(rest.flat().map((x, i) => x ?? (redrawn.push(i + 2), alone(i + 1)))))];
+    };
+    const top = async () => {
+      const t = title ? await drawTop(topPrompt(title, plan)).catch((e) => (console.warn("[sample] top", e), [null, null, null])) : [null, null, null];
+      return Promise.all([t[0] ?? (title ? (redrawn.push(0), lettering()) : null), t[1] ?? corner(0), t[2] ?? corner(1)]);
+    };
+    const [drawn, [titlePng, d0, d1]] = await Promise.all([
+      (b.grouped ? grouped() : Promise.all(plan.stickers.map((_, i) => alone(i)))).then((x) => (lap("stickers"), x)),
+      (b.grouped ? top() : Promise.all([title ? lettering() : null, corner(0), corner(1)])).then((x) => (lap("title"), x)),
     ]);
-    const urls = drawn.filter((u): u is string => !!u);
-    const sheet = await composePartySheet({ stickers: await Promise.all(urls.map((u) => load(u))), theme: plan.theme, art: { title: titlePng, decor: [d0, d1] }, decorInCorners: true, rows: [2, 3, 3, 4] });
+    const pngs = drawn.filter((u): u is Buffer => !!u);
+    const sheet = await composePartySheet({ stickers: pngs, theme: plan.theme, art: { title: titlePng, decor: [d0, d1] }, decorInCorners: true, rows: [2, 3, 3, 4] });
     const png = await sharp(sheet.sheetPng).jpeg({ quality: 90 }).toBuffer();
     const url = await uploadImage(`data:image/jpeg;base64,${png.toString("base64")}`);
     lap("all");
@@ -61,7 +76,7 @@ async function draw(req: NextRequest) {
     // Google's list prices per million tokens (Dec 2026): pictures 1.50 in, 7.50 thinking, 30 out; words at the dearer Flash price
     const u = used as typeof usageTotals;
     const dollars = engine() === "google" ? +((((u.textIn + u.imageIn) * 1.5 + u.thoughts * 7.5 + u.out * 30) + u.chatIn * 0.75 + u.chatOut * 3.75) / 1e6).toFixed(3) : null;
-    return NextResponse.json({ engine: engine(), dollars, url, at, people, failed, used, plan, stickers: urls });
+    return NextResponse.json({ engine: engine(), dollars, url, at, people, failed, redrawn, used, plan });
   } catch (e) {
     console.error("[sample]", e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed", at }, { status: 502 });

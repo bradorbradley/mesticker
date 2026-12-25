@@ -82,3 +82,24 @@ The letters are huge, fat and chunky, drawn by hand rather than typed in a font:
 Spelled exactly "${title}" (${chars.length} letters: ${chars.split("").join("-")}), each letter perfectly readable, no other words. ${title.length <= 12 ? "One line, very wide, filling the width." : "One or two lines, filling the width."}
 Isolated on a plain pure white background: no scene, no frame, no shadow on the background.`;
 }
+
+/** Several stickers in one picture (3 across, 2 down), matching a finished one. */
+export function sixPrompt(p: BoldPlan, from: number, n: number, people: number): string {
+  const list = p.stickers.slice(from, from + n).map((s, i) => `${i + 1} (${i < 3 ? "top" : "bottom"} row, ${["left", "middle", "right"][i % 3]}): ${s.scene}. EXPRESSION: ${s.face}. COSTUME: ${s.outfit}.`).join("\n");
+  return `A sticker sheet of exactly ${n} separate die-cut cartoon stickers of the ${people > 1 ? `${people} people` : "person"} in the FIRST image, laid out in an even grid: 3 columns, 2 rows${n < 6 ? ", the last place at bottom right left empty" : ""}. ${LIKENESS}
+The SECOND image is a finished sticker from the same set: match its drawing style, line, colour and the way the face is drawn, but not its pose, expression, costume or prop.
+Proportions: big expressive caricature head on a smaller body, semi-realistic painted face, bold clean dark outlines, rich saturated colour, glossy highlights. World style: ${p.art}
+${list}
+Every sticker has its own expression and head angle: never repeat one, and do not copy the expression in the photo. Costumes replace the clothes in the photo completely. Props are big, chunky and detailed, poses dynamic with a clear silhouette. ${people > 1 ? `All ${people} people together in every sticker, each exactly once.` : "Exactly one person in each sticker, nobody else."}
+Colours come only from this palette (natural skin and hair): ${p.theme.palette}. No backdrops: only the character, the prop and at most a small base touching them.
+Each sticker is ONE joined shape that stays well inside its own place, all about the same size, with a wide empty gap to its neighbours and to the edges: nothing touches, overlaps or is cut off. Fully transparent background. No grid lines, frames, white borders, shadows, text, letters, numbers or logos.`;
+}
+
+/** The name and the two corner stickers in one picture. */
+export function topPrompt(title: string, p: BoldPlan): string {
+  const chars = title.replace(/\s+/g, "");
+  return `Three separate pieces of sticker art on a fully transparent background, far apart, nothing touching or cut off.
+UPPER HALF, filling its width: a custom hand-lettered logo of the name "${title}", like the title of a hit vintage poster made by a master sign painter. ${p.lettering} Huge, fat, chunky letters drawn by hand, tightly packed, on a gentle arch, a decorative fill inside every letter, a thick dark outline, a second bold outline in a contrasting colour, a 3D drop edge and glossy highlights. Spelled exactly "${title}" (${chars.length} letters: ${chars.split("").join("-")}), each letter perfectly readable, no other words. Everything in the logo is joined into one piece.
+LOWER LEFT: ${p.theme.decor[0]}. LOWER RIGHT: ${p.theme.decor[1]}. Both cute, chunky cartoon stickers with bold clean outlines, no people, no text.
+Palette: ${p.theme.palette}. No scene, frame, white border or shadow.`;
+}

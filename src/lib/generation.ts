@@ -113,7 +113,7 @@ async function editImage(
   prompt: string,
   opts: EditOpts
 ): Promise<string> {
-  if (onGoogle()) return nanoBanana([imageBase64].flat(), prompt, { transparent: true, careful: opts.quality !== "low" });
+  if (onGoogle()) return nanoBanana([imageBase64].flat(), prompt, { transparent: true });
   const models = workingModel
     ? [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)]
     : MODEL_CANDIDATES;
@@ -198,7 +198,7 @@ export async function generatePrint(
  * white (the caller cuts the background out). "wide" = 1536x1024 for a title logo.
  */
 export async function drawIllustration(prompt: string, wide = false, quality: "low" | "medium" | "high" = "high"): Promise<string> {
-  if (onGoogle()) return nanoBanana([], prompt, { transparent: false, aspect: wide ? "3:2" : "1:1", careful: wide });
+  if (onGoogle()) return nanoBanana([], prompt, { transparent: false, aspect: wide ? "3:2" : "1:1" });
   const models = workingModel ? [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)] : MODEL_CANDIDATES;
   let lastErr: unknown;
   for (const model of models) {
