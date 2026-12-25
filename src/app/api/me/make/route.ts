@@ -37,7 +37,7 @@ export const POST = (req: NextRequest) => makeOnce(req, draw);
 async function draw(req: NextRequest): Promise<NextResponse> {
   if (!studioOn()) return NextResponse.json({ error: "Not available right now" }, { status: 503 });
   if (!checkRateLimit(`me-make:${getClientIP(req)}`, 20, 3600_000).allowed) return NextResponse.json({ error: "Too many tries, take a break and come back" }, { status: 429 });
-  const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string; versionOf?: number; feedback?: string };
+  const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string; versionOf?: number; feedback?: string; pause?: boolean };
   let o = await pageOwner(b.k);
   // already signed in, on a page they started on the website before signing in: it's theirs, never ask again
   if (!("error" in o) && !o.hasContact && o.creation.event === "web") {
@@ -76,6 +76,8 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   const left0 = await sheetsLeft(o.ownerId);
   // an Instagram chat is its own account: no email to ask for, and the chat has its own daily limit (src/lib/ig)
   const inChat = o.creation.event === "instagram";
+  // the chat shows the first sticker and waits for their OK: the other 11 (and the lettering) are drawn after that
+  const pause = inChat && b.pause === true;
   if (left0.used >= 1 && !o.hasContact && !inChat) return NextResponse.json({ error: "Add your email to save your stickers and make more", needAccount: true }, { status: 403 });
   if (left0.used >= left0.allowed && !inChat) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
 
@@ -162,7 +164,7 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   // and the page's pose calls just pick them up
   const reserved = await getStudioSheet(id, o.ownerId, o.orderId).catch(() => null);
   let posesRun: Promise<unknown> | null = null;
-  if (reserved) {
+  if (reserved && !pause) {
     await markPrefetch(id).catch(() => {});
     posesRun = Promise.all(
       reserved.ideas.map((_, i) =>
@@ -173,7 +175,7 @@ async function draw(req: NextRequest): Promise<NextResponse> {
     );
   }
   // the corner decor and the title logo get drawn while the stickers are
-  const artRun = Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {});
+  const artRun = pause ? Promise.resolve() : Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {});
   after(() => artRun);
 
   try {
