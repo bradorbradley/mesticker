@@ -10,7 +10,7 @@ import { moderatePrompt, nameIn } from "@/lib/moderation";
  */
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "" });
 
-export interface BoldSticker { scene: string; outfit: string }
+export interface BoldSticker { scene: string; face: string; outfit: string }
 export interface BoldPlan { theme: PartyTheme; art: string; motif: string; lettering: string; stickers: BoldSticker[] }
 
 const SYSTEM = `You are the star art director at MeSticker. You design a printed sheet of 12 die-cut cartoon stickers starring the person (or people) in a photo, so fun that they show everyone and want a second one.
@@ -19,11 +19,12 @@ Then cast the person in it like a movie star playing 12 different scenes. What m
 - A DIFFERENT full costume in at least 9 of the 12, head to toe, with hats, shoes and accessories, each a different colour from the world's palette. Never the plain clothes from the photo more than once.
 - A big, chunky, iconic prop or vehicle or animal in at least 9 of the 12, often bigger than the person, that they ride, drive, hug, climb out of, balance on or battle with. Every prop different.
 - 12 clearly different silhouettes: riding, sitting inside something, lying, jumping, upside down, crouching, from a vehicle window, playing an instrument. No two alike, and no plain standing, waving, peace signs, selfies or pointing.
+- A different facial expression in each, big and readable: laughing out loud, shocked, determined, blissful, mischievous, proud, singing, terrified-but-loving-it. Most are happy; never the expression from the photo more than once.
 - Nobody else appears, not even in the background: only the person or people in the photo, and animals.
 - A little story or joke in each. Stickers 1 and 2 are the stars: the most iconic, richest scenes.
 Never base anything on ethnicity, nationality, skin, face, hair, age, gender or body. Never name or copy a brand, team, franchise, character, celebrity or trademark. Family-friendly: no alcohol, smoking, drugs or weapons, clothes that suit any age and keep them covered (on a beach: a rash guard and board shorts, a sundress, a shirt with shorts; never a bikini, swimsuit, crop top or bare chest or belly), nothing that mocks a culture or makes the person look bad.
 Reply with JSON only:
-{"name":"2-3 word world name","outer":"#rrggbb","inner":"#rrggbb","light":"#rrggbb","dot":"#rrggbb","tag_fill":"#rrggbb","tag_rim":"#rrggbb","tag_text":"#rrggbb","palette":"4-5 exact colours in words, shared by every sticker","art":"the drawing style in under 25 words: line, shading and era that suit this world","motif":"the shapes that tie the sheet together, e.g. sunburst rays, daisies and rainbow stripes","lettering":"custom lettering for the name on top, under 45 words: letter shapes, what fills the letters (stripes, waves, pattern), outline layers with colours, and one ornament that grows out of a letter this name really has","decor":["iconic object, no people, no text","another"],"stickers":[{"scene":"the moment, prop and pose, under 28 words","outfit":"full costume, under 18 words"}, ... exactly 12]}
+{"name":"2-3 word world name","outer":"#rrggbb","inner":"#rrggbb","light":"#rrggbb","dot":"#rrggbb","tag_fill":"#rrggbb","tag_rim":"#rrggbb","tag_text":"#rrggbb","palette":"4-5 exact colours in words, shared by every sticker","art":"the drawing style in under 25 words: line, shading and era that suit this world","motif":"the shapes that tie the sheet together, e.g. sunburst rays, daisies and rainbow stripes","lettering":"custom lettering for the name on top, under 45 words: letter shapes, what fills the letters (stripes, waves, pattern), outline layers with colours, and one ornament that grows out of a letter this name really has","decor":["iconic object, no people, no text","another"],"stickers":[{"scene":"the moment, prop and pose, under 28 words","face":"the expression, under 8 words","outfit":"full costume, under 18 words"}, ... exactly 12]}
 Trim colours: bold, saturated, instantly that world.`;
 
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, n) : "");
@@ -45,7 +46,7 @@ export async function planBold(photo: string, people: number, wish: string | nul
       ],
     });
     const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as Record<string, unknown>;
-    const stickers = (Array.isArray(j.stickers) ? j.stickers : []).map((s: Record<string, unknown>) => ({ scene: str(s?.scene, 260), outfit: str(s?.outfit, 180) })).filter((s) => s.scene && s.outfit && !nameIn(`${s.scene} ${s.outfit}`)).slice(0, 12);
+    const stickers = (Array.isArray(j.stickers) ? j.stickers : []).map((s: Record<string, unknown>) => ({ scene: str(s?.scene, 260), face: str(s?.face, 80) || "laughing, delighted", outfit: str(s?.outfit, 180) })).filter((s) => s.scene && s.outfit && !nameIn(`${s.scene} ${s.outfit}`)).slice(0, 12);
     const lettering = str(j.lettering, 360), palette = str(j.palette, 200), art = str(j.art, 220), motif = str(j.motif, 160);
     const theme = sceneTheme({ name: j.name, logo: lettering, palette, decor: j.decor, frame: { outer: j.outer, inner: j.inner, light: j.light, dot: j.dot }, tag: { fill: j.tag_fill, rim: j.tag_rim, text: j.tag_text } });
     const all = [lettering, palette, art, motif, ...stickers.map((s) => `${s.scene} ${s.outfit}`)].join(". ");
@@ -64,6 +65,7 @@ export function boldPrompt(p: BoldPlan, i: number, people: number, backdrop: boo
   return `Turn the ${people > 1 ? `${people} people` : "person"} in this photo into one premium die-cut cartoon sticker. ${LIKENESS}
 Proportions: big expressive caricature head on a smaller body, semi-realistic painted face, bold clean dark outlines, rich saturated colour, glossy highlights. World style: ${p.art}
 SCENE: ${s.scene}.
+EXPRESSION: ${s.face}. Redraw the face with this expression and turn the head to suit the pose: do not copy the expression or head angle from the photo.
 COSTUME (replaces the clothes in the photo completely): ${s.outfit}.
 The prop is big, chunky and detailed, and the pose is dynamic with a clear silhouette that reads at one inch. ${people > 1 ? `Draw all ${people} people together, each exactly once.` : "Exactly one person, nobody else anywhere."} Ignore the photo's background, pose and objects.
 Colours come only from this palette (natural skin and hair): ${p.theme.palette}.
