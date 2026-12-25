@@ -1,4 +1,5 @@
-import OpenAI from "openai";
+import type OpenAI from "openai";
+import { openai } from "@/lib/ai";
 import { randomUUID } from "node:crypto";
 import { MAX_PREVIEWS, MAX_REDRAWS, MAX_TURNS, resetSticker, setSheetRefs, unfinishSheet, type DesignChat, type Idea, type LlmMessage, type Plan, type UiMessage } from "@/lib/design-chat";
 import { customLook, styleById } from "@/lib/sticker-styles";
@@ -21,7 +22,6 @@ import { moderatePrompt, nameIn } from "@/lib/moderation";
  * characters or brands, family-friendly) and the tools (moderation, name check, budgets).
  */
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "" });
 const MODELS = Array.from(new Set([process.env.DESIGN_CHAT_MODEL, "gpt-4o", "gpt-4o-mini"].filter((m): m is string => !!m)));
 
 /** Events streamed to the page while a turn runs. */

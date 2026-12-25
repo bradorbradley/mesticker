@@ -7,7 +7,7 @@
  * real-world weapon violence (shooting, bombs) still do.
  */
 
-import OpenAI from "openai";
+import { askIfAllowed, onGoogle, openai } from "@/lib/ai";
 
 /** Always blocked, matched as whole words (so "something" isn't "meth" and "Essex" isn't "sex"). */
 const BANNED_WORDS = [
@@ -58,7 +58,7 @@ export async function moderatePrompt(prompt: string): Promise<ModerationResult> 
 
   // Layer 2: OpenAI moderation API (async, more nuanced)
   try {
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "" });
+    if (onGoogle()) return (await askIfAllowed(prompt)) ? { allowed: true } : { allowed: false, reason: "content_policy" };
     const moderation = await openai.moderations.create({ model: "omni-moderation-latest", input: prompt });
     if (blockedByModeration(moderation.results[0])) return { allowed: false, reason: "content_policy" };
   } catch {

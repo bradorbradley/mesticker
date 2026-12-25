@@ -1,11 +1,10 @@
-import OpenAI from "openai";
+import { openai } from "@/lib/ai";
 import { dollars, sheetTotal } from "@/lib/studio-price";
 
 export type Meaning = { kind: "name" | "change" | "buy" | "start" | "booth" | "answer" | "human"; text: string };
 
 /** What a typed message means. Anything unclear, or that these facts don't answer, goes to a person. */
 export async function readMessage(said: string, at: { hasSheet: boolean; askedName: boolean }): Promise<Meaning> {
-  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "", timeout: 15_000 });
   const r = await openai.chat.completions.create({
     model: "gpt-4o-mini",
     max_tokens: 200,
@@ -28,7 +27,7 @@ FACTS: One sheet is ${dollars(sheetTotal(1))}, two are ${dollars(sheetTotal(2))}
       },
       { role: "user", content: said.slice(0, 600) },
     ],
-  });
+  }, { timeout: 15_000 });
   const j = JSON.parse(r.choices[0]?.message?.content ?? "{}") as Partial<Meaning>;
   const kinds = ["name", "change", "buy", "start", "booth", "answer", "human"];
   const kind = kinds.includes(j.kind ?? "") ? j.kind! : "human";

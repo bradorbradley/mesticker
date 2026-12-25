@@ -10,9 +10,8 @@
  * Cost: ~$0.002 per call (~500 in / ~400 out tokens).
  */
 
-import OpenAI from "openai";
+import { hear, openai } from "@/lib/ai";
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "" });
 
 const SYSTEM_PROMPT = `You are the lead designer for the world's most premium iMessage sticker pack studio. Your packs are collected, traded, screenshotted, and gifted. People obsess over them.
 
@@ -328,10 +327,7 @@ export async function describeOutfit(stickerUrl: string): Promise<string | null>
 
 /** Speech → text for the talk button (webm from Chrome/Android, mp4 from iPhone). */
 export async function transcribe(audio: Buffer, type: string): Promise<string> {
-  const { toFile } = await import("openai");
-  const ext = /mp4|m4a|aac/.test(type) ? "mp4" : /ogg/.test(type) ? "ogg" : /wav/.test(type) ? "wav" : "webm";
-  const r = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file: await toFile(audio, `talk.${ext}`, { type }) });
-  return r.text.trim();
+  return hear(audio, type);
 }
 
 /**
