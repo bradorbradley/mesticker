@@ -41,6 +41,18 @@ export const usageTotals = { model: "", calls: 0, textIn: 0, imageIn: 0, out: 0,
 /** Thinking counts toward the answer's limit on Google, so short limits would cut the answer off. */
 const THINKING_ROOM = 3000;
 
+/** Google's error in words. Its body can be an object, a list or empty; 402 = the prepaid credit is used up. */
+function reason(body: string, status: number): string {
+  let why = "";
+  try {
+    const j = [JSON.parse(body)].flat()[0] as { error?: { message?: string; code?: unknown; status?: string } };
+    why = [j?.error?.status ?? j?.error?.code, j?.error?.message].filter(Boolean).join(" ");
+  } catch {}
+  if (status === 402 || /credits?|prepay|billing/i.test(why)) return `Google is out of credit. ${why}`.trim();
+  if (/safety|blocked|blocklist|prohibited|jailbreak/i.test(why)) return `Refused by the safety filter: ${why}`;
+  return why || `Google error ${status}`;
+}
+
 /** The OpenAI SDK's own fetch: on Google, the same request goes to Google's OpenAI-compatible address. */
 const route = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
   if (!onGoogle()) return fetch(url, init);
@@ -65,7 +77,10 @@ const route = async (url: string | URL | Request, init?: RequestInit): Promise<R
     }
   }
   const res = await fetch(`${GOOGLE}/openai/chat/completions`, { method: "POST", signal: init.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${googleKey()}` }, body: JSON.stringify(b) });
-  if (!res.ok) return res;
+  if (!res.ok) {
+    const message = reason(await res.text(), res.status);
+    return Response.json({ error: { message } }, { status: res.status });
+  }
   const j = (await res.json()) as OpenAI.Chat.Completions.ChatCompletion;
   usageTotals.chats++;
   usageTotals.chatIn += j.usage?.prompt_tokens ?? 0;
@@ -81,7 +96,6 @@ export const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || "not-se
 type Interaction = {
   steps?: { type: string; content?: { type: string; text?: string; data?: string; mime_type?: string }[] }[];
   usage?: { total_output_tokens?: number; total_thought_tokens?: number; input_tokens_by_modality?: { modality: string; tokens: number }[] };
-  error?: { message?: string; code?: unknown; status?: string };
 };
 
 async function interact(body: Record<string, unknown>, tries = 3): Promise<Interaction> {
@@ -93,17 +107,14 @@ async function interact(body: Record<string, unknown>, tries = 3): Promise<Inter
       headers: { "Content-Type": "application/json", "x-goog-api-key": key, "Api-Revision": "2026-05-20" },
       body: JSON.stringify({ store: false, ...body }), // guests' photos aren't kept for later
     });
-    const j = (await res.json().catch(() => ({}))) as Interaction;
-    if (res.ok) return j;
-    const why = `${j.error?.code ?? ""} ${j.error?.message ?? ""}`.trim();
-    const broke = /credits?|prepay|billing/i.test(why);
+    if (res.ok) return (await res.json()) as Interaction;
+    const why = reason(await res.text(), res.status);
     // twelve stickers at once can hit the per-minute limit: wait a moment
-    if (t < tries && !broke && (res.status === 429 || res.status >= 500)) {
+    if (t < tries && !/out of credit/.test(why) && (res.status === 429 || res.status >= 500)) {
       await new Promise((r) => setTimeout(r, 2500 * t));
       continue;
     }
-    const blocked = /safety|blocked|blocklist|prohibited|jailbreak/i.test(why);
-    throw Object.assign(new Error(blocked ? `Refused by the safety filter: ${why}` : broke ? `Google is out of credit: ${why}` : why || `Google error ${res.status}`), { status: res.status });
+    throw Object.assign(new Error(why), { status: res.status });
   }
 }
 
