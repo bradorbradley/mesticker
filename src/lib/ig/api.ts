@@ -27,12 +27,12 @@ export async function graph(path: string, body?: unknown): Promise<Record<string
   const url = path.startsWith("/") ? base() + path : `${base().slice(0, base().lastIndexOf("/"))}/${path}`;
   const r = await fetch(url, {
     method: body ? "POST" : "GET",
-    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(20_000),
+    headers: { Authorization: `Bearer ${token()}`, ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
+    ...(body ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(30_000),
   });
-  const j = (await r.json().catch(() => ({}))) as { error?: { message?: string; code?: number } } & Record<string, unknown>;
-  if (!r.ok || j.error) throw new Error(`Instagram ${r.status} (${j.error?.code ?? "?"}): ${String(j.error?.message ?? "").slice(0, 200)}`);
+  const j = (await r.json().catch(() => ({}))) as { error?: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string; fbtrace_id?: string } } & Record<string, unknown>;
+  if (!r.ok || j.error) throw new Error(`Instagram ${r.status} (${[j.error?.code ?? "?", j.error?.error_subcode].filter(Boolean).join("/")}): ${[j.error?.message, j.error?.error_user_msg, j.error?.fbtrace_id].filter(Boolean).join(" · ").slice(0, 300)}`);
   return j;
 }
 
@@ -45,6 +45,15 @@ export type Button = { type: "web_url"; title: string; url: string } | { type: "
 export const sendText = (to: string, text: string, replies?: Reply[]) =>
   send(to, { text: text.slice(0, 900), ...(replies?.length ? { quick_replies: replies.map((q) => ({ content_type: "text", title: q.title.slice(0, 20), payload: q.payload })) } : {}) });
 export const sendImage = (to: string, url: string) => send(to, { attachment: { type: "image", payload: { url } } });
+/** The picture's own bytes, so Instagram has nothing to fetch. */
+export async function sendImageFile(to: string, jpeg: Buffer): Promise<string> {
+  const f = new FormData();
+  f.set("recipient", JSON.stringify({ id: to }));
+  f.set("messaging_type", "RESPONSE");
+  f.set("message", JSON.stringify({ attachment: { type: "image", payload: {} } }));
+  f.set("filedata", new Blob([new Uint8Array(jpeg)], { type: "image/jpeg" }), "stickers.jpg");
+  return String((await graph("/messages", f)).message_id ?? "");
+}
 export const sendButtons = (to: string, text: string, buttons: Button[]) =>
   send(to, { attachment: { type: "template", payload: { template_type: "button", text: text.slice(0, 640), buttons: buttons.slice(0, 3) } } });
 

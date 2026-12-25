@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChartNoAxesColumn, ListOrdered, Printer, WifiOff } from "lucide-react";
+import { Bell, ChartNoAxesColumn, ListOrdered, MessageCircle, Printer, WifiOff } from "lucide-react";
 import { useQuietPoll } from "@/lib/use-quiet-poll";
 import { headline, needsDecision, type AdminMail, type AdminOrder, type AdminStation } from "@/lib/admin/rules";
 import { cn } from "@/lib/utils";
 import Alerts from "./alerts";
 import { call } from "./bits";
+import ChatList, { type Chats } from "./chats";
 import Now from "./now";
 import Numbers from "./numbers";
 import { MailPanel, OrderPanel, TrayQuestion } from "./panels";
@@ -15,6 +16,7 @@ import Queue from "./queue";
 const TABS = [
   { id: "now", name: "Now", Icon: Printer },
   { id: "queue", name: "Queue", Icon: ListOrdered },
+  { id: "chats", name: "Chats", Icon: MessageCircle },
   { id: "numbers", name: "Numbers", Icon: ChartNoAxesColumn },
   { id: "alerts", name: "Alerts", Icon: Bell },
 ] as const;
@@ -55,6 +57,26 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
     setNow(Date.now());
   }, [loadQueue]);
   useQuietPoll(look, 10_000);
+
+  // Instagram chats: read once for the badge, then only while that tab is open
+  const [chats, setChats] = useState<Chats | null>(null);
+  const [chatsLost, setChatsLost] = useState<string | null>(null);
+  const loadChats = useCallback(async () => {
+    try {
+      setChats(await call<Chats>("/api/admin/chats"));
+      setChatsLost(null);
+    } catch (e) {
+      setChatsLost(e instanceof Error ? e.message : "Couldn't load your Instagram chats.");
+    }
+  }, []);
+  useQuietPoll(loadChats, tab === "chats" ? 15_000 : 3600_000);
+  const wake = useCallback(async (id: string) => {
+    try {
+      setChats(await call<Chats>("/api/admin/chats", { id }));
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "That didn't work.");
+    }
+  }, []);
 
   useEffect(() => {
     setTab(tabFrom(location.href));
@@ -100,6 +122,7 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
   const ready = station && queue;
   const head = ready ? headline(live, queue.orders, now) : null;
   const badge = queue ? queue.orders.filter(needsDecision).length + queue.mail.filter((m) => m.status === "paid").length : 0;
+  const badges: Partial<Record<Tab, number>> = { queue: badge, chats: chats?.chats.filter((c) => c.state === "needsYou").length ?? 0 };
   const order = open && open.kind !== "mail" ? queue?.orders.find((o) => o.id === open.id) : null;
   const mail = open?.kind === "mail" ? queue?.mail.find((m) => m.id === open.id) : null;
 
@@ -108,7 +131,7 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
       <button key={id} onClick={() => go(id)} aria-current={tab === id ? "page" : undefined} className={cn("relative flex items-center justify-center rounded-[20px] font-bold", side ? "h-12 justify-start gap-3 px-4 text-[16px]" : "h-[52px] min-w-0 flex-1 flex-col gap-1 text-[13px] leading-none", tab === id ? "bg-[color:var(--pop-pink)] text-[color:var(--paper)]" : cn("text-[color:var(--ink-soft)]", side && "hover:bg-[color:var(--blush)]"))}>
         <Icon size={side ? 20 : 19} strokeWidth={2.2} />
         {name}
-        {id === "queue" && badge > 0 && <span className={cn("flex h-5 min-w-5 items-center justify-center rounded-full bg-[color:var(--sunshine)] px-1.5 text-[13px] text-[color:var(--ink)]", side ? "ml-auto" : "absolute right-[calc(50%-26px)] top-0.5")}>{badge}</span>}
+        {!!badges[id] && <span className={cn("flex h-5 min-w-5 items-center justify-center rounded-full bg-[color:var(--sunshine)] px-1.5 text-[13px] text-[color:var(--ink)]", side ? "ml-auto" : "absolute right-[calc(50%-26px)] top-0.5")}>{badges[id]}</span>}
       </button>
     ));
 
@@ -123,6 +146,7 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
         {lost && <p role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-[color:var(--sunshine)] px-4 py-3 text-[15px] font-bold "><WifiOff size={18} className="shrink-0" /> {lost}</p>}
         {tab === "now" && <Now head={head} station={live} queue={queue} now={now} onOpen={setOpen} act={act} goQueue={() => go("queue")} />}
         {tab === "queue" && <Queue queue={queue} now={now} onOpen={setOpen} act={act} />}
+        {tab === "chats" && <ChatList data={chats} error={chatsLost} now={now} wake={wake} />}
         {tab === "numbers" && <Numbers />}
         {tab === "alerts" && <Alerts email={email} logOut={logOut} />}
       </main>
