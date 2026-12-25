@@ -3,7 +3,7 @@
  * stops the same problem buzzing twice, and quiet hours. No imports, so they're tested on their own.
  */
 
-export const ALERT_KINDS = ["printer", "offline", "failed", "supplies", "mail"] as const;
+export const ALERT_KINDS = ["printer", "offline", "failed", "supplies", "mail", "chat", "booking"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export interface AlertSettings {
@@ -11,7 +11,7 @@ export interface AlertSettings {
   quiet: { on: boolean; from: number; to: number; tz: string };
 }
 export const DEFAULT_SETTINGS: AlertSettings = {
-  kinds: { printer: true, offline: true, failed: true, supplies: true, mail: true },
+  kinds: { printer: true, offline: true, failed: true, supplies: true, mail: true, chat: true, booking: true },
   quiet: { on: false, from: 23, to: 8, tz: "America/New_York" },
 };
 
@@ -44,6 +44,7 @@ export function isQuiet(q: AlertSettings["quiet"], now: number): boolean {
 
 /** The kind of a print-station alert, from the title the station gives it. */
 export function kindOf(title: string): AlertKind {
+  if (/instagram/i.test(title)) return "chat";
   if (/mail order/i.test(title)) return "mail";
   if (/running low/i.test(title)) return "supplies";
   if (/order .*(can't be printed|failed)|check order/i.test(title)) return "failed";
@@ -54,13 +55,16 @@ export function kindOf(title: string): AlertKind {
 export function problemKey(kind: AlertKind, text: string): string {
   if (kind === "failed") return `failed:${/order (\S{4,})/i.exec(text)?.[1].slice(-6).toLowerCase() ?? "?"}`;
   if (kind === "offline") return "offline";
-  if (kind === "mail") return `mail:${text.slice(0, 80)}`;
+  if (kind === "mail" || kind === "chat" || kind === "booking") return `${kind}:${text.slice(0, 80)}`;
   // a "paper jam" is a jam
   const word = ["jam", "ribbon", "paper", "lid", "cover", "connect", "log in", "button"].find((w) => text.toLowerCase().includes(w)) ?? "other";
   return `${kind}:${word}`;
 }
 
-export const COOL_DOWN_MS: Record<AlertKind, number> = { printer: 20 * 60_000, offline: 20 * 60_000, failed: 60 * 60_000, supplies: 3 * 3600_000, mail: 0 };
+export const COOL_DOWN_MS: Record<AlertKind, number> = { printer: 20 * 60_000, offline: 20 * 60_000, failed: 60 * 60_000, supplies: 3 * 3600_000, mail: 0, chat: 10 * 60_000, booking: 0 };
+
+/** The tab an alert opens. */
+export const alertTab = (kind: AlertKind) => ({ mail: "orders", chat: "chats", booking: "events", printer: "printer", offline: "printer", failed: "printer", supplies: "printer" })[kind];
 
 /** Which alerts went out lately: key → when. */
 export type Sent = Record<string, number>;

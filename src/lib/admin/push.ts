@@ -1,5 +1,5 @@
 import { LEGAL } from "@/lib/legal";
-import { cleanSettings, decide, kindOf, problemKey, type AlertKind, type AlertSettings, type Sent } from "./alert-rules";
+import { alertTab, cleanSettings, decide, kindOf, problemKey, type AlertKind, type AlertSettings, type Sent } from "./alert-rules";
 import { getDoc, putDoc } from "./docs";
 import { pushKeys, sendPush, type PushMessage, type Subscription } from "./web-push";
 
@@ -55,7 +55,7 @@ export async function alertPhone(a: { kind: AlertKind; title: string; body: stri
     if (!d.send) return;
     await putDoc("sent", d.sent);
     // nobody got it: don't count it as told
-    if (!(await deliver(phones, { title: a.title, body: a.body.slice(0, 240), tag: key, url: a.kind === "mail" ? "/admin?tab=queue" : "/admin" }))) await putDoc("sent", sent ?? {});
+    if (!(await deliver(phones, { title: a.title, body: a.body.slice(0, 240), tag: key, url: `/admin?tab=${alertTab(a.kind)}` }))) await putDoc("sent", sent ?? {});
   } catch (e) {
     console.error("[owner-push]", e instanceof Error ? e.message : e);
   }
@@ -65,5 +65,7 @@ export async function alertPhone(a: { kind: AlertKind; title: string; body: stri
 export const alertFromEmail = (o: { title: string; subject?: string; text: string }) => {
   const title = o.title.replace(/^Print station:\s*/, "");
   const kind = kindOf(`${title} ${o.subject ?? ""}`);
-  return kind === "mail" ? alertPhone({ kind, title: "New mail order", body: (o.subject ?? "").replace(/^New mail order:\s*/, "") || "Open the queue to print it.", about: o.text }) : alertPhone({ kind, title, body: o.text });
+  // someone's words don't belong on a lock screen
+  if (kind === "chat") return alertPhone({ kind, title: "Instagram needs you", body: "The bot couldn't answer someone. Open Chats to see who.", about: o.text });
+  return kind === "mail" ? alertPhone({ kind, title: "New mail order", body: (o.subject ?? "").replace(/^New mail order:\s*/, "") || "Open your orders to print it.", about: o.text }) : alertPhone({ kind, title, body: o.text });
 };

@@ -13,7 +13,15 @@ export interface EventInquiry {
   eventType: string | null;
   message: string | null;
   createdAt: string;
+  /** what the owner keeps on it in /admin (missing on a fresh request) */
+  stage?: string;
+  price?: number | null;
+  paid?: boolean;
+  notes?: string | null;
+  /** typed in by the owner, not sent from the site */
+  mine?: boolean;
 }
+export type EventPatch = Partial<Omit<EventInquiry, "id" | "createdAt" | "message">>;
 
 const inMemory = () => !dbOn();
 const mem = (): EventInquiry[] => (((globalThis as Record<string, unknown>).__eventInquiries ??= []) as EventInquiry[]);
@@ -34,7 +42,9 @@ function ensureTable() {
       message TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
-  `.catch((e) => {
+  `.then(() => getDb()`ALTER TABLE event_inquiries ADD COLUMN IF NOT EXISTS stage TEXT NOT NULL DEFAULT 'new', ADD COLUMN IF NOT EXISTS price INT,
+    ADD COLUMN IF NOT EXISTS paid BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN IF NOT EXISTS notes TEXT, ADD COLUMN IF NOT EXISTS mine BOOLEAN NOT NULL DEFAULT FALSE`
+  ).catch((e) => {
     ready = null;
     throw e;
   });
@@ -66,5 +76,33 @@ export async function listInquiries(limit = 200): Promise<EventInquiry[]> {
     eventType: (r.event_type as string) ?? null,
     message: (r.message as string) ?? null,
     createdAt: new Date(r.created_at as string).toISOString(),
+    stage: String(r.stage),
+    price: r.price == null ? null : Number(r.price),
+    paid: Boolean(r.paid),
+    notes: (r.notes as string) ?? null,
+    mine: Boolean(r.mine),
   }));
+}
+
+/** The owner's changes, only the fields given. False when it isn't there. */
+export async function updateInquiry(id: string, p: EventPatch): Promise<boolean> {
+  if (inMemory()) {
+    const i = mem().find((x) => x.id === id);
+    return !!i && !!Object.assign(i, p);
+  }
+  await ensureTable();
+  const has = (k: keyof EventPatch) => p[k] !== undefined;
+  const rows = await getDb()`UPDATE event_inquiries SET
+      stage = COALESCE(${p.stage ?? null}, stage), name = COALESCE(${p.name ?? null}, name), email = COALESCE(${p.email ?? null}, email),
+      paid = COALESCE(${p.paid ?? null}, paid), mine = COALESCE(${p.mine ?? null}, mine),
+      phone = CASE WHEN ${has("phone")} THEN ${p.phone ?? null} ELSE phone END,
+      event_date = CASE WHEN ${has("eventDate")} THEN ${p.eventDate ?? null} ELSE event_date END,
+      location = CASE WHEN ${has("location")} THEN ${p.location ?? null} ELSE location END,
+      guests = CASE WHEN ${has("guests")} THEN ${p.guests ?? null} ELSE guests END,
+      hours = CASE WHEN ${has("hours")} THEN ${p.hours ?? null} ELSE hours END,
+      event_type = CASE WHEN ${has("eventType")} THEN ${p.eventType ?? null} ELSE event_type END,
+      notes = CASE WHEN ${has("notes")} THEN ${p.notes ?? null} ELSE notes END,
+      price = CASE WHEN ${has("price")} THEN ${p.price ?? null}::int ELSE price END
+    WHERE id = ${id} RETURNING id`;
+  return rows.length > 0;
 }

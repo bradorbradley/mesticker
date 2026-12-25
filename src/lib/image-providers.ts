@@ -16,6 +16,7 @@
  * otherwise our own flood-fill cutout).
  */
 
+import { noteAi } from "@/lib/ai-health";
 import { generateAtQuality, generateFromImages } from "@/lib/generation";
 import { removeBackground } from "@/lib/removebg";
 import { cutoutWhiteBackground } from "@/lib/cutout";
@@ -119,6 +120,10 @@ const GEMINI_MODELS = Array.from(
   )
 );
 let workingGeminiModel: string | null = null;
+const googleSaid = (why: string) => {
+  noteAi("google", why);
+  return new Error(why);
+};
 
 /** Google image models the booth may ask for by name (e.g. to compare speed). */
 export const GEMINI_CHOICES = ["gemini-3.1-flash-image", "gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image", "gemini-3-pro-image"] as const;
@@ -151,7 +156,8 @@ async function generateGemini(image: string, prompt: string, only?: string) {
       continue;
     }
     const json = await res.json();
-    if (!res.ok) throw new Error(json?.error?.message || `Gemini error ${res.status}`);
+    if (!res.ok) throw googleSaid(json?.error?.message || `Gemini error ${res.status}`);
+    noteAi("google");
     type Part = { inlineData?: { data: string; mimeType?: string }; inline_data?: { data: string; mime_type?: string } };
     const parts: Part[] = json?.candidates?.[0]?.content?.parts ?? [];
     const part = parts.find((p) => p.inlineData || p.inline_data);
@@ -183,7 +189,8 @@ export async function generateScene(prompt: string, references: string[], aspect
     body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } } }),
   });
   const json = await res.json();
-  if (!res.ok) throw new Error(json?.error?.message || `Gemini error ${res.status}`);
+  if (!res.ok) throw googleSaid(json?.error?.message || `Gemini error ${res.status}`);
+  noteAi("google");
   type Part = { inlineData?: { data: string; mimeType?: string }; inline_data?: { data: string; mime_type?: string } };
   const out: Part[] = json?.candidates?.[0]?.content?.parts ?? [];
   const part = out.find((p) => p.inlineData || p.inline_data);
@@ -223,7 +230,12 @@ async function generateFal(image: string, prompt: string) {
     body: JSON.stringify({ prompt: whiteBackgroundPrompt(prompt), image_url: image, output_format: "png" }),
   });
   const json = await res.json();
-  if (!res.ok) throw new Error(json?.detail?.[0]?.msg || json?.detail || `fal error ${res.status}`);
+  if (!res.ok) {
+    const why = String(json?.detail?.[0]?.msg || json?.detail || `fal error ${res.status}`);
+    noteAi("fal", why);
+    throw new Error(why);
+  }
+  noteAi("fal");
   const url: string | undefined = json?.images?.[0]?.url;
   if (!url) throw new Error("fal returned no image");
   const img = await fetch(url);

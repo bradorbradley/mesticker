@@ -16,7 +16,12 @@ export const ago = (iso: string, now: number) => {
 };
 export const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
+/** The demo page answers from sample data instead of the server. */
+let stand: ((url: string, body?: unknown) => Promise<unknown>) | null = null;
+export const answerWith = (f: typeof stand) => void (stand = f);
+
 export async function call<T>(url: string, body?: unknown): Promise<T> {
+  if (stand) return (await stand(url, body)) as T;
   let res: Response;
   try {
     res = await fetch(url, { cache: "no-store", ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
@@ -39,6 +44,39 @@ export function Button({ look = "main", busy, className, children, ...p }: React
     </button>
   );
 }
+
+/** Another site, in a new tab. */
+export const Out = ({ look = "row", className, children, ...p }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { look?: keyof typeof LOOKS }) => (
+  <a target="_blank" rel="noreferrer" {...p} className={cn("relative inline-flex items-center justify-center gap-2 text-center", LOOKS[look], className)}>{children}</a>
+);
+
+/** A short row of choices, one on. */
+export function Choice<T extends string>({ all, on, pick, label, className }: { all: { id: T; name: string; n?: number }[]; on: T; pick: (id: T) => void; label: string; className?: string }) {
+  return (
+    <div className={cn("flex rounded-full bg-[color:var(--paper)] p-1 [box-shadow:var(--shadow-pill)] lg:max-w-md", className)} role="group" aria-label={label}>
+      {all.map((x) => (
+        <button key={x.id} onClick={() => pick(x.id)} aria-pressed={on === x.id} className={cn("flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-1 text-[15px] font-extrabold", on === x.id ? "bg-[color:var(--ink)] text-[color:var(--paper)]" : "text-[color:var(--ink-soft)]")}>
+          {x.name}
+          {!!x.n && <span className="text-[13px] font-bold opacity-80">{x.n}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const Loading = ({ className = "h-72" }: { className?: string }) => <div className={cn("animate-pulse rounded-3xl bg-[color:var(--blush)]", className)} aria-label="Loading" />;
+export const Sorry = ({ children }: { children: React.ReactNode }) => <p role="alert" className="mb-4 rounded-2xl bg-[color:var(--paper)] px-4 py-3 text-[15px] font-bold text-[color:var(--status-problem)] [box-shadow:var(--shadow-card)]">{children}</p>;
+export const Big = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
+  <div className="mb-4 flex min-h-11 items-center justify-between gap-3 px-1">
+    <h1 className="font-display text-[32px] font-extrabold leading-none">{children}</h1>
+    {right}
+  </div>
+);
+/** "Dec 24", with the year when it isn't this one. */
+export const day = (iso: string, now = Date.now()) => {
+  const d = /^\d{4}-\d\d-\d\d$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+};
 
 const MARKS = { ok: Check, wait: Clock, problem: CircleAlert };
 /** A status is always an icon and a word, never colour alone. */

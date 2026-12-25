@@ -34,8 +34,8 @@ async function compute(range: Range, tz: string): Promise<Metrics> {
   const now = Date.now();
   let slug: string | null = null;
   if (range === "event") {
-    // the last party people made stickers at (website and gift pages aren't parties)
-    const [e] = await rowsOrNone(sql`SELECT event FROM guest_creations WHERE event NOT IN ('web', 'gift') ORDER BY created_at DESC LIMIT 1`);
+    // the last party people made stickers at (website, gift and Instagram pages aren't parties)
+    const [e] = await rowsOrNone(sql`SELECT event FROM guest_creations WHERE event NOT IN ('web', 'gift', 'instagram') ORDER BY created_at DESC LIMIT 1`);
     slug = e ? String(e.event) : null;
     if (!slug) return summarize(range, null, { booth: [], mail: [], prints: { orders: 0, sheets: 0, failed: 0, sheetSeconds: null, waitSeconds: null }, made: 0, bought: 0, styles: [] }, [], bundlePrice, String, now);
   }

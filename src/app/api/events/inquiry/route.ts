@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { alertPhone } from "@/lib/admin/push";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 import { listInquiries, saveInquiry } from "@/lib/event-inquiries";
 
@@ -51,6 +52,8 @@ export async function POST(request: NextRequest) {
       message: clip(body.message, 3000),
     };
     await saveInquiry(inquiry);
+    // the owner's phone (no names on a lock screen); the whole request is in /admin, Events
+    await alertPhone({ kind: "booking", title: "New booking request", body: [inquiry.eventType, inquiry.eventDate, inquiry.location].filter(Boolean).join(", ") || "Open Events to read it.", about: inquiry.id });
 
     // heads-up email to you (optional; the inquiry is saved either way)
     const key = process.env.RESEND_API_KEY;

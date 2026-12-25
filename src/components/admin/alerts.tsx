@@ -8,6 +8,8 @@ import { Button, call, Card, Switch, Title } from "./bits";
 interface State { settings: AlertSettings; phones: { endpoint: string; name: string; at: string }[]; publicKey: string | null }
 
 const KINDS: { id: AlertKind; name: string; more: string }[] = [
+  { id: "booking", name: "New booking request", more: "Someone wants you at their event" },
+  { id: "chat", name: "Instagram needs you", more: "The bot couldn't answer someone" },
   { id: "printer", name: "Printer needs you", more: "Jams, no paper, stuck" },
   { id: "offline", name: "Printer is offline", more: "Only while a paid order waits" },
   { id: "failed", name: "A sheet didn't print", more: "So you can print it again" },

@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, ChevronRight, Copy } from "lucide-react";
 import { mayHaveComeOut, needsDecision, plainReason, wasCancelled, type AdminMail, type AdminOrder } from "@/lib/admin/rules";
 import type { Act } from "./admin-app";
-import { ago, Button, clock, money, Panel, Pic, plural } from "./bits";
+import { ago, Button, clock, day, money, Panel, Pic, plural } from "./bits";
 
 /** One thing at a time: a tap that spends paper or stops a print asks once more, in the same spot. */
 function useSteps(act: Act, on: "order" | "mail", id: string) {
@@ -78,13 +78,14 @@ export function OrderPanel({ order: o, now, act, onClose, onTray }: { order: Adm
   );
 }
 
-export function MailPanel({ mail: m, act, onClose }: { mail: AdminMail; act: Act; onClose: () => void }) {
+export function MailPanel({ mail: m, act, onClose, onPerson }: { mail: AdminMail; act: Act; onClose: () => void; onPerson: (id: string) => void }) {
   const { busy, sure, setSure, run } = useSteps(act, "mail", m.id);
   const [copied, setCopied] = useState(false);
   const copy = () => navigator.clipboard?.writeText(m.address.join("\n")).then(() => setCopied(true), () => {});
   return (
     <Panel title={m.name ?? "Mail order"} onClose={onClose}>
       <p className="text-[17px]">{plural(m.sheets, "sheet")}, {money(m.amount)}</p>
+      <p className="text-[15px] text-[color:var(--ink-soft)]">Paid {day(m.paidAt)}{m.shippedAt ? `, mailed ${day(m.shippedAt)}` : ""}</p>
       <div className="mt-4 flex gap-4 overflow-x-auto pb-1">
         {(m.lines.length ? m.lines : [{ label: "", qty: m.sheets, preview: m.preview }]).map((l, i) => (
           <figure key={i} className="w-[104px] shrink-0">
@@ -98,6 +99,7 @@ export function MailPanel({ mail: m, act, onClose }: { mail: AdminMail; act: Act
         {m.address.length > 0 && <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-extrabold text-[color:var(--pop-pink)]">{copied ? <><Check size={17} /> Copied</> : <><Copy size={17} /> Copy</>}</span>}
       </button>
       {m.email && <a href={`mailto:${m.email}`} className="mt-3 block truncate px-1 text-[15px] font-bold text-[color:var(--ink-soft)] underline underline-offset-2">{m.email}</a>}
+      {m.owner && <button onClick={() => onPerson(m.owner!)} className="mt-1 flex min-h-11 items-center gap-1 px-1 text-[15px] font-extrabold text-[color:var(--pop-pink)]">See this customer <ChevronRight size={17} /></button>}
       {sure === "printAgain" ? (
         <Confirm yes={`Print ${plural(m.sheets, "sheet")}`} text="You already sent this one. This prints another copy." busy={busy === "printAgain"} onYes={() => run("printAgain", { confirmed: true })} onNo={() => setSure(null)} />
       ) : (

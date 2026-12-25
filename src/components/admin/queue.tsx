@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { needsDecision, plainReason, wasCancelled, type AdminMail, type AdminOrder } from "@/lib/admin/rules";
 import type { Act, Open } from "./admin-app";
-import { ago, Badge, Button, Card, clock, minutes, money, Pic, plural, Title } from "./bits";
+import { ago, Badge, Button, Card, clock, Loading, minutes, money, Pic, plural, Title } from "./bits";
 
 const FROM = { booth: null, mail: "Mail order", studio: "Your print" };
 
@@ -51,25 +51,19 @@ export function MailRow({ m, now, onOpen, act }: { m: AdminMail; now: number; on
   );
 }
 
-/** Every order in one place, in the order you'd deal with it. Tap one for more. */
-export default function Queue({ queue, now, onOpen, act }: { queue: { orders: AdminOrder[]; mail: AdminMail[] } | null; now: number; onOpen: (o: Open) => void; act: Act }) {
-  if (!queue) return <div className="h-72 animate-pulse rounded-3xl bg-[color:var(--blush)]" aria-label="Loading" />;
+/** Every print of the last days, in the order you'd deal with it. Tap one for more. */
+export default function Queue({ queue, now, onOpen }: { queue: { orders: AdminOrder[] } | null; now: number; onOpen: (o: Open) => void }) {
+  if (!queue) return <Loading />;
   const today = new Date(now).toDateString();
-  const isToday = (iso: string | null) => !!iso && new Date(iso).toDateString() === today;
   const by = (f: (o: AdminOrder) => boolean) => queue.orders.filter(f);
-  const groups: { name: string; rows: AdminOrder[] }[] = [
+  const live = [
     { name: "Didn't finish", rows: by(needsDecision) },
     { name: "Printing", rows: by((o) => o.status === "printing") },
     { name: "Waiting", rows: by((o) => o.status === "queued") },
   ];
-  const done: { name: string; rows: AdminOrder[] }[] = [
-    { name: "Done today", rows: by((o) => o.status === "done" && isToday(o.doneAt)) },
+  const over = [
+    { name: "Done today", rows: by((o) => o.status === "done" && !!o.doneAt && new Date(o.doneAt).toDateString() === today) },
     { name: "Cancelled or skipped", rows: by((o) => o.status === "failed" && !needsDecision(o)) },
-  ];
-  const mail = [
-    { name: "Mail orders to print", rows: queue.mail.filter((m) => m.status === "paid") },
-    { name: "Pack and ship", rows: queue.mail.filter((m) => m.status === "printing") },
-    { name: "Shipped this week", rows: queue.mail.filter((m) => m.status === "shipped") },
   ];
   const list = (g: { name: string; rows: AdminOrder[] }) => g.rows.length > 0 && (
     <div key={g.name}>
@@ -77,22 +71,10 @@ export default function Queue({ queue, now, onOpen, act }: { queue: { orders: Ad
       <Card className="p-2">{g.rows.map((o) => <OrderRow key={o.id} o={o} now={now} onOpen={onOpen} />)}</Card>
     </div>
   );
-  const posts = (g: { name: string; rows: AdminMail[] }) => g.rows.length > 0 && (
-    <div key={g.name}>
-      <Title n={g.rows.length}>{g.name}</Title>
-      <Card className="p-2">{g.rows.map((m) => <MailRow key={m.id} m={m} now={now} onOpen={onOpen} act={act} />)}</Card>
-    </div>
-  );
-  const nothing = ![...groups, ...done].some((g) => g.rows.length) && !queue.mail.length;
   return (
-    <>
-      <h1 className="mb-5 px-1 font-display text-[32px] font-extrabold leading-none">Queue</h1>
-      {nothing ? <Card className="text-[17px]">No orders yet today.</Card> : (
-        <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
-          <div className="grid gap-6">{groups.map(list)}{!groups.some((g) => g.rows.length) && <Card className="text-[17px]">Nothing is waiting to print.</Card>}<div className="hidden gap-6 lg:grid">{done.map(list)}</div></div>
-          <div className="grid gap-6">{mail.map(posts)}<div className="grid gap-6 lg:hidden">{done.map(list)}</div></div>
-        </div>
-      )}
-    </>
+    <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
+      <div className="grid gap-6">{live.map(list)}{!live.some((g) => g.rows.length) && <Card className="text-[17px]">Nothing is waiting to print.</Card>}</div>
+      <div className="grid gap-6">{over.map(list)}</div>
+    </div>
   );
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RotateCw } from "lucide-react";
 import type { Metrics, Range } from "@/lib/admin/metrics-math";
 import { cn } from "@/lib/utils";
+import { Bars } from "./bars";
 import { call, Card, money, plural, Title } from "./bits";
 
 const RANGES: { id: Range; name: string }[] = [
@@ -12,13 +13,6 @@ const RANGES: { id: Range; name: string }[] = [
   { id: "30d", name: "30 days" },
   { id: "event", name: "Last party" },
 ];
-
-const hour = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
-const barName = (key: string, long: boolean) => {
-  const [day, h] = key.split(" ");
-  if (h) return hour(Number(h));
-  return new Date(`${day}T12:00:00`).toLocaleDateString("en-US", long ? { weekday: "short", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
-};
 
 export default function Numbers() {
   const [range, setRange] = useState<Range>("7d");
@@ -75,7 +69,7 @@ function Body({ m }: { m: Metrics }) {
         {m.event && <p className="mb-1 text-[16px] font-bold">{m.event}</p>}
         <b className="block font-display text-[50px] font-extrabold leading-none tracking-tight">{money(m.revenue)}</b>
         <p className="mt-2 text-[16px] text-[color:var(--ink-soft)]">{m.orders ? `${plural(m.orders, "paid order")}. ${money(m.boothRevenue)} at the booth, ${money(m.mailRevenue)} by mail.` : "No paid orders."}</p>
-        {m.bars.length > 1 && <Bars bars={m.bars} />}
+        {m.bars.length > 1 && <Bars bars={m.bars.map((b) => ({ key: b.key, value: b.cents, more: plural(b.orders, "order") }))} say={money} />}
       </Card>
       <div>
         <Title>Printing</Title>
@@ -113,32 +107,10 @@ function Body({ m }: { m: Metrics }) {
         <ul className="grid gap-1.5 px-1 text-[15px] leading-snug text-[color:var(--ink-soft)]">
           <li>Booth money uses your price list, so discounts don&apos;t show.</li>
           <li>Refunds aren&apos;t taken off. Those are in Stripe.</li>
-          <li>Visitors aren&apos;t counted here. Those are in PostHog.</li>
+          <li>Visitors are on Home.</li>
           <li>Free and test orders don&apos;t count as money.</li>
         </ul>
       </div>
-    </div>
-  );
-}
-
-/** Money per day (per hour today). One colour, one scale; tap or point at a bar for its number. */
-function Bars({ bars }: { bars: Metrics["bars"] }) {
-  const best = bars.reduce((a, b, i) => (b.cents > bars[a].cents ? i : a), 0);
-  const [at, setAt] = useState<number | null>(null);
-  const max = Math.max(1, ...bars.map((b) => b.cents));
-  const on = at ?? (bars[best].cents ? best : null);
-  const ends = [0, Math.floor((bars.length - 1) / 2), bars.length - 1];
-  return (
-    <div className="mt-6" onMouseLeave={() => setAt(null)}>
-      <p className="h-6 text-[15px]" aria-live="polite">{on != null && <><b>{money(bars[on].cents)}</b> <span className="text-[color:var(--ink-soft)]">{at == null ? `best ${bars[on].key.includes(" ") ? "hour" : "day"}, ` : ""}{barName(bars[on].key, true)}</span></>}</p>
-      <div className="mt-2 flex h-36 items-stretch border-b-2 border-[color:var(--hairline)]">
-        {bars.map((b, i) => (
-          <button key={b.key} onMouseEnter={() => setAt(i)} onFocus={() => setAt(i)} onClick={() => setAt(i)} aria-label={`${barName(b.key, true)}: ${money(b.cents)}, ${plural(b.orders, "order")}`} className="group flex min-w-0 flex-1 items-end justify-center px-px">
-            <span className={cn("block w-full max-w-6 rounded-t lg:max-w-16 transition-colors", on === i ? "bg-[color:var(--ink)]" : "bg-[color:var(--bubble)]")} style={{ height: b.cents ? `${Math.max(3, (b.cents / max) * 100)}%` : 0 }} />
-          </button>
-        ))}
-      </div>
-      <div className="mt-1.5 flex justify-between text-[14px] text-[color:var(--ink-soft)]" aria-hidden="true">{ends.map((i) => <span key={i}>{barName(bars[i].key, false)}</span>)}</div>
     </div>
   );
 }

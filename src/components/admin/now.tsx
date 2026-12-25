@@ -5,7 +5,7 @@ import { mayHaveComeOut, needsDecision, parseSupplies, plainReason, RIBBON, shee
 import { cn } from "@/lib/utils";
 import type { Act, Open } from "./admin-app";
 import { ago, Button, Card, minutes, Pic, plural, Title } from "./bits";
-import { MailRow, OrderRow } from "./queue";
+import { OrderRow } from "./queue";
 import { useState } from "react";
 
 const TONES = {
@@ -26,7 +26,6 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
   const failed = queue.orders.filter(needsDecision);
   const printing = queue.orders.find((o) => o.id === station?.current?.id) ?? queue.orders.find((o) => o.status === "printing");
   const waiting = queue.orders.filter((o) => o.status === "queued" && o.pay !== "unpaid");
-  const toMail = queue.mail.filter((m) => m.status !== "shipped");
   const each = typicalSheet(queue.orders);
 
   return (
@@ -63,15 +62,6 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
             {waiting.length > 4 && <button onClick={goQueue} className="flex w-full items-center justify-center gap-1 p-3 text-[15px] font-extrabold text-[color:var(--pop-pink)]">See all {waiting.length} <ChevronRight size={17} /></button>}
           </Card>
         </div>
-        {toMail.length > 0 && (
-          <div>
-            <Title n={toMail.length}>To mail</Title>
-            <Card className="p-2">
-              {toMail.slice(0, 3).map((m) => <MailRow key={m.id} m={m} now={now} onOpen={onOpen} act={act} />)}
-              {toMail.length > 3 && <button onClick={goQueue} className="flex w-full items-center justify-center gap-1 p-3 text-[15px] font-extrabold text-[color:var(--pop-pink)]">See all {toMail.length} <ChevronRight size={17} /></button>}
-            </Card>
-          </div>
-        )}
       </div>
     </div>
   );

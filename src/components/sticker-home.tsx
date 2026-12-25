@@ -214,8 +214,8 @@ function StickerHomeScreen(p: Props) {
       const raw = localStorage.getItem(`ms-bag-${p.k}`);
       if (raw) setBag(JSON.parse(raw) as BagLine[]);
     } catch {}
-    // remember this page on this phone (Try it on the home page comes back here)
-    fetch("/api/me/remember", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k: p.k }) }).catch(() => {});
+    // remember this page on this phone (Try it on the home page comes back here); not when the owner is only looking (from /admin)
+    if (!new URLSearchParams(location.search).has("peek")) fetch("/api/me/remember", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k: p.k }) }).catch(() => {});
   }, [p.k]);
   useEffect(() => {
     try {
