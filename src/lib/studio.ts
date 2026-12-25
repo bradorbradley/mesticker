@@ -184,8 +184,10 @@ export async function setStudioPhoto(orderId: string, url: string) {
 // ---------------------------------------------------------------- sheets made in the studio
 
 /** Free sheets per account, and how many more each paid order unlocks. */
-/** Guest generation limits (free sheets, chat budgets): off unless GEN_LIMITS=on. Moderation always applies. */
-export const LIMITS_ON = process.env.GEN_LIMITS === "on";
+/** Guest generation limits (free sheets, chat budgets): on unless GEN_LIMITS=off. Moderation always applies. */
+export const LIMITS_ON = process.env.GEN_LIMITS !== "off";
+/** Sheets made before the limits came back don't count, so nobody who made a lot is suddenly locked out. */
+const LIMITS_SINCE = "2026-12-25T21:00:00Z";
 /** "unlimited" as a count the page can still do arithmetic with; the page hides counts this big */
 export const UNLIMITED = 999;
 export const SHEET_LIMIT = Number(process.env.STUDIO_SHEET_LIMIT) || 5;
@@ -276,6 +278,13 @@ export async function deleteVersion(id: number): Promise<boolean> {
   return true;
 }
 /** A copy of a sheet (its stickers, ideas and settings) as its newest, active version, to edit. */
+/** The version of this sheet made before this one (finished, unless `any`), or null. */
+export async function versionBefore(id: number, any = false): Promise<number | null> {
+  const s = await sheetById(id);
+  if (!s) return null;
+  const [r] = await getDb()`SELECT id FROM studio_sheets WHERE COALESCE(group_id, id) = ${s.groupId} AND id < ${id} AND NOT hidden AND hero IS NOT NULL AND (${any} OR sheet_url IS NOT NULL) ORDER BY id DESC LIMIT 1`;
+  return r ? Number(r.id) : null;
+}
 export async function cloneAsVersion(baseId: number, note: string | null, opts: { activate?: boolean } = {}): Promise<number | null> {
   await ensure();
   const sql = getDb();
@@ -331,18 +340,18 @@ export async function sheetsLeft(guestId: string): Promise<{ used: number; allow
   await ensure();
   const sql = getDb();
   // sheets made for them (gifts, studio sheets) don't use up their free ones
-  const [u] = await sql`SELECT COUNT(*)::int AS n FROM studio_sheets WHERE guest_id = ${guestId} AND NOT bonus AND look <> 'gift'`;
+  const [u] = await sql`SELECT COUNT(*)::int AS n FROM studio_sheets WHERE guest_id = ${guestId} AND NOT bonus AND look <> 'gift' AND created_at >= ${LIMITS_SINCE}`;
   const [p] = await sql`SELECT COUNT(*)::int AS n FROM studio_orders WHERE guest_id = ${guestId} AND status <> 'pending'`;
   if (!LIMITS_ON) return { used: Number(u.n), allowed: Number(u.n) + UNLIMITED };
   return { used: Number(u.n), allowed: SHEET_LIMIT + SHEETS_PER_ORDER * Number(p.n) };
 }
 /** Start a sheet if they have one left; null when they've used them all. */
-export async function reserveSheet(o: { guestId: string; orderId: string; look: string; label: string | null; photoUrl: string; people: number; ideas: string[] }): Promise<number | null> {
-  const { allowed } = await sheetsLeft(o.guestId);
+export async function reserveSheet(o: { guestId: string; orderId: string; look: string; label: string | null; photoUrl: string; people: number; ideas: string[]; /** an Instagram chat: it keeps its own daily limit */ chat?: boolean }): Promise<number | null> {
+  const allowed = o.chat ? 1e6 : (await sheetsLeft(o.guestId)).allowed;
   const rows = await getDb()`
     INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, ideas, poses)
     SELECT ${o.guestId}, ${o.orderId}, ${o.look}, ${o.label}, ${o.photoUrl}, ${o.people}, ${JSON.stringify(o.ideas)}::jsonb, ${JSON.stringify(o.ideas.map(() => null))}::jsonb
-    WHERE (SELECT COUNT(*) FROM studio_sheets WHERE guest_id = ${o.guestId} AND NOT bonus AND look <> 'gift') < ${allowed}
+    WHERE (SELECT COUNT(*) FROM studio_sheets WHERE guest_id = ${o.guestId} AND NOT bonus AND look <> 'gift' AND created_at >= ${LIMITS_SINCE}) < ${allowed}
     RETURNING id`;
   return rows.length ? Number(rows[0].id) : null;
 }

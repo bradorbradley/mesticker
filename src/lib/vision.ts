@@ -10,9 +10,8 @@
  * Cost: ~$0.002 per call (~500 in / ~400 out tokens).
  */
 
-import OpenAI from "openai";
+import { hear, openai } from "@/lib/ai";
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "" });
 
 const SYSTEM_PROMPT = `You are the lead designer for the world's most premium iMessage sticker pack studio. Your packs are collected, traded, screenshotted, and gifted. People obsess over them.
 
@@ -328,10 +327,7 @@ export async function describeOutfit(stickerUrl: string): Promise<string | null>
 
 /** Speech → text for the talk button (webm from Chrome/Android, mp4 from iPhone). */
 export async function transcribe(audio: Buffer, type: string): Promise<string> {
-  const { toFile } = await import("openai");
-  const ext = /mp4|m4a|aac/.test(type) ? "mp4" : /ogg/.test(type) ? "ogg" : /wav/.test(type) ? "wav" : "webm";
-  const r = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file: await toFile(audio, `talk.${ext}`, { type }) });
-  return r.text.trim();
+  return hear(audio, type);
 }
 
 /**
@@ -430,7 +426,7 @@ export async function stickerCaptions(urls: string[]): Promise<string[]> {
  * matching the description), a new name on top, or a whole new look. Ideas never name brands,
  * characters or celebrities (described as original look-alikes instead).
  */
-export async function planSheetEdit(text: string, stickers: string[], title: string | null, seenFirstOnly = false): Promise<{ changes: { n: number; idea: string }[]; title?: string | null; restyle?: string | null; theme?: string | null; outfit?: string | null; looks?: string | null; style?: string | null; reply: string }> {
+export async function planSheetEdit(text: string, stickers: string[], title: string | null, seenFirstOnly = false): Promise<{ changes: { n: number; idea: string }[]; title?: string | null; restyle?: string | null; theme?: string | null; outfit?: string | null; looks?: string | null; style?: string | null; outfits: { n: number; outfit: string }[]; reply: string }> {
   const r = await openai.chat.completions.create({
     model: "gpt-4.1",
     temperature: 0.3,
@@ -439,13 +435,14 @@ export async function planSheetEdit(text: string, stickers: string[], title: str
       {
         role: "system",
         content: `You edit a printed sheet of 12 cartoon stickers of a person. Stickers are numbered 1-12 in reading order (1 is the main one, top left). Turn the guest's request into JSON:
-{"changes": [{"n": <1-12>, "idea": "<the new sticker: a single moment, under 18 words>"}], "title": <new name on top as a string, or omit if unchanged; null to remove it>, "restyle": <a short description of a whole new look ONLY if they want every sticker changed, else null>, "theme": <what the sheet's printed trim, border, background theme, colors, corner stickers or title lettering should become, in a few words, if they ask to change any of those or give the sheet a new theme; else null>, "outfit": <the exact clothes they should wear now, in a few words, if the request or the new look calls for different clothes, else null>, "looks": <a correction of how the PERSON looks in every sticker, in a few words: hair, glasses, beard, face, skin, eyes, age, "looks more like the photo"; else null>, "style": <"chibi", "yellow" (yellow-skinned TV-sitcom cartoon), "retro" (1970s groovy rock star) or "default" (our realistic caricature) ONLY if they ask for that drawing style, else null>, "reply": "<one short friendly sentence saying what you're changing>"}
+{"changes": [{"n": <1-12>, "idea": "<the new sticker: a single moment, under 18 words>"}], "title": <new name on top as a string, or omit if unchanged; null to remove it>, "restyle": <a short description of a whole new look ONLY if they want every sticker changed, else null>, "theme": <what the sheet's printed trim, border, background theme, colors, corner stickers or title lettering should become, in a few words, if they ask to change any of those or give the sheet a new theme; else null>, "outfit": <the exact clothes they should wear now, in a few words, if the request or the new look calls for different clothes, else null>, "outfits": [{"n": <1-12>, "outfit": "<what they wear in that sticker, under 16 words; with several people, what each of them wears>"}] ONLY for clothes that differ from sticker to sticker: "mix up our outfits", "different clothes in each one", "not the same outfit every time" = all 12, every outfit clearly different in colours and type, each fitting what that sticker shows, with "outfit" null; "put me in a tux in number 4" = just that one. Else [], "looks": <a correction of how the PERSON looks in every sticker, in a few words: hair, glasses, beard, face, skin, eyes, age, "looks more like the photo"; else null>, "style": <"chibi", "yellow" (yellow-skinned TV-sitcom cartoon), "retro" (1970s groovy rock star) or "default" (our realistic caricature) ONLY if they ask for that drawing style, else null>, "reply": "<one short friendly sentence saying what you're changing>"}
 Find stickers by number ("sticker 6", "the 3rd one") or by matching their description against the list. "Add X" with no slot named: replace the sticker that fits least. "Make it X themed" means BOTH restyle and theme; "make the border blue" is theme only, with no changes. A request often asks for several things at once (a new name AND a theme AND one sticker): do ALL of them, each in its own field. "Make the name just Ella", "take off 'with a view'": title is exactly the words that should be printed, nothing more. The name never goes in restyle, theme or an idea. "Make it X themed" also needs an outfit that fits X, unless they want to keep their clothes. A request about the name only has no changes, restyle, theme or outfit. People often just state a fact or a feeling instead of asking: it means the stickers got that wrong or should have it. "I'm in a brown dress": outfit is a brown dress. "my hair is curly", "doesn't look like me", "I look old": looks. "I love dogs": put a dog in one or two stickers that fit. A correction of clothes or looks only sets outfit or looks, with no restyle and no theme. Keep everything else. Never use names of brands, characters, teams or celebrities in ideas: describe an original look-alike. Family-friendly only.${seenFirstOnly ? " The guest has only seen sticker 1 so far, and this is what they say about it. A comment on the pose, prop, expression or moment is a change of sticker 1. Clothes and looks still go in outfit and looks, so the other 11 get them too." : ""}`,
       },
       { role: "user", content: `Current name on top: ${title ?? "(none)"}\nStickers:\n${stickers.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nRequest: ${text}` },
     ],
   });
-  const j = JSON.parse(r.choices[0]?.message?.content || "{}") as { changes?: { n?: number; idea?: string }[]; title?: string | null; restyle?: string | null; theme?: string | null; outfit?: string | null; looks?: string | null; style?: string | null; reply?: string };
+  const j = JSON.parse(r.choices[0]?.message?.content || "{}") as { changes?: { n?: number; idea?: string }[]; title?: string | null; restyle?: string | null; theme?: string | null; outfit?: string | null; looks?: string | null; style?: string | null; outfits?: { n?: number; outfit?: string }[]; reply?: string };
+  const outfits = (Array.isArray(j.outfits) ? j.outfits : []).map((c) => ({ n: Math.floor(Number(c.n)), outfit: String(c.outfit ?? "").trim().slice(0, 180) })).filter((c) => c.n >= 1 && c.n <= 12 && c.outfit);
   const changes = (j.changes ?? []).map((c) => ({ n: Math.floor(Number(c.n)), idea: String(c.idea ?? "").trim().slice(0, 200) })).filter((c) => c.n >= 1 && c.n <= 12 && c.idea);
-  return { changes, ...(j.title !== undefined ? { title: j.title } : {}), restyle: j.restyle ? String(j.restyle).slice(0, 300) : null, theme: j.theme ? String(j.theme).slice(0, 200) : null, outfit: j.outfit ? String(j.outfit).slice(0, 200) : null, looks: j.looks ? String(j.looks).slice(0, 200) : null, style: j.style && ["default", "chibi", "yellow", "retro"].includes(j.style) ? j.style : null, reply: String(j.reply ?? "On it!").slice(0, 200) };
+  return { changes, outfits, ...(j.title !== undefined ? { title: j.title } : {}), restyle: j.restyle ? String(j.restyle).slice(0, 300) : null, theme: j.theme ? String(j.theme).slice(0, 200) : null, outfit: j.outfit ? String(j.outfit).slice(0, 200) : null, looks: j.looks ? String(j.looks).slice(0, 200) : null, style: j.style && ["default", "chibi", "yellow", "retro"].includes(j.style) ? j.style : null, reply: String(j.reply ?? "On it!").slice(0, 200) };
 }

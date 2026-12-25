@@ -65,8 +65,8 @@ export default function PrivacyPage() {
             <p>
               We receive your Instagram account ID, your username, what you write and the photos you send. An automated assistant reads your
               messages and uses your photos to make your stickers; a person may step in to help. We keep your account ID, your photos, your stickers
-              and the name you want on the sheet, so we can make changes and connect your order to the chat. We don&apos;t keep a copy of what you write,
-              except the changes you ask for and a message we pass to a person. See <Link href="/data-deletion" className="font-semibold text-primary">how to delete it all</Link>.
+              and the name you want on the sheet, so we can make changes and connect your order to the chat. The assistant keeps the last few messages for a few days so it can follow the
+              conversation, and we keep the changes you ask for and a message we pass to a person. See <Link href="/data-deletion" className="font-semibold text-primary">how to delete it all</Link>.
             </p>
           ),
         },

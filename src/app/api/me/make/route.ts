@@ -124,11 +124,11 @@ async function draw(req: NextRequest): Promise<NextResponse> {
 
   // in parallel (they're quick): how many people, and what they're wearing in the photo, so the main
   // sticker and all 11 poses can start together and still match (styles with their own costume skip it)
-  const keepsClothes = !!preset && ["default", "chibi", "yellow"].includes(preset.id) && !preset.prompt.includes("Outfit: a ");
+  const keepsClothes = !!preset && ["default", "cute", "chibi", "yellow"].includes(preset.id) && !preset.prompt.includes("Outfit: a ");
   const t0 = Date.now();
   // the sheet's concept from the photo (trim, lettering, corner stickers, poses that fit the scene). It takes a
   // few seconds longer than the rest, so the main sticker starts without it and only the poses wait for it
-  const scene = keepsClothes && !kept
+  const scene = keepsClothes && !kept && !pause // the chat plans the sheet after they pick a theme
     ? Promise.race([conceptFromPhoto(source), new Promise<null>((r) => setTimeout(() => r(null), 12_000))])
     : null;
   const [people, photoOutfit] = await Promise.all([
@@ -141,7 +141,7 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   let decor = kept?.decor ?? (preset ? preset.decor : custom!.decor);
   const guest = o.guestId ? await getGuest(o.guestId).catch(() => null) : null;
   const title = (typeof b.title === "string" ? b.title.trim() : guest?.name?.split(" ")[0] ?? "").slice(0, 24) || null;
-  const id = await reserveSheet({ guestId: o.ownerId, orderId: o.orderId, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, ideas: poses });
+  const id = await reserveSheet({ guestId: o.ownerId, orderId: o.orderId, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, ideas: poses, chat: inChat });
   if (id === null) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
   // the theme stays empty until the concept is in, so nothing is lettered in the wrong colours meanwhile
   await setSheetExtras(id, { ...(scene ? {} : { theme }), decor, title, styleId: custom?.id ?? null, ...(photoOutfit ? { outfit: photoOutfit } : {}) });

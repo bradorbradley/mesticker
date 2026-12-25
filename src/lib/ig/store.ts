@@ -1,8 +1,8 @@
 import { getDb } from "@/lib/db";
 
 /**
- * Where each Instagram chat is up to. We keep no message text, only ids and the state of their sheet
- * (the one exception: messages wait in `inbox` for 2.5 s and a change sent while we draw in `pending`, then they're gone).
+ * Where each Instagram chat is up to: ids, the state of their sheet, and the last few lines of the chat
+ * (`recent`, so the bot can follow the conversation; gone after "start over" or two quiet days).
  */
 const OLD_HANDOVER = "They asked something the bot can't answer. Read it in Instagram.";
 let made: Promise<unknown> | null = null;
@@ -19,6 +19,9 @@ const ensure = () =>
     // while we were drawing. retry: the drawing that failed, for "Try again". own_clothes: they told us what they wear
     await sql`ALTER TABLE ig_chats ADD COLUMN IF NOT EXISTS stage TEXT, ADD COLUMN IF NOT EXISTS inbox JSONB, ADD COLUMN IF NOT EXISTS inbox_last TEXT, ADD COLUMN IF NOT EXISTS pending TEXT,
       ADD COLUMN IF NOT EXISTS retry JSONB, ADD COLUMN IF NOT EXISTS said TEXT, ADD COLUMN IF NOT EXISTS said_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS own_clothes BOOLEAN NOT NULL DEFAULT FALSE`;
+    // run: goes up when they start over, so a drawing still going knows it isn't wanted any more. recent: the last lines
+    // of the chat. wish: what they want on the sheet, said before it was time to draw it
+    await sql`ALTER TABLE ig_chats ADD COLUMN IF NOT EXISTS run INT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS recent JSONB, ADD COLUMN IF NOT EXISTS wish JSONB`;
     // the bot used to hand over anything it didn't understand, and stay quiet: let it answer those chats again (the owner still sees the note)
     await sql`UPDATE ig_chats SET human_until = NULL, quiet = NULL WHERE quiet = 'asked' AND problem = ${OLD_HANDOVER}`;
     // every message id seen (theirs) or sent (ours): Meta repeats deliveries, and echoes our own messages back
@@ -35,10 +38,13 @@ export const ready = ensure;
 /** photo: no sticker yet · review: is the first sticker right? · theme: what theme for the sheet? · sheet: the other 11 are being drawn (or broke) · done: they have it */
 export type Stage = "photo" | "review" | "theme" | "sheet" | "done";
 /** a new photo (its first sticker) · something to change · the rest of the sheet, in a theme (null = we choose) */
-export type Ask = { photo: string } | { change: string; of: number; /** they haven't seen the sticker this is about */ unseen?: boolean } | { theme: string | null; of: number };
+export type Ask = { photo: string } | { change: string; of: number; /** they haven't seen the sticker this is about */ unseen?: boolean } | { theme: string | null; of: number; /** they already have the whole sheet: a new one in this theme, first sticker too */ redo?: boolean; /** what else they asked for */ notes?: string };
+/** Said before it was time to draw it. */
+export interface Wish { theme?: string; notes?: string }
+export interface Line { us: boolean; text: string }
 export type Item = { text?: string; photo?: string; other?: string };
 export type Quiet = "person" | "asked" | "broke";
-export interface Chat { id: string; orderId: string | null; sheetId: number | null; name: string | null; step: string | null; busy: boolean; human: boolean; quiet: Quiet | null; /** the owner typed in this chat in the last half hour */ ownerHere: boolean; stage: Stage; retry: Ask | null; ownClothes: boolean }
+export interface Chat { id: string; orderId: string | null; sheetId: number | null; name: string | null; step: string | null; busy: boolean; human: boolean; quiet: Quiet | null; /** the owner typed in this chat in the last half hour */ ownerHere: boolean; stage: Stage; retry: Ask | null; ownClothes: boolean; run: number; recent: Line[]; wish: Wish }
 
 /** First time we see this message? */
 export async function firstTime(mid: string): Promise<boolean> {
@@ -46,6 +52,7 @@ export async function firstTime(mid: string): Promise<boolean> {
   const sql = getDb();
   const r = await sql`INSERT INTO ig_messages (mid) VALUES (${mid}) ON CONFLICT DO NOTHING RETURNING mid`;
   if (Math.random() < 0.01) await sql`DELETE FROM ig_messages WHERE created_at < NOW() - INTERVAL '7 days'`.catch(() => {});
+  if (Math.random() < 0.05) await sql`UPDATE ig_chats SET recent = NULL WHERE recent IS NOT NULL AND updated_at < NOW() - INTERVAL '2 days'`.catch(() => {});
   return r.length > 0;
 }
 export async function rememberOurs(mid: string) {
@@ -61,7 +68,7 @@ export async function isOurs(mid: string): Promise<boolean> {
 const chatFrom = (r: Record<string, unknown>): Chat => ({
   id: String(r.igsid), orderId: (r.order_id as string) ?? null, sheetId: (r.sheet_id as number) ?? null, name: (r.name as string) ?? null,
   step: (r.step as string) ?? null, busy: !!r.busy, human: !!r.human, quiet: (r.quiet as Quiet) ?? null,
-  ownerHere: !!r.owner_here, stage: (r.stage as Stage) ?? (r.sheet_id ? "done" : "photo"), retry: (r.retry as Ask) ?? null, ownClothes: !!r.own_clothes,
+  ownerHere: !!r.owner_here, stage: (r.stage as Stage) ?? (r.sheet_id ? "done" : "photo"), retry: (r.retry as Ask) ?? null, ownClothes: !!r.own_clothes, run: Number(r.run ?? 0), recent: (r.recent as Line[]) ?? [], wish: (r.wish as Wish) ?? {},
 });
 
 /** How long the bot leaves a chat to the owner after they typed in it. */
@@ -88,6 +95,22 @@ export async function moveStage(id: string, from: Stage, to: Stage): Promise<boo
 }
 export const setRetry = (id: string, ask: Ask | null) => getDb()`UPDATE ig_chats SET retry = ${ask ? JSON.stringify(ask) : null}::jsonb WHERE igsid = ${id}`;
 export const setOwnClothes = (id: string, on: boolean) => getDb()`UPDATE ig_chats SET own_clothes = ${on} WHERE igsid = ${id}`;
+
+export const setWish = (id: string, wish: Wish) => getDb()`UPDATE ig_chats SET wish = ${JSON.stringify(wish)}::jsonb WHERE igsid = ${id}`;
+
+/** One more line of the chat (the last 16 are kept). */
+export const noteLine = (id: string, us: boolean, text: string) =>
+  getDb()`UPDATE ig_chats c SET recent = (SELECT jsonb_agg(e ORDER BY i) FROM jsonb_array_elements(COALESCE(c.recent, '[]'::jsonb) || ${JSON.stringify([{ us, text: text.slice(0, 300) }])}::jsonb) WITH ORDINALITY AS t(e, i)
+    WHERE i > jsonb_array_length(COALESCE(c.recent, '[]'::jsonb)) + 1 - 16) WHERE igsid = ${id}`;
+
+/** From nothing: no sheet, name, theme or wishes, nothing being drawn, nobody else in the chat. What they ordered stays as it is. */
+export const startOver = (id: string) =>
+  getDb()`UPDATE ig_chats SET run = run + 1, sheet_id = NULL, name = NULL, step = NULL, stage = 'photo', busy_until = NULL, pending = NULL, retry = NULL, said = NULL,
+    delivered = NULL, own_clothes = FALSE, recent = NULL, wish = NULL, human_until = NULL, quiet = NULL WHERE igsid = ${id}`;
+export async function runOf(id: string): Promise<number> {
+  const [r] = await getDb()`SELECT run FROM ig_chats WHERE igsid = ${id}`;
+  return Number(r?.run ?? 0);
+}
 
 /** People send three messages where one would do: each waits here a moment, and the last one in takes them all. */
 export const putInbox = (id: string, mid: string, item: Item) =>
@@ -117,11 +140,12 @@ export async function takeChange(id: string): Promise<string | null> {
 }
 export const setStep = (id: string, step: string | null) => getDb()`UPDATE ig_chats SET step = ${step} WHERE igsid = ${id}`;
 
-/** One drawing at a time per chat. False when one is already going. */
-export async function lock(id: string): Promise<boolean> {
-  return !!(await getDb()`UPDATE ig_chats SET busy_until = NOW() + INTERVAL '6 minutes' WHERE igsid = ${id} AND (busy_until IS NULL OR busy_until < NOW()) RETURNING igsid`).length;
+/** One drawing at a time per chat: which run it belongs to, or null when one is already going. */
+export async function lock(id: string): Promise<number | null> {
+  const [r] = (await getDb()`UPDATE ig_chats SET busy_until = NOW() + INTERVAL '6 minutes' WHERE igsid = ${id} AND (busy_until IS NULL OR busy_until < NOW()) RETURNING run`);
+  return r ? Number(r.run) : null;
 }
-export const unlock = (id: string) => getDb()`UPDATE ig_chats SET busy_until = NULL WHERE igsid = ${id}`;
+export const unlock = (id: string, run: number) => getDb()`UPDATE ig_chats SET busy_until = NULL WHERE igsid = ${id} AND run = ${run}`;
 
 /** A person has this chat: the bot stays quiet until then (they tap a button to bring it back). */
 export async function setHuman(id: string, hours: number, quiet: Quiet) {
@@ -158,5 +182,7 @@ export async function spend(id: string, units: number): Promise<"ok" | "person" 
   await sql`INSERT INTO ig_draws (igsid, units) VALUES (${id}, ${units})`;
   return "ok";
 }
+/** It was a small change after all: count what was really drawn. */
+export const respend = (id: string, units: number) => getDb()`UPDATE ig_draws SET units = ${units} WHERE id = (SELECT MAX(id) FROM ig_draws WHERE igsid = ${id})`;
 /** Nothing was drawn after all (only the name changed): it doesn't count. */
 export const unspend = (id: string) => getDb()`DELETE FROM ig_draws WHERE id = (SELECT MAX(id) FROM ig_draws WHERE igsid = ${id})`;
