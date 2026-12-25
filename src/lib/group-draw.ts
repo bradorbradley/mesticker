@@ -61,8 +61,23 @@ export async function splitCells(png: Buffer, cells: { x: number; y: number; w: 
       }
       if (own) raw.copy(out, ((y - T) * (R - L) + x - L) * 4, (y * W + x) * 4, (y * W + x) * 4 + 4);
     }
+    if (await slicedFlat(out, R - L, B - T)) return null;
     return sharp(out, { raw: { width: R - L, height: B - T, channels: 4 } }).png().toBuffer();
   }));
+}
+
+/**
+ * True when a side ends in a long dead-straight line: something was sliced off there (half a van),
+ * which would print as a hard edge. Standing on flat ground is fine, so the bottom may be flatter.
+ */
+export async function slicedFlat(rgba: Buffer, w: number, h: number): Promise<boolean> {
+  const on = (x: number, y: number) => rgba[(y * w + x) * 4 + 3] > 128;
+  let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const d = Math.max(2, Math.round(Math.max(w, h) * 0.006)); // within this of the outermost pixel counts as "on the line"
+  const count = (n: number, hit: (i: number, k: number) => boolean) => { let c = 0; for (let i = 0; i < n; i++) for (let k = 0; k <= d; k++) if (hit(i, k)) { c++; break; } return c / n; };
+  const W = x1 - x0 + 1, H = y1 - y0 + 1;
+  return count(H, (i, k) => on(x0 + k, y0 + i)) > 0.3 || count(H, (i, k) => on(x1 - k, y0 + i)) > 0.3 || count(W, (i, k) => on(x0 + i, y0 + k)) > 0.35 || count(W, (i, k) => on(x0 + i, y1 - k)) > 0.6;
 }
 
 const grid = (cols: number, rows: number) => Array.from({ length: cols * rows }, (_, i) => ({ x: (i % cols) / cols, y: Math.floor(i / cols) / rows, w: 1 / cols, h: 1 / rows }));

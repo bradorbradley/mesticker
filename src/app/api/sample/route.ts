@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
 
 async function draw(req: NextRequest) {
   if (process.env.VERCEL_ENV === "production") return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const b = (await req.json().catch(() => ({}))) as { k?: string; photo?: string; title?: string; wish?: string; backdrop?: "all" | "stars"; planOnly?: boolean; grouped?: boolean; recent?: boolean; engine?: Engine };
+  const b = (await req.json().catch(() => ({}))) as { k?: string; photo?: string; title?: string; wish?: string; backdrop?: "all" | "stars"; planOnly?: boolean; grouped?: boolean; print?: boolean; recent?: boolean; engine?: Engine };
   const o = await pageOwner(b.k);
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
   if (b.recent) return NextResponse.json({ ids: (await getDb()`SELECT id, bytes, created_at FROM stored_images WHERE created_at > NOW() - INTERVAL '3 hours' ORDER BY id`).map((x) => [x.id, x.bytes, x.created_at]) });
@@ -72,11 +72,14 @@ async function draw(req: NextRequest) {
     const png = await sharp(sheet.sheetPng).jpeg({ quality: 90 }).toBuffer();
     const url = await uploadImage(`data:image/jpeg;base64,${png.toString("base64")}`);
     lap("all");
+    const up = (b2: Buffer) => uploadImage(`data:image/png;base64,${b2.toString("base64")}`);
+    // for checking the real print file and cut path: every placed piece, and the stickers before their border
+    const parts = b.print ? { items: await Promise.all(sheet.pieces.map(async (x, i) => ({ ...sheet.items[i], url: await up(x.png) }))), frame: await up(sheet.framePng), raw: await Promise.all(pngs.map(up)) } : {};
     const used = Object.fromEntries(Object.entries(usageTotals).map(([k, v]) => [k, typeof v === "number" ? v - (before[k as "calls"] ?? 0) : v]));
     // Google's list prices per million tokens (Dec 2026): pictures 1.50 in, 7.50 thinking, 30 out; words at the dearer Flash price
     const u = used as typeof usageTotals;
     const dollars = engine() === "google" ? +((((u.textIn + u.imageIn) * 1.5 + u.thoughts * 7.5 + u.out * 30) + u.chatIn * 0.75 + u.chatOut * 3.75) / 1e6).toFixed(3) : null;
-    return NextResponse.json({ engine: engine(), dollars, url, at, people, failed, redrawn, used, plan });
+    return NextResponse.json({ engine: engine(), dollars, url, at, people, failed, redrawn, used, plan, ...parts });
   } catch (e) {
     console.error("[sample]", e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed", at }, { status: 502 });
