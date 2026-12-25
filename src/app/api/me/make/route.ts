@@ -166,7 +166,7 @@ async function draw(req: NextRequest): Promise<NextResponse> {
     await markPrefetch(id).catch(() => {});
     posesRun = Promise.all(
       reserved.ideas.map((_, i) =>
-        drawPose(reserved, i, source, { outfit: photoOutfit })
+        drawPose(reserved, i, source, { outfit: photoOutfit }, change)
           .then((url) => setSheetPose(id, i, url))
           .catch((e) => (console.warn("[me/make] pose", i, e instanceof Error ? e.message : e), prefetchFailed(id, i).catch(() => {})))
       )

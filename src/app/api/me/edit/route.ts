@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { linkOwner } from "@/lib/studio-guest";
-import { LIMITS_ON, cloneAsVersion, getStudioSheet, setSheetHidden, setSheetHero, setSheetIdeas, sheetById, sheetsLeft, studioOn } from "@/lib/studio";
+import { LIMITS_ON, cloneAsVersion, getStudioSheet, setSheetHidden, setSheetHero, setSheetIdeas, setSheetLookPhoto, sheetById, sheetsLeft, studioOn } from "@/lib/studio";
 import { resetSticker, unfinishSheet } from "@/lib/design-chat";
 import { prepareGiftCopy, sheetLook, homeSheet } from "@/lib/design-agent";
 import { setSheetExtras, sheetExtras } from "@/lib/me-account";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
+import { outfitLock } from "@/lib/sheet-poses";
 import { planSheetEdit, stickerCaptions } from "@/lib/vision";
 import { moderatePrompt } from "@/lib/moderation";
 import { conceptFromWords } from "@/lib/scene-theme";
@@ -51,28 +52,36 @@ export async function POST(req: NextRequest) {
     console.error("[me/edit] plan", e);
     return NextResponse.json({ error: "Something hiccuped, try that again?" }, { status: 502 });
   }
-  const restyle = plan.restyle;
+  // another drawing style, or different clothes everywhere, means every sticker again
+  const newStyle = plan.style && plan.style !== base.look ? plan.style : null;
+  const restyle = plan.restyle || (newStyle || (plan.outfit && !plan.changes.length) ? plan.outfit || "same moment" : null);
   const titleAsked = (typeof plan.title === "string" && plan.title.trim()) || /\b(no|remove|without|delete|drop)\b.{0,12}\b(name|title)\b/i.test(text);
   if (!plan.changes.length && !titleAsked && !restyle && !plan.theme) return NextResponse.json({ error: "Not sure what to change. Try e.g. \"swap sticker 6 for her surfing\"." }, { status: 400 });
 
   // a new theme: trim, title lettering and corner stickers (and fresh poses when every sticker changes too)
-  const concept = plan.theme ? await conceptFromWords(`${plan.theme}. Their words: "${text}"`, !!restyle) : null;
+  const words = `${plan.theme}. Their words: "${text}"`;
+  const concept = plan.theme ? ((await conceptFromWords(words, !!restyle, base.people)) ?? (await conceptFromWords(words, !!restyle, base.people))) : null;
   if (plan.theme && !concept && !plan.changes.length && !titleAsked && !restyle) return NextResponse.json({ error: "Couldn't make that theme, try different words" }, { status: 502 });
 
   const id = await cloneAsVersion(base.id, text, { activate: false });
   if (!id) return NextResponse.json({ error: "Couldn't start a new version, try again" }, { status: 500 });
   try {
     await prepareGiftCopy(id, base.id).catch((e) => console.error("[me/edit] gift copy", e));
+    if (newStyle) await setSheetLookPhoto(id, newStyle, null);
+    // new clothes for the whole sheet replace the ones from the photo (the groovy look brings its own)
+    if (restyle && (plan.outfit || newStyle === "retro")) await setSheetExtras(id, { outfit: newStyle === "retro" ? null : plan.outfit });
     const copy = (await sheetById(id))!;
     await setSheetIdeas(id, ideas.map((t) => t + SUFFIX));
     // a whole new look: every sticker again, with the new look folded in (kept as this version's note)
-    const fresh = restyle && concept?.poses.length === 11 ? concept.poses : null;
+    const fresh = restyle && concept && concept.poses.length >= 8 ? [...concept.poses, ...ideas.map((t) => `${t}, ${restyle}`)].slice(0, 11) : null;
     const changes = restyle && fresh ? [{ n: 1, idea: `waving hello with a big smile, ${restyle}` }, ...fresh.map((t, i) => ({ n: i + 2, idea: t }))] : restyle ? [{ n: 1, idea: `${heroIdea}, ${restyle}` }, ...ideas.map((t, i) => ({ n: i + 2, idea: `${t}, ${restyle}` }))] : plan.changes;
+    // "make it beachy, and have me surfing in number 3": the single stickers they named win
+    if (restyle) for (const c of plan.changes) changes[c.n - 1] = c;
     for (const c of changes.filter((c) => c.n > 1)) await resetSticker(id, c.n - 1, c.idea + SUFFIX, null);
     const hero = changes.find((c) => c.n === 1);
     if (hero) {
       const source = (await studioSource(o.orderId, copy.photoUrl))!;
-      const url = await drawSticker(source, (await sheetLook(copy.look)) + ` The main sticker: ${hero.idea}.`);
+      const url = await drawSticker(source, (await sheetLook(copy.look)) + ` The main sticker: ${hero.idea}.` + (base.people > 1 ? ` There are ${base.people} people in the photo: draw ALL of them together, each one recognizable.` : "") + outfitLock((await sheetExtras(id)).outfit));
       await setSheetHero(id, url);
     }
     // the old trim is dropped, so the draft is laid out in the new one

@@ -17,6 +17,7 @@
  */
 
 import { generateAtQuality, generateFromImages } from "@/lib/generation";
+import { googleKey, nanoBanana, onGoogle } from "@/lib/ai";
 import { removeBackground } from "@/lib/removebg";
 import { cutoutWhiteBackground } from "@/lib/cutout";
 
@@ -55,9 +56,9 @@ const geminiKey = () =>
 export const hasGemini = () => !!geminiKey();
 
 export function hasKey(p: ImageProvider) {
-  if (p === "openai") return !!process.env.OPENAI_API_KEY;
+  if (p === "openai") return onGoogle() ? !!googleKey() : !!process.env.OPENAI_API_KEY; // "openai" = generation.ts, which follows the AI_ENGINE switch
   // OpenAI only: Google is off unless BOOTH_USE_GEMINI=1 turns it back on
-  if (p === "gemini") return process.env.BOOTH_USE_GEMINI === "1" && !!geminiKey();
+  if (p === "gemini") return !onGoogle() && process.env.BOOTH_USE_GEMINI === "1" && !!geminiKey();
   return !!process.env.FAL_KEY;
 }
 
@@ -121,7 +122,7 @@ const GEMINI_MODELS = Array.from(
 let workingGeminiModel: string | null = null;
 
 /** Google image models the booth may ask for by name (e.g. to compare speed). */
-export const GEMINI_CHOICES = ["gemini-3.1-flash-image", "gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image", "gemini-3-pro-image"] as const;
+export const GEMINI_CHOICES = ["gemini-3.1-flash-image", "gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"] as const;
 
 async function generateGemini(image: string, prompt: string, only?: string) {
   const key = geminiKey();
@@ -170,6 +171,7 @@ async function generateGemini(image: string, prompt: string, only?: string) {
  * `generate_scene` tool for storyboards and marketing art.
  */
 export async function generateScene(prompt: string, references: string[], aspectRatio = "9:16", model = "gemini-3.1-flash-image") {
+  if (onGoogle()) return nanoBanana(references, prompt, { transparent: false, aspect: aspectRatio });
   const key = geminiKey();
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   const parts: Record<string, unknown>[] = [{ text: prompt }];

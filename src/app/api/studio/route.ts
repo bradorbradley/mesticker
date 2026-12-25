@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { designAuthorized } from "@/lib/design-studio-auth";
 import { addPhoto, createProject, deletePhoto, designOn, dsState, gensById, getProject, markPrinted, setGen, setProjectArt, setProjectSheet, updateProject, type DsArt, type DsOpts, type DsProject } from "@/lib/design-studio";
-import { suggestStickerIdeas } from "@/lib/vision";
+import { planSheetEdit, suggestStickerIdeas } from "@/lib/vision";
 import { uploadImage } from "@/lib/storage";
 import { migrateToR2 } from "@/lib/image-store";
 import { borderSticker, loadImageBuffer, renderSheet } from "@/lib/sheet-render";
@@ -15,6 +15,7 @@ import { giftForProject, giftStillFree } from "@/lib/gifts";
 import { setSheetHidden, sheetById } from "@/lib/studio";
 import { sheetExtras } from "@/lib/me-account";
 import { conceptFromPhoto } from "@/lib/scene-theme";
+
 import { pageUrl, setQrOn, qrOn, withQr } from "@/lib/sheet-qr";
 import { qrTargetForProject, shareUrlForSheet } from "@/lib/sheet-share";
 import { findPeople, getSheet, listSheets } from "@/lib/owner-search";
@@ -132,6 +133,7 @@ async function compose(projectId: number, withItems: boolean) {
  *  hideSheet {sheetId, hidden?=true}: hide/show a guest's sheet on their page
  *  giveToGuest {projectId, to (their /me link or order id), label?} → {sheetId, created, url}: the sheet on their page, to order
  *  lookup {people?: query} | {sheets: {person?, query?, event?, limit?}} | {sheet: id}: the MCP owner look-ups (owner-search), for the studio
+ *  planEdit {sheetId, text}: how a change request is read (draws nothing)
  *  redrawArt {projectId}: forget the party sheet's title + decor art so the next preview draws it fresh
  */
 export async function POST(req: NextRequest) {
@@ -169,6 +171,12 @@ export async function POST(req: NextRequest) {
         const t0 = Date.now();
         const c = await conceptFromPhoto(String(b.photoUrl), ["gpt-4.1-mini", "gpt-4.1", "gpt-4o"].includes(String(b.model)) ? String(b.model) : undefined);
         return NextResponse.json({ ms: Date.now() - t0, concept: c });
+      }
+      case "planEdit": {
+        // how a change request would be read, for a sheet's stickers; draws and saves nothing
+        const sh = await sheetById(Number(b.sheetId));
+        if (!sh) return NextResponse.json({ error: "No such sheet" }, { status: 404 });
+        return NextResponse.json({ plan: await planSheetEdit(String(b.text ?? "").slice(0, 400), ["waving hello", ...sh.ideas], (await sheetExtras(sh.id)).title) });
       }
       case "lookup": {
         if (typeof b.people === "string") return NextResponse.json({ people: await findPeople(b.people) });
