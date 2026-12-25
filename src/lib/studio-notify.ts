@@ -1,7 +1,8 @@
 import { tellChatPaid } from "@/lib/ig/paid";
 import { bringAlong } from "@/lib/me-account";
 import { getStripe } from "@/lib/stripe";
-import { claimStudioAlert, markStudioPaid } from "@/lib/studio";
+import { claimStudioAlert, markStudioPaid, paidBefore } from "@/lib/studio";
+import { trackPaid } from "@/lib/track-server";
 import { tellOwner } from "@/lib/owner-alert";
 import { meKey } from "@/lib/me-link";
 import { getCreation, getGuest, hasEmail, setGuestEmail } from "@/lib/guests";
@@ -20,20 +21,20 @@ export async function confirmStudioOrder(sessionId: string, forOrder?: string): 
   if (!process.env.STRIPE_SECRET_KEY || !/^(cs|pi)_/.test(sessionId)) return false;
   try {
     // Stripe Checkout (redirect) or the in-page PaymentIntent: the same facts from either
-    let paid: { ship: Ship; email: string | null; amount: number | null; orderId: string | undefined };
+    let paid: { ship: Ship; email: string | null; amount: number | null; orderId: string | undefined; meta: Record<string, string> | null };
     if (sessionId.startsWith("pi_")) {
       const pi = await getStripe().paymentIntents.retrieve(sessionId, { expand: ["latest_charge"] });
       if (pi.status !== "succeeded" || pi.metadata?.kind !== "studio") return false;
       if (forOrder && pi.metadata.orderId !== forOrder) return false;
       const charge = pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
       const ship = pi.shipping ?? (charge?.shipping as Ship) ?? null;
-      paid = { ship: ship ? { name: ship.name ?? undefined, address: (ship.address as Record<string, string | null>) ?? undefined } : null, email: pi.receipt_email ?? charge?.billing_details?.email ?? null, amount: pi.amount_received ?? pi.amount, orderId: pi.metadata.orderId };
+      paid = { ship: ship ? { name: ship.name ?? undefined, address: (ship.address as Record<string, string | null>) ?? undefined } : null, email: pi.receipt_email ?? charge?.billing_details?.email ?? null, amount: pi.amount_received ?? pi.amount, orderId: pi.metadata.orderId, meta: pi.metadata };
     } else {
       const s = await getStripe().checkout.sessions.retrieve(sessionId);
       if (s.payment_status !== "paid" || s.metadata?.kind !== "studio") return false;
       const loose = s as unknown as { collected_information?: { shipping_details?: Ship }; shipping_details?: Ship };
       const ship = loose.collected_information?.shipping_details ?? loose.shipping_details;
-      paid = { ship: ship ? { name: ship.name ?? undefined, address: ship.address ?? undefined } : null, email: s.customer_details?.email ?? null, amount: s.amount_total ?? null, orderId: s.metadata?.orderId };
+      paid = { ship: ship ? { name: ship.name ?? undefined, address: ship.address ?? undefined } : null, email: s.customer_details?.email ?? null, amount: s.amount_total ?? null, orderId: s.metadata?.orderId, meta: s.metadata };
     }
     const ship = paid.ship;
     await markStudioPaid(sessionId, ship ? { name: ship.name ?? undefined, address: ship.address ?? undefined } : null, paid.amount);
@@ -49,6 +50,8 @@ export async function confirmStudioOrder(sessionId: string, forOrder?: string): 
     }
     const first = await claimStudioAlert(sessionId);
     if (first) {
+      const reorder = await paidBefore(sessionId).catch(() => false);
+      await trackPaid({ meta: paid.meta, amount: paid.amount ?? 0, sheets: first.sheets, reorder, fallbackId: first.queueId });
       const a = ship?.address ?? {};
       const address = [ship?.name, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(" ")].filter(Boolean).join("\n");
       const text = `New mail order: ${first.sheets} sheet${first.sheets === 1 ? "" : "s"} ($${((paid.amount ?? 0) / 100).toFixed(2)}).\nPrint it here: ${mailAdminUrl()}\nCustomer: ${paidEmail ?? ""}\nShip to:\n${address}`;

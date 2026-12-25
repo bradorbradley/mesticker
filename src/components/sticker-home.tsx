@@ -1,5 +1,6 @@
 "use client";
 
+import SelfieInput from "@/components/selfie-input";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, MotionConfig, useDragControls } from "framer-motion";
@@ -18,6 +19,7 @@ import SmartImage from "@/components/smart-image";
 import { small } from "@/lib/small-image";
 import type { Look } from "@/lib/looks";
 import { takeSnap } from "@/lib/snap";
+import { lookName, track, trackRef, trackSheet } from "@/lib/track";
 import { WEAK, isOffline, loadImage, pause, post } from "@/lib/net";
 import { isSceneTheme, partyTheme } from "@/lib/party-themes";
 import { cn } from "@/lib/utils";
@@ -413,6 +415,7 @@ function StickerHomeScreen(p: Props) {
         if (!r.sheetUrl) throw new Error("A few stickers are still drawing. Give it a minute, then try again.");
         const done = { ...s, sheetUrl: r.sheetUrl, title: r.title ?? title ?? s.title };
         upsert(done);
+        trackSheet(done.id, done.look, !!done.groupId && done.groupId !== done.id);
         setSheetName(null);
         if (viewRef.current === "create") {
           setCurrent({ kind: "sheet", id: done.id });
@@ -448,6 +451,7 @@ function StickerHomeScreen(p: Props) {
         const r = await steady<{ sheet: HomeSheet; left: number; style?: CustomStyle }>("/api/me/make", { k: p.k, ...o, label: undefined, preview: undefined, title: first(titleRef.current) || undefined });
         keepPending(p.k, null); // from here the page itself knows the sheet
         setLeft(r.left);
+        if (o.photo) track("photo_added");
         if (r.style) setStyles((all) => [r.style!, ...all.filter((x) => x.id !== r.style!.id)]);
         if (o.photo) setPhotos((all) => [r.sheet.photoUrl, ...all.filter((x) => x !== r.sheet.photoUrl)]);
         // keep the countdown going until the cartoon (and photo) are actually loaded, so the reveal is instant
@@ -594,6 +598,7 @@ function StickerHomeScreen(p: Props) {
         const r = await post<{ sheetUrl: string | null; title?: string | null }>("/api/me/finish", { k: p.k, sheet: s.id }, { tries: 7 });
         if (r.sheetUrl) {
           upsert({ ...s, sheetUrl: r.sheetUrl, title: r.title ?? s.title });
+          trackSheet(s.id, s.look, true);
           break;
         }
       } catch {}
@@ -703,8 +708,15 @@ function StickerHomeScreen(p: Props) {
       setBuying(false);
     }
   };
+  /** the style of what they're buying, for our numbers */
+  const lookOf = (list: BagLine[]) => {
+    const looks = new Set(list.map((l) => (l.party ? "party" : lookName(sheets.find((x) => x.id === l.sheet)?.look))));
+    return looks.size === 1 ? [...looks][0] : "mixed";
+  };
   const orderGift = async (list: BagLine[]) => {
-    const c = await post<{ url: string }>("/api/me/order", { k: p.k, cart: toCart(list) });
+    const look = lookOf(list);
+    track("checkout_opened", { look, sheets: bagQty(list), amount: sheetTotal(bagQty(list)) / 100 }, true);
+    const c = await post<{ url: string }>("/api/me/order", { k: p.k, cart: toCart(list), track: trackRef(look) });
     window.location.href = c.url;
   };
   const giftBag = async () => {
@@ -1086,7 +1098,7 @@ function StickerHomeScreen(p: Props) {
                         {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Check out
                       </button>
                     ) : bagQty(bag) <= MAX_SHEETS ? (
-                      <SheetCheckout k={p.k} cart={toCart(bag)} amount={sheetTotal(bagQty(bag))} sheets={bagQty(bag)} email={p.email} onPaid={() => paidFor(true)} />
+                      <SheetCheckout k={p.k} cart={toCart(bag)} amount={sheetTotal(bagQty(bag))} sheets={bagQty(bag)} email={p.email} look={lookOf(bag)} onPaid={() => paidFor(true)} />
                     ) : null}
                   </div>
                   {error && !needInfo && !pay && <p className="ms-oops mt-2">{error}</p>}
@@ -1218,7 +1230,7 @@ function StickerHomeScreen(p: Props) {
                 {buying ? (
                   <p className="flex h-[54px] items-center justify-center gap-2 text-[14px] font-bold text-ink-soft"><LoaderCircle className="animate-spin" size={18} /> Putting your name on it…</p>
                 ) : (
-                  <SheetCheckout k={p.k} cart={toCart([pay])} amount={sheetTotal(pay.qty)} sheets={pay.qty} email={p.email} onPaid={() => paidFor(false)} />
+                  <SheetCheckout k={p.k} cart={toCart([pay])} amount={sheetTotal(pay.qty)} sheets={pay.qty} email={p.email} look={lookOf([pay])} onPaid={() => paidFor(false)} />
                 )}
               </>
             )}
@@ -1895,10 +1907,10 @@ function ContactForm({ k, name, setName, onSaved, cta }: { k: string; name: stri
 
 function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data: string) => void }) {
   const [err, setErr] = useState<string | null>(null);
-  const take = async (f: File | undefined) => {
+  const take = async (f: File | string | undefined) => {
     if (!f) return;
     try {
-      onPhoto(await shrink(f));
+      onPhoto(typeof f === "string" ? f : await shrink(f));
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -1908,7 +1920,7 @@ function PhotoPicker({ onClose, onPhoto }: { onClose: () => void; onPhoto: (data
       <p className="text-[14px] text-ink-soft">A clear photo of your face works best. We&apos;ll make a new sheet from it.</p>
       <label className="ms-btn mt-3 w-full cursor-pointer">
         <Camera size={19} /> Take a selfie
-        <input type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => take(e.target.files?.[0])} />
+        <SelfieInput onPhoto={take} />
       </label>
       <label className="ms-btn2 sm mt-2 w-full cursor-pointer">
         <ImagePlus size={18} /> Upload a photo
@@ -2122,7 +2134,7 @@ export function Create({ want, left, sheets, styles, busy, onShot, onDesign }: {
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-ink p-3 text-center text-white">
             <Camera size={38} className="[@media(max-height:760px)]:hidden" />
             <p className={cn(DISPLAY, "text-[22px] leading-tight")}>Allow your camera to snap a selfie</p>
-            <p className="text-[15px] text-white/85">Your phone will ask next. Tap Allow.</p>
+            <p className="text-[15px] text-white/85">Your browser may ask next. Tap Allow.</p>
             <button onClick={() => setCamOn(true)} className="ms-btn sm shrink-0 !shadow-none">Turn on camera</button>
             <button onClick={() => fileRef.current?.click()} className="ms-hit text-[15px] font-bold text-white underline underline-offset-2">Upload a photo instead</button>
           </div>

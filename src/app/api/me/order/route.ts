@@ -7,6 +7,7 @@ import { getStripe } from "@/lib/stripe";
 import { giftStillFree } from "@/lib/gifts";
 import { contactOf, setOrderInstagram } from "@/lib/me-account";
 import { buildCart, type Line } from "@/lib/studio-cart";
+import { trackMeta } from "@/lib/track-server";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 
 const origin = (req: NextRequest) => {
@@ -23,7 +24,7 @@ const origin = (req: NextRequest) => {
 export async function POST(req: NextRequest) {
   if (!studioOn() || !process.env.STRIPE_SECRET_KEY) return NextResponse.json({ error: "Ordering isn't available right now" }, { status: 503 });
   if (!checkRateLimit(`me-order:${getClientIP(req)}`, 20, 3600_000).allowed) return NextResponse.json({ error: "Too many tries" }, { status: 429 });
-  const { k, cart } = (await req.json().catch(() => ({}))) as { k?: string; cart?: Line[] };
+  const { k, cart, track } = (await req.json().catch(() => ({}))) as { k?: string; cart?: Line[]; track?: unknown };
   const o = await linkOwner(k);
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
   if (!Array.isArray(cart) || !cart.length) return NextResponse.json({ error: "Your bag is empty" }, { status: 400 });
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
     ...(o.email ? { customer_email: o.email } : {}),
     line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: amount, product_data: { name: `MeSticker · ${sheets} sticker sheet${sheets === 1 ? "" : "s"}`, description: lines.map((l) => `${l.qty}× ${l.label}`).join(", ") + " · printed by us, mailed free in the US" } } }],
     shipping_address_collection: { allowed_countries: ["US"] },
-    metadata: { source: "booth", kind: "studio", sheets: Array(sheets).fill("pose").join("+"), queueId, orderId: o.orderId, guestId: o.guestId ?? "" },
+    metadata: { source: "booth", kind: "studio", sheets: Array(sheets).fill("pose").join("+"), queueId, orderId: o.orderId, guestId: o.guestId ?? "", ...trackMeta(track) },
     payment_intent_data: { metadata: { source: "studio", queueId, orderId: o.orderId } },
     success_url: `${origin(req)}/me/${key}?paid={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin(req)}/me/${key}`,

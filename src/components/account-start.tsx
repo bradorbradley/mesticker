@@ -5,6 +5,7 @@ import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { LoaderCircle, LogOut, ShoppingBag } from "lucide-react";
 import { Create, CreateTile, EmptySpot, Panel, SLIDE, TabBar, TopBar, type View } from "@/components/sticker-home";
 import { post } from "@/lib/net";
+import { track } from "@/lib/track";
 import { lookQuery, type Look } from "@/lib/looks";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +45,7 @@ function AccountStartScreen({ look = null, name, email, via, left }: { look?: Lo
     setStarting(photo);
     try {
       const j = await post<{ k: string }>("/api/make", { photo }, { tries: 5, timeoutMs: 60_000 });
+      track("photo_added", {}, true);
       // remember the new page on this phone, then carry on there (it opens on the countdown)
       await fetch("/api/me/remember", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k: j.k }) }).catch(() => {});
       window.location.replace(`/me/${j.k}${o.idea && look ? `?${lookQuery(look)}` : o.style ? `?style=${encodeURIComponent(o.style)}` : ""}`);

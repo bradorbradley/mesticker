@@ -23,6 +23,7 @@ import { LAYOUTS, SHEET_H, SHEET_W } from "@/lib/sheet-layouts";
 import BoothReveal from "./booth-reveal";
 import { sounds } from "@/lib/booth-sounds";
 import { cn } from "@/lib/utils";
+import { track } from "@/lib/track";
 import type { PartyEvent } from "@/lib/party-events";
 import GuestSignup, { GuestForm, loadSavedGuest, saveGuest, type SavedGuest } from "@/components/booth/guest-signup";
 import { EventAttract, EventDone, EventGenerating, EventReveal, EventWait, HostsMascot, primeMusic, type WaitInfo } from "@/components/booth/event-booth";
@@ -558,6 +559,9 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
   const startVariantsRef = useRef(startVariants);
   startVariantsRef.current = startVariants;
 
+  // counted once per photo, not once per try
+  const photoCounted = useRef<string | null>(null);
+  const sheetCounted = useRef<string | null>(null);
   const generate = useCallback(async (image: string) => {
     printCopy.current = null;
     resetVariants();
@@ -567,6 +571,8 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
     setSticker(null);
     setGuides(null);
     setTries((t) => t + 1);
+    if (photoCounted.current !== image) track("photo_added");
+    photoCounted.current = image;
     // main sticker first, then the 14 sheet stickers right behind it
     const main = fetch("/api/booth/generate", {
       method: "POST",
@@ -609,6 +615,8 @@ export default function BoothApp({ event }: { event?: PartyEvent } = {}) {
         localStorage.setItem("mesticker-booth-gen-ms", String(data.ms));
       } catch {}
       setStickerReady(true);
+      if (sheetCounted.current !== image) track("sheet_made", { sheets: 1 });
+      sheetCounted.current = image;
       if (ACTIVE_EVENT?.look && ACTIVE_EVENT.collectGuest && guestRef.current) setAutoPrint(true);
       else setStep("sheets");
       sounds.success();
@@ -1779,6 +1787,7 @@ function PayWithQr({
         if (!res.ok || !data.url) throw new Error(data.error);
         setQr(await QRCode.toDataURL(data.url, { width: 560, margin: 1, color: { dark: "#3a0a1e", light: "#ffffff" } }));
         setPayUrl(data.url);
+        track("checkout_opened", { sheets: sheets.length, amount: bundlePrice(sheets.length) / 100 });
         setState("waiting");
         onCheckout(data.id)
           .catch((e) => console.error("order pre-send failed", e))
@@ -1796,6 +1805,7 @@ function PayWithQr({
               paidRef.current = true;
               clearInterval(poll);
               sounds.success();
+              track("order_paid", { sheets: sheets.length, amount: bundlePrice(sheets.length) / 100 });
               onPaid(data.id);
             }
           } catch {}

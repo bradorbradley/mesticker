@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { post } from "@/lib/net";
 import { lookQuery, type Look } from "@/lib/looks";
+import { track } from "@/lib/track";
 import { shrinkPhoto, takeSnap } from "@/lib/snap";
 import { Camera, ImagePlus, LoaderCircle } from "lucide-react";
 import { Wordmark } from "@/components/brand";
+import SelfieInput from "@/components/selfie-input";
 
 /** Snap or upload: our look is picked for you, or the one they tapped on the home page. */
 export default function MakeStart({ look = null }: { look?: Look | null }) {
@@ -21,6 +23,7 @@ export default function MakeStart({ look = null }: { look?: Look | null }) {
       const photo = typeof f === "string" ? f : await shrinkPhoto(f);
       setPreview(photo);
       const j = await post<{ k: string }>("/api/make", { photo }, { tries: 5, timeoutMs: 60_000 });
+      track("photo_added", {}, true);
       window.location.href = `/me/${j.k}${look ? `?${lookQuery(look)}` : ""}`;
     } catch (e) {
       setErr((e as Error).message);
@@ -66,7 +69,7 @@ export default function MakeStart({ look = null }: { look?: Look | null }) {
       {err && <p className="ms-oops mt-3">{err}</p>}
       <label className={`ms-btn mt-4 w-full shrink-0 ${busy ? "pointer-events-none opacity-60" : ""}`}>
         <Camera size={21} /> Take a selfie
-        <input type="file" accept="image/*" capture="user" className="sr-only" disabled={busy} onChange={(e) => go(e.target.files?.[0])} />
+        <SelfieInput disabled={busy} onPhoto={go} />
       </label>
       <label className={`ms-btn2 mt-4 !min-h-[52px] w-full shrink-0 ${busy ? "pointer-events-none opacity-60" : ""}`}>
         <ImagePlus size={19} /> Upload a photo
