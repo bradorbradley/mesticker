@@ -5,7 +5,7 @@ import { mayHaveComeOut, needsDecision, parseSupplies, plainReason, RIBBON, shee
 import { cn } from "@/lib/utils";
 import type { Act, Open } from "./admin-app";
 import { ago, Button, Card, minutes, Pic, plural, Title } from "./bits";
-import { MailRow, OrderRow } from "./queue";
+import { OrderRow } from "./queue";
 import { useState } from "react";
 
 const TONES = {
@@ -26,12 +26,11 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
   const failed = queue.orders.filter(needsDecision);
   const printing = queue.orders.find((o) => o.id === station?.current?.id) ?? queue.orders.find((o) => o.status === "printing");
   const waiting = queue.orders.filter((o) => o.status === "queued" && o.pay !== "unpaid");
-  const toMail = queue.mail.filter((m) => m.status !== "shipped");
   const each = typicalSheet(queue.orders);
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[1.15fr_1fr] lg:gap-8">
-      <div className="grid gap-5">
+      <div className="grid grid-cols-1 gap-5">
         <section className={"relative overflow-hidden rounded-3xl bg-[color:var(--paper)] p-6 [box-shadow:var(--shadow-card)]"}>
           <div className={cn("relative z-10", head.tone === "good" && "pr-28")}>
             <span className={cn("flex h-12 w-12 items-center justify-center rounded-full", t.mark)}><Icon size={26} strokeWidth={2.4} /></span>
@@ -46,7 +45,7 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
         {failed.length > 0 && (
           <div>
             <Title n={failed.length}>Didn&apos;t finish</Title>
-            <div className="grid gap-3">{failed.map((o, i) => <FailedCard key={o.id} first={!i} o={o} now={now} act={act} onOpen={onOpen} />)}</div>
+            <div className="grid grid-cols-1 gap-3">{failed.map((o, i) => <FailedCard key={o.id} first={!i} o={o} now={now} act={act} onOpen={onOpen} />)}</div>
           </div>
         )}
 
@@ -54,7 +53,7 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
         <Supplies station={station} />
       </div>
 
-      <div className="grid gap-5">
+      <div className="grid grid-cols-1 gap-5">
         <div>
           <Title n={waiting.length || undefined}>Up next</Title>
           <Card className="p-2">
@@ -63,15 +62,6 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
             {waiting.length > 4 && <button onClick={goQueue} className="flex w-full items-center justify-center gap-1 p-3 text-[15px] font-extrabold text-[color:var(--pop-pink)]">See all {waiting.length} <ChevronRight size={17} /></button>}
           </Card>
         </div>
-        {toMail.length > 0 && (
-          <div>
-            <Title n={toMail.length}>To mail</Title>
-            <Card className="p-2">
-              {toMail.slice(0, 3).map((m) => <MailRow key={m.id} m={m} now={now} onOpen={onOpen} act={act} />)}
-              {toMail.length > 3 && <button onClick={goQueue} className="flex w-full items-center justify-center gap-1 p-3 text-[15px] font-extrabold text-[color:var(--pop-pink)]">See all {toMail.length} <ChevronRight size={17} /></button>}
-            </Card>
-          </div>
-        )}
       </div>
     </div>
   );

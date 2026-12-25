@@ -2,11 +2,13 @@
 import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
 import { test } from "node:test";
-import { cleanSettings, decide, DEFAULT_SETTINGS, isQuiet, kindOf, problemKey } from "./alert-rules.ts";
+import { alertTab, cleanSettings, decide, DEFAULT_SETTINGS, isQuiet, kindOf, problemKey } from "./alert-rules.ts";
 import { isOwner, ownerEmails, sameOrigin } from "./gate.ts";
 import { buckets, localDay, startOfDay, summarize } from "./metrics-math.ts";
 import { headline, mayHaveComeOut, needsDecision, OWNER_CANCEL, parseSupplies, plainReason, refuse, stationOffline } from "./rules.ts";
 import { encrypt, okEndpoint, okSubscription, pushKeys, vapidHeader } from "./web-push.ts";
+import { findPeople, people } from "./people-math.ts";
+import { aiState, daysTo, groupEvents, isEmpty, isRefusal, leftOf, sources } from "./home-math.ts";
 
 const NOW = Date.parse("2026-12-20T20:00:00Z");
 const order = (o = {}) => ({ id: "o1", kind: "booth", status: "failed", name: "Test", sheets: 1, pay: "card", preview: null, stage: "printing", detail: null, error: "failed", attempts: 1, createdAt: "2026-12-20T19:40:00Z", claimedAt: "2026-12-20T19:50:00Z", doneAt: null, ...o });
@@ -179,4 +181,69 @@ test("we only ever call the browsers' push services", () => {
   for (const u of ["https://web.push.apple.com/x", "https://fcm.googleapis.com/fcm/send/x", "https://updates.push.services.mozilla.com/x", "https://wns2-by3p.notify.windows.com/x"]) assert.equal(okEndpoint(u), true, u);
   for (const u of ["http://web.push.apple.com/x", "https://evil.example/x", "https://push.apple.com.evil.example/x", "https://evilfcm.googleapis.com/", "https://localhost/", "https://fcm.googleapis.com:8443/x", "https://a@fcm.googleapis.com/x", null]) assert.equal(okEndpoint(u), false, String(u));
   assert.equal(okSubscription({ endpoint: "https://fcm.googleapis.com/x", keys: { p256dh: "short", auth: "short" } }), null);
+});
+
+// ---- people
+const RAW = {
+  guests: [{ id: "g1", name: "Rosa", email: "rosa@example.com", phone: null, instagram: null, at: "2026-12-01T00:00:00.000Z" }, { id: "g2", name: "Boss", email: "boss@example.com", phone: null, instagram: null, at: "2026-12-02T00:00:00.000Z" }],
+  creations: [
+    { orderId: "o1", guestId: "g1", event: "party", sheets: 1, preview: "/a.webp", at: "2026-12-03T00:00:00.000Z" },
+    { orderId: "o2", guestId: null, event: "instagram", sheets: 0, preview: null, at: "2026-12-04T00:00:00.000Z" },
+    { orderId: "o3", guestId: "g1", event: "web", sheets: 1, preview: null, at: "2026-12-05T00:00:00.000Z" },
+  ],
+  sheets: [{ owner: "g1", n: 2, preview: "/b.webp", at: "2026-12-05T00:00:00.000Z" }, { owner: "order:o2", n: 1, preview: "/c.webp", at: "2026-12-06T00:00:00.000Z" }, { owner: "order:o3", n: 1, preview: null, at: "2026-12-05T00:00:00.000Z" }],
+  mail: [{ owner: "g1", orderId: "o3", cents: 2000, sheets: 2, at: "2026-12-07T00:00:00.000Z" }],
+  booth: [{ orderId: "o1", sheets: 1, at: "2026-12-03T01:00:00.000Z" }, { orderId: "nobody", sheets: 1, at: "2026-12-03T01:00:00.000Z" }],
+  chats: [{ orderId: "o2", name: null, handle: "kit" }],
+};
+test("a person is put together from every table, and money isn't counted twice", () => {
+  const all = people(RAW, (s) => s.toUpperCase(), (n) => n * 1500, (e) => e === "boss@example.com");
+  const rosa = all.find((p) => p.id === "g1"), kit = all.find((p) => p.id === "order:o2");
+  assert.deepEqual([rosa.spent, rosa.orders, rosa.bought, rosa.sheets], [3500, 2, 3, 4]); // 1 at the party, 2 online, 1 on a page that became theirs
+  assert.equal(rosa.preview, "/b.webp");
+  assert.equal(rosa.page, "o3");
+  assert.equal(rosa.lastAt, "2026-12-07T00:00:00.000Z");
+  assert.equal(kit.instagram, "kit");
+  assert.equal(all.find((p) => p.id === "g2").you, true);
+  assert.equal(all.length, 3); // the booth order nobody claimed makes no person
+});
+test("finding people", () => {
+  const all = people(RAW, (s) => s, () => 0, () => false);
+  assert.deepEqual(findPeople(all, "@KIT", "recent", "known").map((p) => p.id), ["order:o2"]);
+  assert.deepEqual(findPeople(all, "", "spent", "buyers").map((p) => p.id), ["g1"]);
+  assert.equal(findPeople(all, "", "recent", "unknown").length, 0);
+});
+
+// ---- home
+test("out of credit, broken and fine are told apart", () => {
+  for (const s of ["You exceeded your current quota, please check your plan and billing details", "Your prepayment credits are depleted", "insufficient_quota"]) assert.equal(isEmpty(s), true, s);
+  assert.equal(isEmpty("Your request was rejected by the safety system"), false);
+  assert.equal(isRefusal("Your request was rejected by the safety system"), true);
+  assert.equal(aiState({ okAt: null, badAt: null, empty: false }), "unknown");
+  assert.equal(aiState({ okAt: "2026-12-02", badAt: "2026-12-01", empty: true }), "ok");
+  assert.equal(aiState({ okAt: "2026-12-01", badAt: "2026-12-02", empty: true }), "empty");
+  assert.equal(aiState({ okAt: "2026-12-01", badAt: "2026-12-02", empty: false }), "trouble");
+});
+test("a typed balance only counts down when we know the spending", () => {
+  assert.equal(leftOf({ dollars: 20, at: "", base: null }, 5), null);
+  assert.equal(leftOf({ dollars: 20, at: "", base: 2 }, null), null);
+  assert.equal(leftOf({ dollars: 20, at: "", base: 2 }, 5), 17);
+  assert.equal(leftOf({ dollars: 1, at: "", base: 0 }, 5), 0);
+});
+test("events: days, order, and dates we can't read", () => {
+  assert.equal(daysTo("2027-01-06", "2026-12-25"), 12);
+  assert.equal(daysTo("next spring", "2026-12-25"), null);
+  const e = (id, stage, date) => ({ id, stage, date, at: "2026-12-25" });
+  const g = groupEvents([e("a", "booked", null), e("b", "booked", "2027-02-01"), e("c", "booked", "2027-01-06"), e("d", "new", null)]);
+  assert.deepEqual(g.booked.map((x) => x.id), ["c", "b", "a"]);
+  assert.equal(g.fresh.length, 1);
+});
+test("one place with many addresses is one line", () => {
+  assert.deepEqual(sources([{ source: "l.instagram.com", people: 3 }, { source: "www.instagram.com", people: 4 }, { source: "$direct", people: 5 }]), [{ name: "Instagram", people: 7 }, { name: "Typed it or tapped a link", people: 5 }]);
+});
+test("Instagram and booking alerts have their own switch and open their own tab", () => {
+  assert.equal(kindOf("Instagram chat needs you"), "chat");
+  assert.equal(alertTab("booking"), "events");
+  assert.equal(alertTab("chat"), "chats");
+  assert.equal(cleanSettings({ kinds: { chat: false } }).kinds.chat, false);
 });

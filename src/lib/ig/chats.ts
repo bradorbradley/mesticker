@@ -7,7 +7,7 @@ import { ready, setHandle } from "@/lib/ig/store";
 export interface AdminChat {
   id: string; handle: string | null; name: string | null; at: string;
   state: "needsYou" | "yours" | "drawing" | "paid" | "sheetSent" | "stopped" | "started";
-  paidSheets: number; picture: string | null; problem: string | null; problemAt: string | null; quiet: boolean;
+  paidSheets: number; orderId: string | null; picture: string | null; problem: string | null; problemAt: string | null; quiet: boolean;
 }
 
 export async function listChats(): Promise<AdminChat[]> {
@@ -25,7 +25,7 @@ export async function listChats(): Promise<AdminChat[]> {
   return rows.map((r) => ({
     id: String(r.igsid), handle: (r.handle as string) || null, name: (r.name as string) ?? null, at: iso(r.updated_at)!,
     state: r.human ? (r.quiet === "person" ? "yours" : "needsYou") : r.busy ? "drawing" : Number(r.paid) > 0 ? "paid" : r.delivered ? "sheetSent" : r.sheet_id ? "stopped" : "started",
-    paidSheets: Number(r.paid), picture: (r.sheet_url as string) || (r.hero as string) || null,
+    paidSheets: Number(r.paid), orderId: (r.order_id as string) ?? null, picture: (r.sheet_url as string) || (r.hero as string) || null,
     problem: (r.problem as string) ?? null, problemAt: iso(r.problem_at), quiet: !!r.human,
   }));
 }

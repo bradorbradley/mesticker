@@ -13,6 +13,7 @@
  */
 
 import OpenAI, { toFile } from "openai";
+import { noteAi } from "@/lib/ai-health";
 import { removeBackground } from "@/lib/removebg";
 
 const openai = new OpenAI({
@@ -114,9 +115,13 @@ async function editImage(
     try {
       response = await editWithModel(model, imageBase64, prompt, opts);
       workingModel = model;
+      noteAi("openai");
       break;
     } catch (err) {
-      if (!isModelUnavailable(err)) throw err;
+      if (!isModelUnavailable(err)) {
+        noteAi("openai", err);
+        throw err;
+      }
       console.warn(`Image model "${model}" unavailable, trying next`);
       lastErr = err;
     }
@@ -194,10 +199,14 @@ export async function drawIllustration(prompt: string, wide = false, quality: "l
       const r = await openai.images.generate({ model, prompt, quality, size: wide ? "1536x1024" : "1024x1024" });
       const b64 = r.data?.[0]?.b64_json;
       if (!b64) throw new Error("No image returned");
+      noteAi("openai");
       return `data:image/png;base64,${b64}`;
     } catch (err) {
       lastErr = err;
-      if (!isModelUnavailable(err)) throw err;
+      if (!isModelUnavailable(err)) {
+        noteAi("openai", err);
+        throw err;
+      }
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("No image model available");

@@ -68,7 +68,7 @@ export async function readQueue(): Promise<{ orders: AdminOrder[]; mail: AdminMa
            OR (status = 'done' AND done_at > NOW() - INTERVAL '1 day')
         ORDER BY (status IN ('done', 'failed')), CASE WHEN status IN ('done', 'failed') THEN done_at END DESC, created_at
         LIMIT 120`,
-    rowsOrNone(sql`SELECT session_id, status, email, ship, sheets, amount, preview, lines, paid_at, printed_at, shipped_at, created_at FROM studio_orders
+    rowsOrNone(sql`SELECT session_id, status, email, ship, sheets, amount, preview, lines, paid_at, printed_at, shipped_at, created_at, guest_id FROM studio_orders
         WHERE status IN ('paid', 'printing') OR (status = 'shipped' AND shipped_at > NOW() - INTERVAL '7 days')
         ORDER BY COALESCE(paid_at, created_at) LIMIT 100`),
   ]);
@@ -84,13 +84,13 @@ export async function readQueue(): Promise<{ orders: AdminOrder[]; mail: AdminMa
   return { orders: orders.map(mark), mail: m.map(mailFrom), v };
 }
 
-function mailFrom(r: Row): AdminMail {
+export function mailFrom(r: Row): AdminMail {
   const ship = json<{ name?: string; address?: Record<string, string | null> }>(r.ship);
   const a = ship?.address ?? {};
   return {
     id: String(r.session_id), status: r.status as AdminMail["status"], name: ship?.name ?? null, email: str(r.email),
     address: [ship?.name, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(" "), a.country && a.country !== "US" ? a.country : null].filter((x): x is string => !!x),
-    sheets: Number(r.sheets) || 1, amount: Number(r.amount) || 0, preview: pic(r.preview),
+    sheets: Number(r.sheets) || 1, amount: Number(r.amount) || 0, preview: pic(r.preview), owner: str(r.guest_id),
     lines: (json<{ label?: string; qty?: number; preview?: string }[]>(r.lines) ?? []).map((l) => ({ label: String(l.label ?? "Sheet"), qty: Number(l.qty) || 1, preview: pic(l.preview) })),
     paidAt: iso(r.paid_at) ?? iso(r.created_at)!, printedAt: iso(r.printed_at), shippedAt: iso(r.shipped_at),
   };

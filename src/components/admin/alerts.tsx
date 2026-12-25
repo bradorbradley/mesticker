@@ -8,6 +8,8 @@ import { Button, call, Card, Switch, Title } from "./bits";
 interface State { settings: AlertSettings; phones: { endpoint: string; name: string; at: string }[]; publicKey: string | null }
 
 const KINDS: { id: AlertKind; name: string; more: string }[] = [
+  { id: "booking", name: "New booking request", more: "Someone wants you at their event" },
+  { id: "chat", name: "Instagram needs you", more: "The bot couldn't answer someone" },
   { id: "printer", name: "Printer needs you", more: "Jams, no paper, stuck" },
   { id: "offline", name: "Printer is offline", more: "Only while a paid order waits" },
   { id: "failed", name: "A sheet didn't print", more: "So you can print it again" },
@@ -106,7 +108,7 @@ export default function Alerts({ email, logOut }: { email: string; logOut: () =>
     <>
       <h1 className="mb-5 px-1 font-display text-[32px] font-extrabold leading-none">Alerts</h1>
       <div className="grid items-start gap-5 lg:grid-cols-2 lg:gap-8">
-        <div className="grid gap-5">
+        <div className="grid grid-cols-1 gap-5">
           <Card className="p-6">
             {here === "checking" && <div className="h-28 animate-pulse rounded-2xl bg-[color:var(--blush)]" />}
             {here === "home" && (
@@ -129,11 +131,11 @@ export default function Alerts({ email, logOut }: { email: string; logOut: () =>
           {others.length > 0 && (
             <div>
               <Title>Also on</Title>
-              <Card className="grid gap-3">{others.map((p) => <div key={p.endpoint} className="flex items-center justify-between"><b className="text-[17px]">{p.name}</b><Button look="row" onClick={() => turnOff(p.endpoint)}>Remove</Button></div>)}</Card>
+              <Card className="grid grid-cols-1 gap-3">{others.map((p) => <div key={p.endpoint} className="flex items-center justify-between"><b className="text-[17px]">{p.name}</b><Button look="row" onClick={() => turnOff(p.endpoint)}>Remove</Button></div>)}</Card>
             </div>
           )}
         </div>
-        <div className="grid gap-5">
+        <div className="grid grid-cols-1 gap-5">
           <div>
             <Title>Tell me about</Title>
             <Card className="grid gap-4">

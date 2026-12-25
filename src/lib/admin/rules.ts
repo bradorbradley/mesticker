@@ -43,6 +43,8 @@ export interface AdminMail {
   paidAt: string;
   printedAt: string | null;
   shippedAt: string | null;
+  /** whose it is: a person in /admin (guest id, or "order:<page>") */
+  owner: string | null;
 }
 
 export interface AdminStation {
