@@ -17,18 +17,18 @@ export interface BoldPlan { theme: PartyTheme; art: string; motif: string; lette
  * sticker: no two neighbours (side by side or one above the other, on the sheet's 2-3-3-4 rows) match.
  */
 export const HEADS = [
-  "head straight on to the viewer, chin slightly up, eyes on the viewer",
-  "head turned three-quarters to the RIGHT, eyes on the viewer",
-  "head tilted onto the LEFT shoulder, facing the viewer",
-  "head thrown back, face up to the sky",
-  "head turned three-quarters to the LEFT, looking off to that side",
-  "looking back over the shoulder at the viewer",
-  "head bowed, looking down at what the hands hold",
-  "head straight on, leaning in close to the viewer",
-  "head turned three-quarters to the RIGHT, looking up",
-  "head tilted onto the RIGHT shoulder, facing the viewer",
-  "head turned three-quarters to the LEFT, eyes sliding sideways to the viewer",
-  "head straight on, face tipped down a little, eyes looking up at the viewer",
+  "faces the viewer straight on, chin up",
+  "tipped far back, chin in the air, seen slightly from below",
+  "in PROFILE, nose pointing to the RIGHT edge",
+  "faces the viewer straight on, leaning in close",
+  "tilted far over onto the LEFT shoulder, almost sideways",
+  "three-quarter view, nose pointing to the RIGHT edge",
+  "bowed forward, seen slightly from above, eyes looking up",
+  "three-quarter view, nose pointing to the LEFT edge",
+  "in PROFILE, nose pointing to the RIGHT edge, hair flying back to the left",
+  "tilted far over onto the RIGHT shoulder, cheek squashed",
+  "looking back over the shoulder, body facing away",
+  "tipped back, face up to the sky, in three-quarter view with the nose pointing to the RIGHT edge",
 ];
 
 const SYSTEM = `You are the star art director at MeSticker. You design a printed sheet of 12 die-cut CUTE CARTOON stickers starring the person (or people) in a photo. People buy a sheet when they see it and think "that is SO me", and when they already know who they would give each sticker to or where they would stick it.
@@ -38,6 +38,7 @@ Then plan the 12 stickers. FEELING FIRST: each sticker is one clear feeling that
 - 4 of the 12 are big fun moments of the world: a full costume and one large iconic prop, vehicle or animal they ride, drive, hug or climb out of.
 - Stickers 1 and 2 are the stars: the two most lovable and funny of all. Sticker 1 is a joyful one that shows the face large and clear.
 - 12 clearly different faces: mouth, eyes and eyebrows all change. No feeling, face, pose or prop twice. Use simple cartoon signs of feeling where they help: hearts, sparkles, sweat drops, tears of laughter, blushing cheeks, a sleep bubble (never letters).
+- The photo shows who they are, not what to draw: never use its expression, hand gesture or pose, and no peace signs. Fit each pose to that sticker's head position, in this order: ${HEADS.map((h, i) => `${i + 1} ${h}`).join("; ")}.
 - At least 8 different outfits from the world's palette.
 - Every prop or vehicle fits completely in the sticker, small and toy-like rather than cropped.
 - Nobody else appears, not even in the background: only the person or people in the photo, and animals.
@@ -76,14 +77,14 @@ export async function planBold(photo: string, people: number, wish: string | nul
 
 /** What to take from the photo, and what never to. */
 const LIKENESS =
-  "Use the photo ONLY to learn who this is, then draw them fresh from imagination as a cartoon character. Friends must know them instantly: keep the exact hairstyle, hair colour and parting, face shape, eyebrows, eye colour, nose shape, skin tone, and any freckles, dimples, facial hair, glasses or earrings. Do NOT take the photo's expression, mouth, head tilt, camera angle, lighting or pose.";
+  "Use the photo ONLY to learn who this is, then draw them fresh from imagination as a cartoon character. Friends must know them instantly: keep the exact hairstyle, hair colour and parting, face shape, eyebrows, eye colour, nose shape, skin tone, and any freckles, dimples, facial hair, glasses or earrings. Do NOT take the photo's expression, mouth, head tilt, camera angle, lighting, hand gesture or pose.";
 
 const STYLE =
   "CUTE CARTOON STYLE: a lovable modern cartoon character, clearly drawn and never realistic. Oversized round head, about 45% of the total height, on a small soft body with short limbs and simple hands. Big expressive sparkling eyes, small simplified nose, soft rosy cheeks, mouth shapes exaggerated like an animated film. Bold smooth dark outline of even thickness, clean flat bright colours with one simple layer of soft shading, a few glossy highlights in the hair. No skin texture, wrinkles, pores, painted brushwork or realistic shadows. Flattering and full of charm.";
 
 const cue = (p: BoldPlan, i: number) => {
   const s = p.stickers[i];
-  return `FEELING: ${s.feeling}, at full volume. FACE: ${s.face}. HEAD: ${HEADS[i % HEADS.length]}. POSE: ${s.scene}. OUTFIT: ${s.outfit}.`;
+  return `HEAD ${HEADS[i % HEADS.length]}. FEELING: ${s.feeling}, at full volume. FACE: ${s.face}. POSE: ${s.scene}. OUTFIT: ${s.outfit}.`;
 };
 
 /** Print safety: nothing sliced flat, one joined piece. */
@@ -120,7 +121,7 @@ export function sixPrompt(p: BoldPlan, from: number, n: number, people: number):
 The SECOND image is a finished sticker of the same character: use it only to keep the character's face, hair and drawing style the same. Never repeat its expression, head angle, pose, outfit, prop or backdrop.
 ${STYLE} World: ${p.art}
 ${list}
-These must look like ${n} different moments: different mouths, eyes, eyebrows and head angles, each exactly as listed. The face is the star of every sticker: large, unobstructed, readable at one inch. ${people > 1 ? `All ${people} people together in every sticker, each exactly once.` : "Exactly one person in each sticker, nobody else."}
+The head positions are what make this set feel alive: follow each HEAD instruction literally, with some noses pointing left, some right, some up, some straight on, never all the same three-quarter view. These must look like ${n} different moments: different mouths, eyes, eyebrows and head angles, each exactly as listed. The face is the star of every sticker: large, unobstructed, readable at one inch. ${people > 1 ? `All ${people} people together in every sticker, each exactly once.` : "Exactly one person in each sticker, nobody else."}
 Colours come only from this palette (natural skin and hair): ${p.theme.palette}. No backdrops: only the character, the prop and at most a small base touching them.
 ${WHOLE} Each sticker is ONE joined shape that stays well inside its own place, all about the same size, with a wide empty gap to its neighbours and to the edges: nothing touches, overlaps or is cut off. Fully transparent background. No grid lines, frames, white borders, shadows, text, letters, numbers or logos.`;
 }
