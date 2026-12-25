@@ -10,6 +10,7 @@
  * Title and decor art: Gemini image on a white background, cut out with the white flood fill.
  */
 
+import { onGoogle } from "@/lib/ai";
 import sharp from "sharp";
 import { borderSticker } from "@/lib/sheet-render";
 import { DPI, SHEET_H, SHEET_W } from "@/lib/sheet-layouts";
@@ -92,27 +93,20 @@ export async function partyTag(theme: PartyTheme): Promise<Buffer> {
 
 // ---------------------------------------------------------------- title + decor art (Gemini)
 
-const ART_MODEL = "gemini-3-pro-image";
-
 /** Google out of credit: don't ask it again for an hour (per server instance). */
 let geminiOffUntil = 0;
 
 /** One piece of art (title logo or decor) as a trimmed transparent PNG. */
 export async function drawArt(prompt: string, aspect: string): Promise<Buffer> {
-  // Gemini draws the nicest lettering; OpenAI is the fallback (and the only one when Google is out of credit)
+  // drawIllustration follows the AI_ENGINE switch; with AI_ENGINE=openai, try Google first
   let img: string | null = null;
-  if (hasGemini() && Date.now() > geminiOffUntil) {
-    for (const model of [ART_MODEL, undefined]) {
-      try {
-        img = await generateScene(prompt, [], aspect, model);
-        break;
-      } catch (e) {
-        console.warn(`[party-sheet] Gemini ${model ?? "default"} failed:`, e instanceof Error ? e.message : e);
-        if (/credits? (are|is) depleted|prepayment|billing/i.test(e instanceof Error ? e.message : "")) {
-          geminiOffUntil = Date.now() + 3600_000;
-          break;
-        }
-      }
+  if (!onGoogle() && hasGemini() && Date.now() > geminiOffUntil) {
+    try {
+      img = await generateScene(prompt, [], aspect);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      console.warn("[party-sheet] Gemini failed:", why);
+      if (/credits? (are|is) depleted|prepayment|billing/i.test(why)) geminiOffUntil = Date.now() + 3600_000;
     }
   }
   // medium: a title or corner sticker in ~15 s instead of ~45 s at "high", and it still reads crisply at sticker size

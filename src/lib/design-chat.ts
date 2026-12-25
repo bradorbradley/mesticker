@@ -61,8 +61,8 @@ export type LlmMessage = Record<string, unknown>;
 
 export interface DesignChat { id: number; ownerId: string; orderId: string; ui: UiMessage[]; llm: LlmMessage[]; state: DesignState; updatedAt: string }
 
-// budgets apply only with GEN_LIMITS=on (otherwise effectively unlimited)
-const LIM = process.env.GEN_LIMITS === "on";
+// budgets apply unless GEN_LIMITS=off
+const LIM = process.env.GEN_LIMITS !== "off";
 export const MAX_TURNS = LIM ? Number(process.env.DESIGN_MAX_TURNS) || 20 : 999;
 export const MAX_REDRAWS = LIM ? Number(process.env.DESIGN_MAX_REDRAWS) || 15 : 999;
 export const MAX_PREVIEWS = LIM ? Number(process.env.DESIGN_MAX_PREVIEWS) || 8 : 999;

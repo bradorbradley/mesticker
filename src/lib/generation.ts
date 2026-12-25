@@ -14,6 +14,7 @@
 
 import OpenAI, { toFile } from "openai";
 import { removeBackground } from "@/lib/removebg";
+import { nanoBanana, onGoogle, usageTotals } from "@/lib/ai";
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY ?? "",
@@ -39,6 +40,14 @@ let workingModel: string | null = null;
 
 export const COST_PREVIEW = 0.011;
 export const COST_PRINT = 0.08;
+
+function countUsage(model: string | null, u: { output_tokens?: number; input_tokens_details?: { text_tokens?: number; image_tokens?: number } } | undefined) {
+  usageTotals.model = model ?? "";
+  usageTotals.calls++;
+  usageTotals.textIn += u?.input_tokens_details?.text_tokens ?? 0;
+  usageTotals.imageIn += u?.input_tokens_details?.image_tokens ?? 0;
+  usageTotals.out += u?.output_tokens ?? 0;
+}
 
 async function prepareImageFile(imageBase64: string) {
   const match = imageBase64.match(/^data:(image\/[\w+.-]+);base64,/);
@@ -104,6 +113,7 @@ async function editImage(
   prompt: string,
   opts: EditOpts
 ): Promise<string> {
+  if (onGoogle()) return nanoBanana([imageBase64].flat(), prompt, { transparent: true });
   const models = workingModel
     ? [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)]
     : MODEL_CANDIDATES;
@@ -123,6 +133,7 @@ async function editImage(
   }
   if (!response) throw lastErr ?? new Error("No image model available");
 
+  countUsage(workingModel, response.usage);
   const outputBase64 = response.data?.[0]?.b64_json;
   if (!outputBase64) {
     throw new Error("No image generated");
@@ -187,11 +198,13 @@ export async function generatePrint(
  * white (the caller cuts the background out). "wide" = 1536x1024 for a title logo.
  */
 export async function drawIllustration(prompt: string, wide = false, quality: "low" | "medium" | "high" = "high"): Promise<string> {
+  if (onGoogle()) return nanoBanana([], prompt, { transparent: false, aspect: wide ? "3:2" : "1:1" });
   const models = workingModel ? [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)] : MODEL_CANDIDATES;
   let lastErr: unknown;
   for (const model of models) {
     try {
       const r = await openai.images.generate({ model, prompt, quality, size: wide ? "1536x1024" : "1024x1024" });
+      countUsage(model, r.usage);
       const b64 = r.data?.[0]?.b64_json;
       if (!b64) throw new Error("No image returned");
       return `data:image/png;base64,${b64}`;
