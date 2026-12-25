@@ -2,18 +2,19 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit, getClientIP } from "@/lib/rate-limit";
 import { listInquiries, saveInquiry } from "@/lib/event-inquiries";
+import { LEGAL } from "@/lib/legal";
 
 /**
  * Event booking requests from /events.
  *   POST { name, email, phone?, eventDate?, location?, guests?, hours?, eventType?, message?, website? }
- *        → saved, and emailed to EVENTS_NOTIFY_EMAIL when RESEND_API_KEY is set
+ *        → saved, and emailed to EVENTS_NOTIFY_EMAIL (else the business inbox) when RESEND_API_KEY is set
  *   GET  ?key=<MCP_SECRET> → { inquiries } (newest first), for /events/inquiries
  */
 
-// Resend's shared test sender works with no DNS setup, but only delivers to the
-// Resend account's own email, so EVENTS_NOTIFY_EMAIL must be that address.
-// Once mesticker.fun is verified in Resend, set EVENTS_EMAIL_FROM="MeSticker <stickers@mesticker.fun>".
-const FROM = process.env.EVENTS_EMAIL_FROM || "MeSticker <onboarding@resend.dev>";
+// Resend's shared test sender (onboarding@resend.dev) only delivers to the Resend account's own email and is
+// refused (403) for any other inbox, so it's never used here: the same verified sender as our other emails is.
+const sender = () =>
+  [process.env.EVENTS_EMAIL_FROM, process.env.BOOTH_EMAIL_FROM, process.env.GUEST_EMAIL_FROM].find((f) => f && !/@resend\.dev\b/i.test(f)) || "MeSticker <stickers@mesticker.fun>";
 const clip = (v: unknown, n: number) => {
   const s = String(v ?? "").trim().slice(0, n);
   return s || null;
@@ -54,8 +55,8 @@ export async function POST(request: NextRequest) {
 
     // heads-up email to you (optional; the inquiry is saved either way)
     const key = process.env.RESEND_API_KEY;
-    const to = process.env.EVENTS_NOTIFY_EMAIL;
-    if (key && to) {
+    const to = process.env.EVENTS_NOTIFY_EMAIL || LEGAL.email;
+    if (key) {
       const rows = [
         ["Name", inquiry.name],
         ["Email", inquiry.email],
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          from: FROM,
+          from: sender(),
           to: [to],
           reply_to: inquiry.email,
           subject: `🎉 Event inquiry: ${inquiry.name}${inquiry.eventDate ? ` · ${inquiry.eventDate}` : ""}`,
@@ -82,11 +83,12 @@ export async function POST(request: NextRequest) {
         }),
       })
         .then(async (r) => {
-          if (!r.ok) console.error("[events/inquiry] email failed", r.status, await r.text().catch(() => ""));
+          // the reason's name only: no one's details in the logs
+          if (!r.ok) console.error("[events/inquiry] email failed", r.status, ((await r.json().catch(() => null)) as { name?: string } | null)?.name ?? "");
         })
-        .catch((e) => console.error("[events/inquiry] email failed", e));
+        .catch((e) => console.error("[events/inquiry] email failed", e instanceof Error ? e.name : "unknown"));
     } else {
-      console.warn("[events/inquiry] saved, but no email sent: set RESEND_API_KEY and EVENTS_NOTIFY_EMAIL");
+      console.warn("[events/inquiry] saved, but no email sent: set RESEND_API_KEY");
     }
     return NextResponse.json({ ok: true });
   } catch (e) {
