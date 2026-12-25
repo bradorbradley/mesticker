@@ -102,7 +102,7 @@ export async function finishPartySheet(id: number, title?: string | null, force 
   // guest sheets keep the decor in the corners even before they add a name (the title drops in later)
   // a version of a design-studio sheet keeps that sheet's own trim
   const ownFrame = s.projectId && x.frame ? await loadImageBuffer(x.frame).catch(() => null) : null;
-  const sheet = await composePartySheet({ stickers, theme, art: { title: title1, decor: [d0, d1] }, decorInCorners: true, frame: ownFrame, ...(s.look === "cute" ? { rows: [2, 3, 3, 4] } : {}) });
+  const sheet = await composePartySheet({ stickers, theme, art: { title: title1, decor: [d0, d1] }, decorInCorners: true, frame: ownFrame, ...(s.look === "cute" && s.people < 2 ? { rows: [2, 3, 3, 4] } : {}) });
 
   lap.compose = Date.now() - t0;
   let frame = ownFrame ? x.frame : await cachedArt(frameKey(theme)).catch(() => null);
