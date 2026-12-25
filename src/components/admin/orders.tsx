@@ -31,7 +31,7 @@ export default function Orders({ all, live, error, now, onOpen, act, onPerson }:
       <Big>Online orders</Big>
       {error && <Sorry>{error}</Sorry>}
       <Choice label="Which orders" className="mb-5" on={view} pick={setView} all={[{ id: "do", name: "To do", n: print.length + pack.length }, { id: "sent", name: "Mailed", n: sent.length }, { id: "open", name: "Didn't pay", n: all.unpaid.length }]} />
-      <div className="grid gap-6 lg:max-w-2xl">
+      <div className="grid grid-cols-1 gap-6 lg:max-w-2xl">
         {view === "do" && (print.length + pack.length ? <>{list("Print these", print)}{list("Pack and mail", pack)}</> : <Card className="text-[17px]">All caught up. Nothing to print or mail.</Card>)}
         {view === "sent" && (sent.length ? list("Mailed", sent) : <Card className="text-[17px]">Nothing mailed yet.</Card>)}
         {view === "open" && (

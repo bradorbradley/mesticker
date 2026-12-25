@@ -56,18 +56,18 @@ export default function Events({ data, error, now, save }: { data: EventsData | 
     <>
       <Big right={<Button look="row" onClick={() => setAdding(true)}><CalendarPlus size={18} /> Add</Button>}>Events</Big>
       {error && <Sorry>{error}</Sorry>}
-      <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
-        <div className="grid gap-6">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 lg:gap-8">
+        <div className="grid grid-cols-1 gap-6">
           {list("New requests", g.fresh)}
           {list("Coming up", g.booked)}
           {list("Talking", g.talking)}
           {!g.fresh.length && !g.booked.length && !g.talking.length && <Card className="text-[17px]">No events lined up. Requests from your events page land here.</Card>}
         </div>
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
           {data.parties.length > 0 && (
             <div>
               <Title n={data.parties.length}>Party pages</Title>
-              <div className="grid gap-3">{data.parties.map((p) => <PartyCard key={p.slug} p={p} now={now} />)}</div>
+              <div className="grid grid-cols-1 gap-3">{data.parties.map((p) => <PartyCard key={p.slug} p={p} now={now} />)}</div>
             </div>
           )}
           {list("Done", g.done)}

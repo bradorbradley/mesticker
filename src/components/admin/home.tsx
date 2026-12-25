@@ -21,8 +21,8 @@ export default function Home({ data, error, busy, days, setDays, again, todo, no
     <>
       <Big right={<button onClick={again} disabled={busy} aria-label="Check everything again" className="flex h-11 w-11 items-center justify-center rounded-full bg-[color:var(--paper)] [box-shadow:var(--shadow-pill)]"><RotateCw size={19} className={cn(busy && "animate-spin")} /></button>}>Home</Big>
       {error && <Sorry>{error}</Sorry>}
-      <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
-        <div className="grid gap-6">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-8">
+        <div className="grid grid-cols-1 gap-6">
           <div>
             <Title n={list?.length || undefined}>Needs you</Title>
             {!list ? <Loading className="h-24" /> : !list.length ? <Card className="flex items-center gap-3 text-[17px] font-bold"><CircleCheck size={24} className="shrink-0 text-[color:var(--status-ok)]" /> Nothing right now.</Card> : (
@@ -38,14 +38,10 @@ export default function Home({ data, error, busy, days, setDays, again, todo, no
           </div>
           <div>
             <Title>Credits</Title>
-            {!data ? <Loading className="h-52" /> : <Card className="grid gap-5">{data.ai.map((a) => <Credit key={a.id} a={a} now={now} onBalance={a.id === "openai" ? onBalance : undefined} />)}</Card>}
-          </div>
-          <div>
-            <Title>Site and Claude</Title>
-            {!data ? <Loading className="h-52" /> : <SiteCard got={data.site} now={now} />}
+            {!data ? <Loading className="h-52" /> : <Card className="grid grid-cols-1 gap-5">{data.ai.map((a) => <Credit key={a.id} a={a} now={now} onBalance={a.id === "openai" ? onBalance : undefined} />)}</Card>}
           </div>
         </div>
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6 lg:row-span-2">
           <Choice label="Which days" on={days} pick={setDays} all={[{ id: "7", name: "7 days" }, { id: "30", name: "30 days" }]} />
           <div>
             <Title>Money</Title>
@@ -55,6 +51,10 @@ export default function Home({ data, error, busy, days, setDays, again, todo, no
             <Title>Visitors</Title>
             {!data ? <Loading className="h-72" /> : <VisitsCard got={data.visits} />}
           </div>
+        </div>
+        <div>
+          <Title>Site and Claude</Title>
+          {!data ? <Loading className="h-52" /> : <SiteCard got={data.site} now={now} />}
         </div>
       </div>
       {data && <p className="mt-6 px-1 text-[14px] text-[color:var(--ink-soft)]">Checked {ago(data.at, now)}.</p>}
@@ -180,7 +180,7 @@ function VisitsCard({ got }: { got: Got<Visits> }) {
       {v.from.length > 0 && (
         <>
           <h3 className="mb-2.5 mt-6 font-display text-[19px] font-extrabold">Where from</h3>
-          <div className="grid gap-3">
+          <div className="grid grid-cols-1 gap-3">
             {v.from.map((f) => (
               <div key={f.name}>
                 <p className="flex justify-between gap-3 text-[16px]"><span>{f.name}</span><b>{f.people}</b></p>

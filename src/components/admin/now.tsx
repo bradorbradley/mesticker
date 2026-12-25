@@ -30,7 +30,7 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[1.15fr_1fr] lg:gap-8">
-      <div className="grid gap-5">
+      <div className="grid grid-cols-1 gap-5">
         <section className={"relative overflow-hidden rounded-3xl bg-[color:var(--paper)] p-6 [box-shadow:var(--shadow-card)]"}>
           <div className={cn("relative z-10", head.tone === "good" && "pr-28")}>
             <span className={cn("flex h-12 w-12 items-center justify-center rounded-full", t.mark)}><Icon size={26} strokeWidth={2.4} /></span>
@@ -45,7 +45,7 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
         {failed.length > 0 && (
           <div>
             <Title n={failed.length}>Didn&apos;t finish</Title>
-            <div className="grid gap-3">{failed.map((o, i) => <FailedCard key={o.id} first={!i} o={o} now={now} act={act} onOpen={onOpen} />)}</div>
+            <div className="grid grid-cols-1 gap-3">{failed.map((o, i) => <FailedCard key={o.id} first={!i} o={o} now={now} act={act} onOpen={onOpen} />)}</div>
           </div>
         )}
 
@@ -53,7 +53,7 @@ export default function Now({ head, station, queue, now, onOpen, act, goQueue }:
         <Supplies station={station} />
       </div>
 
-      <div className="grid gap-5">
+      <div className="grid grid-cols-1 gap-5">
         <div>
           <Title n={waiting.length || undefined}>Up next</Title>
           <Card className="p-2">

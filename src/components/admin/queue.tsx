@@ -72,9 +72,9 @@ export default function Queue({ queue, now, onOpen }: { queue: { orders: AdminOr
     </div>
   );
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
-      <div className="grid gap-6">{live.map(list)}{!live.some((g) => g.rows.length) && <Card className="text-[17px]">Nothing is waiting to print.</Card>}</div>
-      <div className="grid gap-6">{over.map(list)}</div>
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 lg:gap-8">
+      <div className="grid grid-cols-1 gap-6">{live.map(list)}{!live.some((g) => g.rows.length) && <Card className="text-[17px]">Nothing is waiting to print.</Card>}</div>
+      <div className="grid grid-cols-1 gap-6">{over.map(list)}</div>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export default function Footer() {
   // the guest page and the owner's admin are apps with their own tab bar: no site footer under them
   const path = usePathname() ?? "";
-  if (path.startsWith("/me/") || path === "/admin") return null;
+  if (path.startsWith("/me/") || path.startsWith("/admin")) return null;
   const classic = CLASSIC.test(path);
   return (
     <footer className={cn("mt-16 border-t border-border", classic && "bg-background/50")}>

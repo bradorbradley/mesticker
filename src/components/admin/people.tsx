@@ -32,7 +32,7 @@ export default function People({ people, error, now, onOpen }: { people: Person[
         {tile(String(buyers.length), "bought something")}
         {tile(money(buyers.reduce((n, p) => n + p.spent, 0)), "spent in all")}
       </Card>
-      <div className="mb-4 grid gap-3 lg:max-w-2xl">
+      <div className="mb-4 grid grid-cols-1 gap-3 lg:max-w-2xl">
         <label className="flex h-[52px] items-center gap-2.5 rounded-[18px] bg-[color:var(--paper)] px-4 [box-shadow:var(--shadow-pill)]">
           <Search size={19} className="shrink-0 text-[color:var(--ink-soft)]" />
           <input value={q} onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} type="search" placeholder="Name, email, @handle or party" aria-label="Find someone" className="h-full min-w-0 flex-1 bg-transparent text-[17px] outline-none placeholder:text-[color:var(--ink-soft)]" />
