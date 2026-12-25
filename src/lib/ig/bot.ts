@@ -10,9 +10,10 @@ import { meKey } from "@/lib/me-link";
 import { moderatePrompt } from "@/lib/moderation";
 import { tellOwner } from "@/lib/owner-alert";
 import { dollars, sheetTotal } from "@/lib/studio-price";
-import { fetchPhoto, handleOf, sendButtons, sendImage, sendText, type Reply } from "@/lib/ig/api";
+import { fetchPhoto, handleOf, sendButtons, sendText, type Reply } from "@/lib/ig/api";
+import { pictureUrl, sendPicture } from "@/lib/ig/picture";
 import { readMessage } from "@/lib/ig/read";
-import { claimDelivery, firstTime, getChat, isOurs, lock, rememberOurs, setHuman, setName, setOrder, setSheet, setStep, spend, unlock, type Chat } from "@/lib/ig/store";
+import { claimDelivery, firstTime, getChat, isOurs, lock, rememberOurs, setHandle, setHuman, setName, setOrder, setProblem, setSheet, setStep, spend, unlock, wakeBot, type Chat, type Quiet } from "@/lib/ig/store";
 
 /**
  * Making and buying a sheet inside an Instagram chat: photo in → first sticker back → the whole sheet
@@ -45,7 +46,7 @@ export async function onEvent(e: IgEvent): Promise<void> {
   if (m?.is_echo) {
     // our own messages come back too; give the one we just sent a moment to be noted down
     await new Promise((r) => setTimeout(r, 6000));
-    if (!(await isOurs(mid))) await setHuman(id, 12); // someone typed it in the Instagram app: they have it
+    if (!(await isOurs(mid))) await setHuman(id, 12, "person"); // someone typed it in the Instagram app: they have it
     return;
   }
   if (!(await firstTime(mid))) return;
@@ -53,22 +54,28 @@ export async function onEvent(e: IgEvent): Promise<void> {
   try {
     const tap = e.postback?.payload ?? m?.quick_reply?.payload;
     if (tap) {
-      if (chat.human) await setHuman(id, 0);
+      if (chat.human) await wakeBot(id);
       return await onTap(chat, tap);
     }
-    if (/\bdelete\b.{0,20}\b(data|photos?|account|info(rmation)?)\b/i.test(m?.text ?? "")) return await toPerson(chat, "They asked us to delete their data (their photos, stickers and details).", "Got it. We'll delete your photos, stickers and details, and tell you here when it's done.");
-    if (chat.human) return;
+    if (/\bdelete\b.{0,20}\b(data|photos?|account|info(rmation)?)\b/i.test(m?.text ?? "")) return await toPerson(chat, "asked", "They asked us to delete their data (their photos, stickers and details).", "They asked us to delete their data.", "Got it. We'll delete your photos, stickers and details, and tell you here when it's done.");
     const files = m?.attachments ?? [];
     const photo = files.find((a) => a.type === "image" && a.payload?.url)?.payload?.url;
+    if (chat.human) {
+      // it only went quiet because something broke: a new photo is them trying again
+      if (!photo || chat.quiet === "person" || chat.quiet === "asked") return;
+      await wakeBot(id);
+    }
     if (photo) return await onPhoto(chat, photo, files.filter((a) => a.type === "image").length > 1);
     if (m?.text?.trim()) return await onText(chat, m.text.trim());
     if (files.some((a) => a.type === "story_mention")) return; // tagging us in a story isn't a question
     await say(id, "I can only draw from a photo. Send me a clear one right here and I'll turn it into stickers.");
   } catch (err) {
     console.error("[ig]", err instanceof Error ? err.message : err);
-    await toPerson(chat, "Something broke while answering them.").catch((x) => console.error("[ig] hand-off", x instanceof Error ? x.message : x));
+    await toPerson(chat, "broke", "Something broke while answering them.", plain(err)).catch((x) => console.error("[ig] hand-off", x instanceof Error ? x.message : x));
   }
 }
+
+const plain = (e: unknown) => (e instanceof Error ? e.message : "Something broke").replace(/^(make|pose|finish) .*/, "The drawing failed ($&)").slice(0, 300);
 
 const askPhoto = (id: string) =>
   say(id, `Send me one clear photo and I'll turn it into 12 cartoon stickers. It's free to see them. You only pay if you want them printed and mailed (${dollars(sheetTotal(1))} a sheet).\n\nBy sending a photo you agree to our terms and privacy policy: ${SITE}/terms and ${SITE}/privacy`);
@@ -108,7 +115,7 @@ async function onText(chat: Chat, text: string) {
     if (!chat.sheetId) return askPhoto(chat.id);
     return draw(chat, { versionOf: chat.sheetId, feedback: r.text }, "On it! Drawing a new version. The first sticker lands here in about a minute.");
   }
-  return toPerson(chat, `They wrote: "${text.slice(0, 300)}"`);
+  return toPerson(chat, "asked", `They wrote: "${text.slice(0, 300)}"`, "They asked something the bot can't answer. Read it in Instagram.");
 }
 
 async function onPhoto(chat: Chat, url: string, several: boolean) {
@@ -127,6 +134,7 @@ async function draw(chat: Chat, ask: Ask, hello: string) {
     const ok = await spend(id);
     if (ok === "person") return await say(id, "That's all the drawing I can do for you today. Your last sheet is still here to buy, or come back tomorrow for more.");
     if (ok === "everyone") return await say(id, "So many people are making stickers right now! Send that again in about an hour.");
+    await setProblem(id, null);
     // the name is asked while we draw, so the sheet is laid out once, with it on
     const wantName = "photo" in ask && !chat.name;
     if (wantName) await setStep(id, "name");
@@ -165,8 +173,8 @@ async function drawSheet(chat: Chat, ask: Ask) {
     throw new Error(`make ${made.status}`);
   }
   await setSheet(id, sheet.id);
-  await rememberOurs(await sendImage(id, sheet.hero));
-  await say(id, "There's the first one! Drawing the other 11 now.");
+  const shown = await picture(id, sheet.hero);
+  await say(id, shown ? "There's the first one! Drawing the other 11 now." : "The first one is drawn! Drawing the other 11 now.");
   await Promise.all(
     Array.from({ length: 11 }, async (_, i) => {
       for (let t = 0; t < 2; t++) if ((await call(drawPose, id, { k, sheet: sheet.id, i })).status === 200) return;
@@ -174,6 +182,18 @@ async function drawSheet(chat: Chat, ask: Ask) {
     })
   );
   await deliver(id);
+}
+
+/** A picture that won't go through never stops the sheet: the owner sees why in /admin. */
+async function picture(id: string, url: string): Promise<boolean> {
+  try {
+    await rememberOurs(await sendPicture(id, url));
+    return true;
+  } catch (e) {
+    console.error("[ig] picture not sent:", e instanceof Error ? e.message : e);
+    await setProblem(id, `A picture didn't go through. ${plain(e)}`);
+    return false;
+  }
 }
 
 /** Lay the sheet out and send it with the Buy buttons. A name typed meanwhile is picked up. */
@@ -185,11 +205,11 @@ async function deliver(id: string) {
     if (!r.j.sheetUrl) throw new Error(`finish ${r.status}`);
     if ((await getChat(id)).name !== c.name) continue;
     if (!(await claimDelivery(id, `${c.sheetId}:${c.name ?? ""}`))) return;
-    await rememberOurs(await sendImage(id, r.j.sheetUrl));
+    const shown = await picture(id, r.j.sheetUrl);
     await rememberOurs(
       await sendButtons(id, "Your sheet is ready! 12 kiss-cut stickers, printed by us and mailed free in the US.", [
         { type: "web_url", title: `Buy this sheet · ${dollars(sheetTotal(1))}`, url: buyUrl(c.sheetId, 1) },
-        { type: "web_url", title: `Buy 2 · ${dollars(sheetTotal(2))}`, url: buyUrl(c.sheetId, 2) },
+        shown ? { type: "web_url", title: `Buy 2 · ${dollars(sheetTotal(2))}`, url: buyUrl(c.sheetId, 2) } : { type: "web_url", title: "See your sheet", url: pictureUrl(r.j.sheetUrl) },
         { type: "postback", title: "Change something", payload: "CHANGE" },
       ])
     );
@@ -200,9 +220,11 @@ async function deliver(id: string) {
 /** The checkout link for one exact sheet. It opens nothing but its own checkout. */
 export const buyUrl = (sheetId: number, n: number) => `${SITE}/dm/buy/${meKey(`dmsheet-${sheetId}`)}${n > 1 ? `?n=${n}` : ""}`;
 
-async function toPerson(chat: Chat, why: string, tell = "Let me get a person for you. They'll reply right here.") {
-  await setHuman(chat.id, 24);
+async function toPerson(chat: Chat, quiet: Quiet, why: string, problem: string, tell = "Let me get a person for you. They'll reply right here.") {
+  await setHuman(chat.id, 24, quiet);
+  await setProblem(chat.id, problem);
   const handle = await handleOf(chat.id);
+  if (handle) await setHandle(chat.id, handle);
   await tellOwner({ title: "Instagram chat needs you", subject: `Instagram: ${handle ? `@${handle}` : "someone"} needs you`, text: `${why}\n\nReply in the Instagram app${handle ? ` (@${handle})` : ""}. The bot stays quiet in that chat for a day.`, level: "warning" });
   await say(chat.id, tell);
 }
