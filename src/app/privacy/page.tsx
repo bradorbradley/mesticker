@@ -59,6 +59,18 @@ export default function PrivacyPage() {
           ),
         },
         {
+          id: "instagram",
+          title: "If you message us on Instagram",
+          body: (
+            <p>
+              We receive your Instagram account ID, your username, what you write and the photos you send. An automated assistant reads your
+              messages and uses your photos to make your stickers; a person may step in to help. We keep your account ID, your photos, your stickers
+              and the name you want on the sheet, so we can make changes and connect your order to the chat. We don&apos;t keep a copy of what you write,
+              except the changes you ask for and a message we pass to a person. See <Link href="/data-deletion" className="font-semibold text-primary">how to delete it all</Link>.
+            </p>
+          ),
+        },
+        {
           id: "use",
           title: "How we use your information",
           body: (
@@ -86,6 +98,7 @@ export default function PrivacyPage() {
                 <li><b>Vercel and Neon</b>: hosting, databases and image storage</li>
                 <li><b>Resend</b>: sending email</li>
                 <li><b>PostHog</b>: counting visits and steps like &ldquo;sheet made&rdquo; (no photos, names, emails or private page links are sent to it)</li>
+                <li><b>Meta</b>: if you message us on Instagram, our messages and pictures to you go through Instagram</li>
                 <li><b>Google</b>: sign-in, if you choose to sign in with Google</li>
               </ul>
               <p>We may also share information if the law requires it, to protect people&apos;s safety or our rights, or as part of a sale or merger of the business (in which case this policy would continue to apply).</p>

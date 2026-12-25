@@ -150,6 +150,13 @@ npm run lint         # ESLint
 - `internal: true` = us: previews, any device that opened /admin, /studio or the mail queue, or a link with `?internal=1` (`?internal=0` undoes it). Booth screens are never internal. Leave it out of every report.
 - PostHog ignores headless browsers, so an automated test needs a normal user agent, no `navigator.webdriver` and no `userAgentData`.
 
+### Instagram chat (make and buy a sheet in DMs) — `src/lib/ig/`, `/api/instagram/webhook`
+- Off (503) until `IG_ACCESS_TOKEN` + `IG_APP_SECRET` are set. Everything about the Meta app is an env var in `api.ts` (host, version, account id); never log the token.
+- Flow (`bot.ts`): photo ("what name goes on top?" is asked while it draws) → first sticker → the sheet + Buy this sheet / Buy 2 / Change something. It calls the guest page's own routes (`/api/me/make`, `/sheet/pose`, `/finish`) in-process on a page with event "instagram" (no email needed; `IG_DAILY_DRAWS` 6 per person, `IG_HOURLY_DRAWS` 60 for everyone). A change = a version.
+- Typed text is sorted by `read.ts` (facts it may answer from are listed there); anything else, or any failure → `toPerson`: tells them, `tellOwner`, bot quiet 24 h. A person typing in the Instagram app also quiets it (echo we didn't send, 12 h). Tapping a button brings it back.
+- Buy = `/dm/buy/<signed sheet id>?n=` → Stripe Checkout for that sheet, no login → `/dm/done`. `confirmStudioOrder` tells the chat once (`ig/paid.ts`), also from the Stripe webhook if they never come back.
+- Tables: `ig_chats` (state, no message text), `ig_messages` (ids, dedupe + own echoes), `ig_draws` (limits). Owner page `/api/instagram/setup` subscribes the account and sets the starter buttons.
+
 ### Weak signal (phones on LTE)
 - On screen, show our images with `<SmartImage src w={320|480|800}>` (`src/components/smart-image.tsx`): a small webp from `/api/images/<id>?w=` (made once, kept in R2 as `w<w>-<id>`), a shimmer while loading, retries, then "Tap to load". Print, layout and zoom use the original URL; never save a `?w=` URL.
 - Guest-page calls use `post` from `src/lib/net.ts` (never raw `fetch`): kind wording, and `tries` for calls that are safe to repeat. `/api/me/make` is safe because the page sends a `req` id (`src/lib/make-once.ts`, table `make_requests`): the same id never draws or counts twice, also after a reload.

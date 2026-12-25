@@ -108,9 +108,20 @@ export async function POST(request: NextRequest) {
       event = JSON.parse(body);
     }
 
+    // Stripe's own checkout page (an Instagram chat, a gift page): paid even if they never came back to us
+    if (event.type === "checkout.session.completed" && event.data.object?.metadata?.kind === "studio") {
+      await confirmStudioOrder(String(event.data.object.id));
+      return NextResponse.json({ received: true });
+    }
+
     if (event.type === "payment_intent.succeeded") {
       const paymentIntent = event.data.object;
       const meta = paymentIntent.metadata;
+      if (meta?.source === "studio" && String(paymentIntent.id).startsWith("pi_")) {
+        const { data } = await stripe.checkout.sessions.list({ payment_intent: String(paymentIntent.id), limit: 1 });
+        if (data[0]) await confirmStudioOrder(data[0].id);
+        return NextResponse.json({ received: true });
+      }
 
       // A guest page's in-page mail order: mark it paid in the owner's mail queue (and tell them once)
       if (meta?.kind === "studio" && String(paymentIntent.id).startsWith("pi_")) {

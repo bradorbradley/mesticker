@@ -17,7 +17,7 @@ const CODE_LEN = 7;
 /** Top-level paths a slug can never be (the app's own routes and a few reserved words). */
 export const RESERVED = new Set([
   "api", "me", "make", "mine", "my", "s", "q", "booth", "start", "studio", "events", "gallery", "pets",
-  "privacy", "refunds", "terms", "contact", "brand", "landing", "presets", "styles", "admin", "login", "logout",
+  "privacy", "dm", "data-deletion", "refunds", "terms", "contact", "brand", "landing", "presets", "styles", "admin", "login", "logout",
   "app", "help", "support", "shop", "about", "_next", "static", "favicon.ico", "robots.txt", "sitemap.xml",
 ]);
 

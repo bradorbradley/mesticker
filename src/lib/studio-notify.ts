@@ -1,3 +1,4 @@
+import { tellChatPaid } from "@/lib/ig/paid";
 import { bringAlong } from "@/lib/me-account";
 import { getStripe } from "@/lib/stripe";
 import { claimStudioAlert, markStudioPaid, paidBefore } from "@/lib/studio";
@@ -55,6 +56,7 @@ export async function confirmStudioOrder(sessionId: string, forOrder?: string): 
       const address = [ship?.name, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(" ")].filter(Boolean).join("\n");
       const text = `New mail order: ${first.sheets} sheet${first.sheets === 1 ? "" : "s"} ($${((paid.amount ?? 0) / 100).toFixed(2)}).\nPrint it here: ${mailAdminUrl()}\nCustomer: ${paidEmail ?? ""}\nShip to:\n${address}`;
       await tellOwner({ title: "MeSticker mail order", subject: `New mail order: ${first.sheets} sheet${first.sheets === 1 ? "" : "s"}`, text });
+      if (orderId) await tellChatPaid(orderId, first.sheets).catch((e) => console.error("[studio] tell chat", e instanceof Error ? e.message : e));
     }
     return true;
   } catch (e) {
