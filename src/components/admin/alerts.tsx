@@ -11,6 +11,7 @@ const KINDS: { id: AlertKind; name: string; more: string }[] = [
   { id: "printer", name: "Printer needs you", more: "Jams, no paper, stuck" },
   { id: "offline", name: "Printer is offline", more: "Only while a paid order waits" },
   { id: "failed", name: "A sheet didn't print", more: "So you can print it again" },
+  { id: "booking", name: "A booking request writes back", more: "Someone answers your email" },
   { id: "supplies", name: "Paper or ribbon is low", more: "Before it runs out" },
   { id: "mail", name: "New mail order", more: "Someone just paid" },
 ];

@@ -55,7 +55,7 @@ export async function alertPhone(a: { kind: AlertKind; title: string; body: stri
     if (!d.send) return;
     await putDoc("sent", d.sent);
     // nobody got it: don't count it as told
-    if (!(await deliver(phones, { title: a.title, body: a.body.slice(0, 240), tag: key, url: a.kind === "mail" ? "/admin?tab=queue" : "/admin" }))) await putDoc("sent", sent ?? {});
+    if (!(await deliver(phones, { title: a.title, body: a.body.slice(0, 240), tag: key, url: a.kind === "mail" ? "/admin?tab=queue" : a.kind === "booking" ? "/admin?tab=events" : "/admin" }))) await putDoc("sent", sent ?? {});
   } catch (e) {
     console.error("[owner-push]", e instanceof Error ? e.message : e);
   }
