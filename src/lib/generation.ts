@@ -40,6 +40,16 @@ let workingModel: string | null = null;
 export const COST_PREVIEW = 0.011;
 export const COST_PRINT = 0.08;
 
+/** What the image model says it used (this server instance), to work out what a sheet costs. */
+export const usageTotals = { model: "", calls: 0, textIn: 0, imageIn: 0, out: 0 };
+function countUsage(model: string | null, u: { output_tokens?: number; input_tokens_details?: { text_tokens?: number; image_tokens?: number } } | undefined) {
+  usageTotals.model = model ?? "";
+  usageTotals.calls++;
+  usageTotals.textIn += u?.input_tokens_details?.text_tokens ?? 0;
+  usageTotals.imageIn += u?.input_tokens_details?.image_tokens ?? 0;
+  usageTotals.out += u?.output_tokens ?? 0;
+}
+
 async function prepareImageFile(imageBase64: string) {
   const match = imageBase64.match(/^data:(image\/[\w+.-]+);base64,/);
   const mime = match?.[1] ?? "image/png";
@@ -123,6 +133,7 @@ async function editImage(
   }
   if (!response) throw lastErr ?? new Error("No image model available");
 
+  countUsage(workingModel, response.usage);
   const outputBase64 = response.data?.[0]?.b64_json;
   if (!outputBase64) {
     throw new Error("No image generated");
@@ -192,6 +203,7 @@ export async function drawIllustration(prompt: string, wide = false, quality: "l
   for (const model of models) {
     try {
       const r = await openai.images.generate({ model, prompt, quality, size: wide ? "1536x1024" : "1024x1024" });
+      countUsage(model, r.usage);
       const b64 = r.data?.[0]?.b64_json;
       if (!b64) throw new Error("No image returned");
       return `data:image/png;base64,${b64}`;
