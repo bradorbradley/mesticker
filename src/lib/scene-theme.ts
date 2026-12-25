@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { openai } from "@/lib/ai";
 import sharp from "sharp";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { sceneTheme, themeText, type PartyTheme } from "@/lib/party-themes";
@@ -10,7 +10,6 @@ import { moderatePrompt, nameIn } from "@/lib/moderation";
  * stickers and 11 poses. Also turns words into a theme ("make it Japanese themed") for edits.
  */
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "" });
 const MODEL = process.env.SCENE_MODEL || "gpt-4.1";
 
 export interface SceneConcept { theme: PartyTheme; /** theme as stored on the sheet */ stored: string; decor: [string, string]; poses: string[] }

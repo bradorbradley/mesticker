@@ -17,6 +17,7 @@
  */
 
 import { generateAtQuality, generateFromImages } from "@/lib/generation";
+import { googleKey, onGoogle } from "@/lib/ai";
 import { removeBackground } from "@/lib/removebg";
 import { cutoutWhiteBackground } from "@/lib/cutout";
 
@@ -55,7 +56,7 @@ const geminiKey = () =>
 export const hasGemini = () => !!geminiKey();
 
 export function hasKey(p: ImageProvider) {
-  if (p === "openai") return !!process.env.OPENAI_API_KEY;
+  if (p === "openai") return onGoogle() ? !!googleKey() : !!process.env.OPENAI_API_KEY; // "openai" = generation.ts, which follows the AI_ENGINE switch
   // OpenAI only: Google is off unless BOOTH_USE_GEMINI=1 turns it back on
   if (p === "gemini") return process.env.BOOTH_USE_GEMINI === "1" && !!geminiKey();
   return !!process.env.FAL_KEY;

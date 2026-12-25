@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { openai } from "@/lib/ai";
 import sharp from "sharp";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { sceneTheme, type PartyTheme } from "@/lib/party-themes";
@@ -8,7 +8,6 @@ import { moderatePrompt, nameIn } from "@/lib/moderation";
  * The recipe behind the sheets people love most: one strong theme and palette, a different costume,
  * character and big prop in (nearly) every sticker, two big star stickers, and custom lettering.
  */
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "" });
 
 export interface BoldSticker { scene: string; face: string; outfit: string }
 export interface BoldPlan { theme: PartyTheme; art: string; motif: string; lettering: string; stickers: BoldSticker[] }

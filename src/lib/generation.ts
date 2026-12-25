@@ -14,6 +14,7 @@
 
 import OpenAI, { toFile } from "openai";
 import { removeBackground } from "@/lib/removebg";
+import { nanoBanana, onGoogle, usageTotals } from "@/lib/ai";
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY ?? "",
@@ -40,8 +41,6 @@ let workingModel: string | null = null;
 export const COST_PREVIEW = 0.011;
 export const COST_PRINT = 0.08;
 
-/** What the image model says it used (this server instance), to work out what a sheet costs. */
-export const usageTotals = { model: "", calls: 0, textIn: 0, imageIn: 0, out: 0 };
 function countUsage(model: string | null, u: { output_tokens?: number; input_tokens_details?: { text_tokens?: number; image_tokens?: number } } | undefined) {
   usageTotals.model = model ?? "";
   usageTotals.calls++;
@@ -114,6 +113,7 @@ async function editImage(
   prompt: string,
   opts: EditOpts
 ): Promise<string> {
+  if (onGoogle()) return nanoBanana([imageBase64].flat(), prompt, { transparent: true, careful: opts.quality !== "low" });
   const models = workingModel
     ? [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)]
     : MODEL_CANDIDATES;
@@ -198,6 +198,7 @@ export async function generatePrint(
  * white (the caller cuts the background out). "wide" = 1536x1024 for a title logo.
  */
 export async function drawIllustration(prompt: string, wide = false, quality: "low" | "medium" | "high" = "high"): Promise<string> {
+  if (onGoogle()) return nanoBanana([], prompt, { transparent: false, aspect: wide ? "3:2" : "1:1", careful: wide });
   const models = workingModel ? [workingModel, ...MODEL_CANDIDATES.filter((m) => m !== workingModel)] : MODEL_CANDIDATES;
   let lastErr: unknown;
   for (const model of models) {

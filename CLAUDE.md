@@ -159,6 +159,9 @@ npm run lint         # ESLint
 - Buy = `/dm/buy/<signed sheet id>?n=` → Stripe Checkout for that sheet, no login → `/dm/done`. `confirmStudioOrder` tells the chat once (`ig/paid.ts`), also from the Stripe webhook if they never come back.
 - Tables: `ig_chats` (state, no message text), `ig_messages` (ids, dedupe + own echoes), `ig_draws` (limits). Owner page `/api/instagram/setup` subscribes the account and sets the starter buttons.
 
+### Who does the AI work — `src/lib/ai.ts`
+- `AI_ENGINE=openai` (default) or `google`. Import `openai` from `@/lib/ai` for every text/vision call, never `new OpenAI()`: on Google the same call goes to Google's OpenAI-compatible address (mini models → `GOOGLE_QUICK_MODEL`, others → `GOOGLE_SMART_MODEL`). Pictures go through `generation.ts`, which uses `nanoBanana` (Nano Banana 3, transparent by itself) on Google. Also `hear` (voice), `askIfAllowed` (moderation). Branches named `claude/google-test*` use Google on their preview. `withEngine("google", fn)` runs one thing on the other engine.
+
 ### Weak signal (phones on LTE)
 - On screen, show our images with `<SmartImage src w={320|480|800}>` (`src/components/smart-image.tsx`): a small webp from `/api/images/<id>?w=` (made once, kept in R2 as `w<w>-<id>`), a shimmer while loading, retries, then "Tap to load". Print, layout and zoom use the original URL; never save a `?w=` URL.
 - Guest-page calls use `post` from `src/lib/net.ts` (never raw `fetch`): kind wording, and `tries` for calls that are safe to repeat. `/api/me/make` is safe because the page sends a `req` id (`src/lib/make-once.ts`, table `make_requests`): the same id never draws or counts twice, also after a reload.

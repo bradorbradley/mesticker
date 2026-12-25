@@ -10,6 +10,7 @@
  * Title and decor art: Gemini image on a white background, cut out with the white flood fill.
  */
 
+import { onGoogle } from "@/lib/ai";
 import sharp from "sharp";
 import { borderSticker } from "@/lib/sheet-render";
 import { DPI, SHEET_H, SHEET_W } from "@/lib/sheet-layouts";
@@ -101,7 +102,7 @@ let geminiOffUntil = 0;
 export async function drawArt(prompt: string, aspect: string): Promise<Buffer> {
   // Gemini draws the nicest lettering; OpenAI is the fallback (and the only one when Google is out of credit)
   let img: string | null = null;
-  if (hasGemini() && Date.now() > geminiOffUntil) {
+  if (!onGoogle() && hasGemini() && Date.now() > geminiOffUntil) {
     for (const model of [ART_MODEL, undefined]) {
       try {
         img = await generateScene(prompt, [], aspect, model);
