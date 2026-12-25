@@ -66,9 +66,8 @@ const route = async (url: string | URL | Request, init?: RequestInit): Promise<R
     if (!Array.isArray(m.content)) continue;
     for (const part of m.content as { type: string; image_url?: { url: string } }[]) {
       if (part.image_url && /^https?:/.test(part.image_url.url)) {
-        const r = await fetch(part.image_url.url);
-        if (!r.ok) throw new Error(`Couldn't fetch a picture (${r.status})`);
-        const jpg = await sharp(Buffer.from(await r.arrayBuffer())).resize(768, 768, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 85 }).toBuffer();
+        const buf = await (await import("@/lib/sheet-render")).loadImageBuffer(part.image_url.url); // TEST BRANCH ONLY
+        const jpg = await sharp(buf).resize(768, 768, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 85 }).toBuffer();
         part.image_url.url = `data:image/jpeg;base64,${jpg.toString("base64")}`;
       }
     }
