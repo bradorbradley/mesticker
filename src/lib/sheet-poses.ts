@@ -26,11 +26,10 @@ async function basePrompts(sheet: StudioSheet, i: number): Promise<[string, stri
 export const outfitLock = (outfit: string | null | undefined) =>
   outfit ? ` OUTFIT LOCK: wear exactly this outfit: ${outfit}. Same colors, same pants, same shoes, same accessories, unless this pose explicitly calls for a costume.` : "";
 
-/** Pose i's prompt (with the outfit lock and any requested change) and its safe stand-in. */
-export async function posePrompts(sheet: StudioSheet, i: number, outfit: string | null | undefined): Promise<[string, string]> {
+/** Pose i's prompt (with the outfit lock and, for a version drawn from scratch, the change asked for) and its safe stand-in. */
+export async function posePrompts(sheet: StudioSheet, i: number, outfit: string | null | undefined, change = ""): Promise<[string, string]> {
   const [p0, s0] = await basePrompts(sheet, i);
   const lock = outfitLock(outfit);
-  const change = sheet.feedback ? ` Change requested for this version: "${sheet.feedback}". Apply it while keeping the same cute, flattering, recognizable sticker style; no brand or character names.` : "";
   return [p0 + lock + change, s0 + lock];
 }
 
@@ -38,7 +37,7 @@ export async function posePrompts(sheet: StudioSheet, i: number, outfit: string 
  * Draw pose i the fast way (the booth's "extra" tier: the small sheet stickers don't need the
  * main sticker's quality), falling back to a safe pose if the model refuses.
  */
-export async function drawPose(sheet: StudioSheet, i: number, source: string, extras: Pick<SheetExtras, "outfit"> | null): Promise<string> {
-  const [prompt, safe] = await posePrompts(sheet, i, extras?.outfit);
+export async function drawPose(sheet: StudioSheet, i: number, source: string, extras: Pick<SheetExtras, "outfit"> | null, change = ""): Promise<string> {
+  const [prompt, safe] = await posePrompts(sheet, i, extras?.outfit, change);
   return drawSticker(source, prompt, "extra").catch(() => drawSticker(source, safe, "extra"));
 }

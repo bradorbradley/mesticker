@@ -60,7 +60,7 @@ export async function chatOfOrder(orderId: string): Promise<string | null> {
 }
 export const setOrder = (id: string, orderId: string) => getDb()`UPDATE ig_chats SET order_id = ${orderId} WHERE igsid = ${id}`;
 export const setSheet = (id: string, sheetId: number) => getDb()`UPDATE ig_chats SET sheet_id = ${sheetId} WHERE igsid = ${id}`;
-export const setName = (id: string, name: string) => getDb()`UPDATE ig_chats SET name = ${name}, step = NULL WHERE igsid = ${id}`;
+export const setName = (id: string, name: string | null) => getDb()`UPDATE ig_chats SET name = ${name}, step = NULL WHERE igsid = ${id}`;
 export const setStep = (id: string, step: string | null) => getDb()`UPDATE ig_chats SET step = ${step} WHERE igsid = ${id}`;
 
 /** One drawing at a time per chat. False when one is already going. */
@@ -100,3 +100,5 @@ export async function spend(id: string): Promise<"ok" | "person" | "everyone"> {
   await sql`INSERT INTO ig_draws (igsid) VALUES (${id})`;
   return "ok";
 }
+/** Nothing was drawn after all (only the name changed): it doesn't count. */
+export const unspend = (id: string) => getDb()`DELETE FROM ig_draws WHERE id = (SELECT MAX(id) FROM ig_draws WHERE igsid = ${id})`;
