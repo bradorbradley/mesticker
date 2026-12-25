@@ -144,6 +144,12 @@ npm run lint         # ESLint
 - `/booth`, `/admin` and `/studio` keep the classic look (purple, Fredoka + Nunito): `src/components/site-frame.tsx` wraps them in `.look-classic`, which re-declares the same variables. A new owner page elsewhere needs its path added there.
 - Text at least 13px (4.5:1), taps at least 44px (`.ms-hit` grows a small control's touch area), Reduce Motion honoured. Sheets, themes, prompts and anything printed don't use these tokens.
 
+### Visitor numbers (PostHog) — `src/lib/track.ts`, `track-url.ts`, `track-server.ts`
+- Started once, in `instrumentation-client.ts`. Only page views and the funnel: `photo_added` → `sheet_made` → `checkout_opened` → `order_paid` (sent by the server from `confirmStudioOrder`, once per order; the booth's own screen sends it for booth sales), and `booking_requested`. Properties: `surface` (web, guest_page, booth), `look`, `sheets`, `amount` (dollars), `reorder`, `version`, `first_utm_source` (first one wins, carried to the order through the Stripe metadata `ph_*`).
+- Guest links are private: every address in every event goes through `cleanProps` (an allowlist; a new public page must be added to `PUBLIC` or it shows as `/:other`). Never send photos, names, emails, phones or typed ideas. No click capture, recordings, surveys or flags. Admin, studio and booth staff pages send nothing.
+- `internal: true` = us: previews, any device that opened /admin, /studio or the mail queue, or a link with `?internal=1` (`?internal=0` undoes it). Booth screens are never internal. Leave it out of every report.
+- PostHog ignores headless browsers, so an automated test needs a normal user agent, no `navigator.webdriver` and no `userAgentData`.
+
 ### Weak signal (phones on LTE)
 - On screen, show our images with `<SmartImage src w={320|480|800}>` (`src/components/smart-image.tsx`): a small webp from `/api/images/<id>?w=` (made once, kept in R2 as `w<w>-<id>`), a shimmer while loading, retries, then "Tap to load". Print, layout and zoom use the original URL; never save a `?w=` URL.
 - Guest-page calls use `post` from `src/lib/net.ts` (never raw `fetch`): kind wording, and `tries` for calls that are safe to repeat. `/api/me/make` is safe because the page sends a `req` id (`src/lib/make-once.ts`, table `make_requests`): the same id never draws or counts twice, also after a reload.

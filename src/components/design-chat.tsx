@@ -6,6 +6,7 @@ import { ArrowUp, ChevronLeft, Keyboard, LoaderCircle, Mic, Paperclip, ShoppingB
 import type { HomeSheet } from "@/components/sticker-home";
 import SmartImage from "@/components/smart-image";
 import { post } from "@/lib/net";
+import { trackSheet } from "@/lib/track";
 import { cn } from "@/lib/utils";
 
 /**
@@ -104,6 +105,9 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
   }, []);
   const close = () => (window.history.state?.design ? window.history.back() : onClose());
 
+  // sheets that were already finished when the chat opened: changing one isn't a new sheet
+  const hadSheet = useRef(new Set(sheets.filter((x) => x.sheetUrl).map((x) => x.id)));
+
   /** Draw whatever a sheet is missing, then lay it out (a new sheet, a swapped sticker, a new title). */
   const fillSheet = useCallback(
     async (id: number, base?: HomeSheet) => {
@@ -113,6 +117,7 @@ export default function DesignChat({ k, open, sheets, onSheet, onOrder, onAccoun
         for (let round = 0; round < 3; round++) {
           const r = await post<{ sheetUrl?: string | null; title?: string | null; missing?: number[] }>("/api/me/finish", { k, sheet: id }, { tries: 7 });
           if (r.sheetUrl) {
+            if (!hadSheet.current.has(id)) trackSheet(id, s?.look, !!s?.groupId && s.groupId !== id);
             if (s) onSheet({ ...s, sheetUrl: r.sheetUrl, title: r.title ?? s.title });
             return;
           }

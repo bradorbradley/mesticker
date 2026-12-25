@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { AuthProvider } from "@/components/auth-provider";
-import { PostHogProvider } from "@/components/posthog-provider";
 import { CartProvider } from "@/lib/cart";
 import Footer from "@/components/footer";
 import SiteFrame from "@/components/site-frame";
@@ -85,7 +84,6 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${baloo.variable} ${figtree.variable} ${titan.variable}`}>
       <body className="min-h-dvh bg-background antialiased font-body">
-        <PostHogProvider>
           <AuthProvider>
             <CartProvider>
               <SiteFrame>
@@ -94,7 +92,6 @@ export default function RootLayout({
               </SiteFrame>
             </CartProvider>
           </AuthProvider>
-        </PostHogProvider>
       </body>
     </html>
   );

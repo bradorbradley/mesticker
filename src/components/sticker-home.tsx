@@ -19,6 +19,7 @@ import SmartImage from "@/components/smart-image";
 import { small } from "@/lib/small-image";
 import type { Look } from "@/lib/looks";
 import { takeSnap } from "@/lib/snap";
+import { lookName, track, trackRef, trackSheet } from "@/lib/track";
 import { WEAK, isOffline, loadImage, pause, post } from "@/lib/net";
 import { isSceneTheme, partyTheme } from "@/lib/party-themes";
 import { cn } from "@/lib/utils";
@@ -414,6 +415,7 @@ function StickerHomeScreen(p: Props) {
         if (!r.sheetUrl) throw new Error("A few stickers are still drawing. Give it a minute, then try again.");
         const done = { ...s, sheetUrl: r.sheetUrl, title: r.title ?? title ?? s.title };
         upsert(done);
+        trackSheet(done.id, done.look, !!done.groupId && done.groupId !== done.id);
         setSheetName(null);
         if (viewRef.current === "create") {
           setCurrent({ kind: "sheet", id: done.id });
@@ -449,6 +451,7 @@ function StickerHomeScreen(p: Props) {
         const r = await steady<{ sheet: HomeSheet; left: number; style?: CustomStyle }>("/api/me/make", { k: p.k, ...o, label: undefined, preview: undefined, title: first(titleRef.current) || undefined });
         keepPending(p.k, null); // from here the page itself knows the sheet
         setLeft(r.left);
+        if (o.photo) track("photo_added");
         if (r.style) setStyles((all) => [r.style!, ...all.filter((x) => x.id !== r.style!.id)]);
         if (o.photo) setPhotos((all) => [r.sheet.photoUrl, ...all.filter((x) => x !== r.sheet.photoUrl)]);
         // keep the countdown going until the cartoon (and photo) are actually loaded, so the reveal is instant
@@ -595,6 +598,7 @@ function StickerHomeScreen(p: Props) {
         const r = await post<{ sheetUrl: string | null; title?: string | null }>("/api/me/finish", { k: p.k, sheet: s.id }, { tries: 7 });
         if (r.sheetUrl) {
           upsert({ ...s, sheetUrl: r.sheetUrl, title: r.title ?? s.title });
+          trackSheet(s.id, s.look, true);
           break;
         }
       } catch {}
@@ -704,8 +708,15 @@ function StickerHomeScreen(p: Props) {
       setBuying(false);
     }
   };
+  /** the style of what they're buying, for our numbers */
+  const lookOf = (list: BagLine[]) => {
+    const looks = new Set(list.map((l) => (l.party ? "party" : lookName(sheets.find((x) => x.id === l.sheet)?.look))));
+    return looks.size === 1 ? [...looks][0] : "mixed";
+  };
   const orderGift = async (list: BagLine[]) => {
-    const c = await post<{ url: string }>("/api/me/order", { k: p.k, cart: toCart(list) });
+    const look = lookOf(list);
+    track("checkout_opened", { look, sheets: bagQty(list), amount: sheetTotal(bagQty(list)) / 100 }, true);
+    const c = await post<{ url: string }>("/api/me/order", { k: p.k, cart: toCart(list), track: trackRef(look) });
     window.location.href = c.url;
   };
   const giftBag = async () => {
@@ -1087,7 +1098,7 @@ function StickerHomeScreen(p: Props) {
                         {buying ? <LoaderCircle className="animate-spin" size={19} /> : <ShoppingBag size={19} />} Check out
                       </button>
                     ) : bagQty(bag) <= MAX_SHEETS ? (
-                      <SheetCheckout k={p.k} cart={toCart(bag)} amount={sheetTotal(bagQty(bag))} sheets={bagQty(bag)} email={p.email} onPaid={() => paidFor(true)} />
+                      <SheetCheckout k={p.k} cart={toCart(bag)} amount={sheetTotal(bagQty(bag))} sheets={bagQty(bag)} email={p.email} look={lookOf(bag)} onPaid={() => paidFor(true)} />
                     ) : null}
                   </div>
                   {error && !needInfo && !pay && <p className="ms-oops mt-2">{error}</p>}
@@ -1219,7 +1230,7 @@ function StickerHomeScreen(p: Props) {
                 {buying ? (
                   <p className="flex h-[54px] items-center justify-center gap-2 text-[14px] font-bold text-ink-soft"><LoaderCircle className="animate-spin" size={18} /> Putting your name on it…</p>
                 ) : (
-                  <SheetCheckout k={p.k} cart={toCart([pay])} amount={sheetTotal(pay.qty)} sheets={pay.qty} email={p.email} onPaid={() => paidFor(false)} />
+                  <SheetCheckout k={p.k} cart={toCart([pay])} amount={sheetTotal(pay.qty)} sheets={pay.qty} email={p.email} look={lookOf([pay])} onPaid={() => paidFor(false)} />
                 )}
               </>
             )}
