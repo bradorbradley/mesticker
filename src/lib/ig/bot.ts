@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import sharp from "sharp";
 import { POST as makeSheet } from "@/app/api/me/make/route";
+import { POST as editSheet } from "@/app/api/me/edit/route";
 import { POST as drawPose } from "@/app/api/me/sheet/pose/route";
 import { POST as finishSheet } from "@/app/api/me/finish/route";
 import { claimCreation, fillCreation } from "@/lib/guests";
 import { uploadImage } from "@/lib/storage";
+import { activateVersion, sheetById } from "@/lib/studio";
 import { meKey } from "@/lib/me-link";
 import { moderatePrompt } from "@/lib/moderation";
 import { tellOwner } from "@/lib/owner-alert";
@@ -13,7 +15,7 @@ import { dollars, sheetTotal } from "@/lib/studio-price";
 import { fetchPhoto, handleOf, sendButtons, sendText, type Reply } from "@/lib/ig/api";
 import { pictureUrl, sendPicture } from "@/lib/ig/picture";
 import { readMessage } from "@/lib/ig/read";
-import { claimDelivery, firstTime, getChat, isOurs, lock, rememberOurs, setHandle, setHuman, setName, setOrder, setProblem, setSheet, setStep, spend, unlock, wakeBot, type Chat, type Quiet } from "@/lib/ig/store";
+import { claimDelivery, firstTime, getChat, isOurs, lock, rememberOurs, setHandle, setHuman, setName, setOrder, setProblem, setSheet, setStep, spend, unlock, unspend, wakeBot, type Chat, type Quiet } from "@/lib/ig/store";
 
 /**
  * Making and buying a sheet inside an Instagram chat: photo in → first sticker back → the whole sheet
@@ -113,7 +115,7 @@ async function onText(chat: Chat, text: string) {
   }
   if (r.kind === "change") {
     if (!chat.sheetId) return askPhoto(chat.id);
-    return draw(chat, { versionOf: chat.sheetId, feedback: r.text }, "On it! Drawing a new version. The first sticker lands here in about a minute.");
+    return draw(chat, { change: text.slice(0, 400), of: chat.sheetId }, "On it!");
   }
   return toPerson(chat, "asked", `They wrote: "${text.slice(0, 300)}"`, "They asked something the bot can't answer. Read it in Instagram.");
 }
@@ -123,12 +125,12 @@ async function onPhoto(chat: Chat, url: string, several: boolean) {
   await draw(chat, { photo: `data:image/jpeg;base64,${photo.toString("base64")}` }, `${several ? "I'll start with the first photo. " : "Great photo! "}Drawing now. Your first sticker lands here in about a minute.`);
 }
 
-type Ask = { photo: string } | { versionOf: number; feedback: string };
+type Ask = { photo: string } | { change: string; of: number };
 const LIMIT_MS = 270_000; // the webhook may run 300 s: say something before it's cut off
 
 async function draw(chat: Chat, ask: Ask, hello: string) {
   const id = chat.id;
-  if (!(await lock(id))) return say(id, "One at a time! I'm still drawing your last one.");
+  if (!(await lock(id))) return say(id, "I'm still drawing your last one. Send that again as soon as it lands and I'll do it.");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const ok = await spend(id);
@@ -140,7 +142,7 @@ async function draw(chat: Chat, ask: Ask, hello: string) {
     if (wantName) await setStep(id, "name");
     await say(id, wantName ? `${hello}\n\nMeanwhile, what name should go on top of the sheet? Type it here.` : hello, wantName ? [{ title: "No name", payload: "NO_NAME" }] : undefined);
     const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error("Took too long")), LIMIT_MS)));
-    await Promise.race([drawSheet(chat, ask), late]);
+    await Promise.race(["photo" in ask ? drawSheet(chat, ask) : changeSheet(chat, ask), late]);
   } finally {
     clearTimeout(timer);
     await unlock(id).catch(() => {});
@@ -153,11 +155,11 @@ async function call<T>(route: (r: NextRequest) => Promise<Response>, igsid: stri
   return { status: r.status, j: await r.json() };
 }
 
-async function drawSheet(chat: Chat, ask: Ask) {
+async function drawSheet(chat: Chat, ask: { photo: string }) {
   const id = chat.id;
   let orderId = chat.orderId;
   let body: Record<string, unknown> = { ...ask };
-  if (!orderId && "photo" in ask) {
+  if (!orderId) {
     orderId = randomUUID();
     await claimCreation(orderId, null, "instagram");
     await fillCreation(orderId, { photoUrl: await uploadImage(ask.photo), stickerUrl: null, stickers: [], sheets: [] });
@@ -175,12 +177,40 @@ async function drawSheet(chat: Chat, ask: Ask) {
   await setSheet(id, sheet.id);
   const shown = await picture(id, sheet.hero);
   await say(id, shown ? "There's the first one! Drawing the other 11 now." : "The first one is drawn! Drawing the other 11 now.");
-  await Promise.all(
-    Array.from({ length: 11 }, async (_, i) => {
-      for (let t = 0; t < 2; t++) if ((await call(drawPose, id, { k, sheet: sheet.id, i })).status === 200) return;
+  await drawPoses(id, k, sheet.id, Array.from({ length: 11 }, (_, i) => i));
+  await deliver(id);
+}
+
+const drawPoses = (id: string, k: string, sheet: number, which: number[]) =>
+  Promise.all(
+    which.map(async (i) => {
+      for (let t = 0; t < 2; t++) if ((await call(drawPose, id, { k, sheet, i })).status === 200) return;
       throw new Error(`pose ${i}`);
     })
   );
+
+/** What they asked for, all of it (name, theme, clothes, style, single stickers): a new version where only that changes. */
+async function changeSheet(chat: Chat, ask: { change: string; of: number }) {
+  const id = chat.id;
+  const k = meKey(chat.orderId!);
+  const before = await sheetById(ask.of);
+  const r = await call<{ sheet?: { id: number; hero: string; poses: (string | null)[]; title: string | null }; reply?: string }>(editSheet, id, { k, sheet: ask.of, text: ask.change });
+  const sheet = r.j.sheet;
+  if (!sheet) {
+    await unspend(id);
+    if (r.status < 500 || /blocked|different words/i.test(r.j.error ?? "")) return say(id, r.j.error ?? "Try saying that another way?");
+    throw new Error(`make ${r.status}`);
+  }
+  const left = sheet.poses.flatMap((p, i) => (p ? [] : [i]));
+  if (sheet.hero !== before?.hero) {
+    const shown = await picture(id, sheet.hero);
+    await say(id, `${shown ? "Here's the new main one!" : "The new main one is drawn!"}${left.length ? ` Drawing the other${left.length > 1 ? ` ${left.length}` : ""} now.` : ""}`);
+  } else if (left.length) await say(id, r.j.reply || "Drawing it now.");
+  else await unspend(id);
+  await drawPoses(id, k, sheet.id, left);
+  await activateVersion(sheet.id);
+  await setName(id, sheet.title);
+  await setSheet(id, sheet.id);
   await deliver(id);
 }
 

@@ -83,9 +83,9 @@ export async function conceptFromPhoto(photo: string, model?: string): Promise<S
 }
 
 /** A theme asked for in words; `poses` also plans 11 new stickers. */
-export async function conceptFromWords(words: string, poses: boolean): Promise<SceneConcept | null> {
+export async function conceptFromWords(words: string, poses: boolean, people = 1): Promise<SceneConcept | null> {
   try {
-    return await design("words", words, { poses });
+    return await design("words", `${words}${poses ? ` (${people === 1 ? "one person" : `${people} people`} on the sheet)` : ""}`, { poses });
   } catch (e) {
     console.error("[scene-theme] words", e instanceof Error ? e.message : e);
     return null;
