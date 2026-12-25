@@ -99,7 +99,7 @@ function answers(w: World) {
         const id = u.searchParams.get("id");
         if (!id) return { people: w.people };
         const p = w.people.find((x) => x.id === id) ?? no("They aren't here any more.");
-        return { more: { url: null, photos: id === "g3" ? true : null, emails: id === "g1", sheets: Array.from({ length: Math.min(3, p.sheets) }, (_, i) => ({ id: `${id}${i}`, title: null, preview: [p.preview, sheet("duo"), sheet("crew")][i], at: p.lastAt, from: p.from[0] })), orders: w.mails.filter((m) => m.owner === id).map((m) => ({ id: m.id, kind: "mail" as const, cents: m.amount, sheets: m.sheets, status: m.status, at: m.paidAt })) } satisfies PersonMore };
+        return { more: { url: "https://mesticker.fun/", photos: id === "g3" ? true : null, emails: id === "g1", sheets: Array.from({ length: Math.min(3, p.sheets) }, (_, i) => ({ id: `${id}${i}`, title: null, preview: [p.preview, sheet("duo"), sheet("crew")][i], at: p.lastAt, from: p.from[0] })), orders: w.mails.filter((m) => m.owner === id).map((m) => ({ id: m.id, kind: "mail" as const, cents: m.amount, sheets: m.sheets, status: m.status, at: m.paidAt })) } satisfies PersonMore };
       }
       case "/api/admin/events":
         if (b?.change) w.events = w.events.map((e) => (e.id === b.id ? { ...e, ...(b.change as Partial<AdminEvent>) } : e));
