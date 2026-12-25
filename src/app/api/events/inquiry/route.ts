@@ -8,7 +8,7 @@ import { LEGAL } from "@/lib/legal";
  * Event booking requests from /events.
  *   POST { name, email, phone?, eventDate?, location?, guests?, hours?, eventType?, message?, website? }
  *        → saved, and emailed to EVENTS_NOTIFY_EMAIL (else the business inbox) when RESEND_API_KEY is set
- *   GET  ?key=<MCP_SECRET> → { inquiries } (newest first), for /events/inquiries
+ *   GET  ?key=<MCP_SECRET> → { inquiries } (newest first), for /events/inquiries (the owner's own list is /admin, Events)
  */
 
 // Resend's shared test sender (onboarding@resend.dev) only delivers to the Resend account's own email and is
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
           to: [to],
           reply_to: inquiry.email,
           subject: `🎉 Event inquiry: ${inquiry.name}${inquiry.eventDate ? ` · ${inquiry.eventDate}` : ""}`,
-          html: `<div style="font-family:Helvetica,Arial,sans-serif;color:#1a1a2e"><h2>New MeSticker event inquiry</h2><table>${rows}</table></div>`,
+          html: `<div style="font-family:Helvetica,Arial,sans-serif;color:#1a1a2e"><h2>New MeSticker event inquiry</h2><table>${rows}</table><p>Reply to this email to answer them. All your requests: <a href="https://mesticker.fun/admin?tab=events">your admin</a></p></div>`,
         }),
       })
         .then(async (r) => {

@@ -13,6 +13,8 @@ export interface EventInquiry {
   eventType: string | null;
   message: string | null;
   createdAt: string;
+  /** "new" until the owner marks it answered in /admin ("talking") */
+  stage?: string;
 }
 
 const inMemory = () => !dbOn();
@@ -34,7 +36,7 @@ function ensureTable() {
       message TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
-  `.catch((e) => {
+  `.then(() => getDb()`ALTER TABLE event_inquiries ADD COLUMN IF NOT EXISTS stage TEXT NOT NULL DEFAULT 'new'`).catch((e) => {
     ready = null;
     throw e;
   });
@@ -66,5 +68,17 @@ export async function listInquiries(limit = 200): Promise<EventInquiry[]> {
     eventType: (r.event_type as string) ?? null,
     message: (r.message as string) ?? null,
     createdAt: new Date(r.created_at as string).toISOString(),
+    stage: String(r.stage),
   }));
+}
+
+/** Answered or not. False when it isn't there. */
+export async function markInquiry(id: string, answered: boolean): Promise<boolean> {
+  const stage = answered ? "talking" : "new";
+  if (inMemory()) {
+    const i = mem().find((x) => x.id === id);
+    return !!i && !!Object.assign(i, { stage });
+  }
+  await ensureTable();
+  return (await getDb()`UPDATE event_inquiries SET stage = ${stage} WHERE id = ${id} RETURNING id`).length > 0;
 }

@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChartNoAxesColumn, ListOrdered, MessageCircle, Printer, WifiOff } from "lucide-react";
+import { Bell, CalendarDays, ChartNoAxesColumn, ListOrdered, MessageCircle, Printer, WifiOff } from "lucide-react";
 import { useQuietPoll } from "@/lib/use-quiet-poll";
 import { headline, needsDecision, type AdminMail, type AdminOrder, type AdminStation } from "@/lib/admin/rules";
 import { cn } from "@/lib/utils";
 import Alerts from "./alerts";
 import { call } from "./bits";
 import ChatList, { type Chats } from "./chats";
+import Events, { isOpen, type Requests } from "./events";
 import Now from "./now";
 import Numbers from "./numbers";
 import { MailPanel, OrderPanel, TrayQuestion } from "./panels";
@@ -16,6 +17,7 @@ import Queue from "./queue";
 const TABS = [
   { id: "now", name: "Now", Icon: Printer },
   { id: "queue", name: "Queue", Icon: ListOrdered },
+  { id: "events", name: "Events", Icon: CalendarDays },
   { id: "chats", name: "Chats", Icon: MessageCircle },
   { id: "numbers", name: "Numbers", Icon: ChartNoAxesColumn },
   { id: "alerts", name: "Alerts", Icon: Bell },
@@ -78,6 +80,28 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
     }
   }, []);
 
+  // booking requests: once for the badge, then only while that tab is open
+  const [events, setEvents] = useState<Requests | null>(null);
+  const [eventsLost, setEventsLost] = useState<string | null>(null);
+  const loadEvents = useCallback(async () => {
+    try {
+      setEvents(await call<Requests>("/api/admin/events"));
+      setEventsLost(null);
+    } catch (e) {
+      setEventsLost(e instanceof Error ? e.message : "Couldn't load your booking requests.");
+    }
+  }, []);
+  useQuietPoll(loadEvents, tab === "events" ? 5 * 60_000 : 3600_000);
+  const mark = useCallback(async (id: string, answered: boolean) => {
+    try {
+      setEvents(await call<Requests>("/api/admin/events", { id, answered }));
+      return true;
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "That didn't work.");
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
     setTab(tabFrom(location.href));
     const t = setInterval(() => !document.hidden && setNow(Date.now()), 5000);
@@ -122,7 +146,7 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
   const ready = station && queue;
   const head = ready ? headline(live, queue.orders, now) : null;
   const badge = queue ? queue.orders.filter(needsDecision).length + queue.mail.filter((m) => m.status === "paid").length : 0;
-  const badges: Partial<Record<Tab, number>> = { queue: badge, chats: chats?.chats.filter((c) => c.state === "needsYou").length ?? 0 };
+  const badges: Partial<Record<Tab, number>> = { queue: badge, chats: chats?.chats.filter((c) => c.state === "needsYou").length ?? 0, events: events?.requests.filter(isOpen).length ?? 0 };
   const order = open && open.kind !== "mail" ? queue?.orders.find((o) => o.id === open.id) : null;
   const mail = open?.kind === "mail" ? queue?.mail.find((m) => m.id === open.id) : null;
 
@@ -146,6 +170,7 @@ export default function AdminApp({ email, logOut }: { email: string; logOut: () 
         {lost && <p role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-[color:var(--sunshine)] px-4 py-3 text-[15px] font-bold "><WifiOff size={18} className="shrink-0" /> {lost}</p>}
         {tab === "now" && <Now head={head} station={live} queue={queue} now={now} onOpen={setOpen} act={act} goQueue={() => go("queue")} />}
         {tab === "queue" && <Queue queue={queue} now={now} onOpen={setOpen} act={act} />}
+        {tab === "events" && <Events data={events} error={eventsLost} now={now} mark={mark} />}
         {tab === "chats" && <ChatList data={chats} error={chatsLost} now={now} wake={wake} />}
         {tab === "numbers" && <Numbers />}
         {tab === "alerts" && <Alerts email={email} logOut={logOut} />}
