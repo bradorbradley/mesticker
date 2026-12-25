@@ -5,7 +5,7 @@ import { resetSticker, unfinishSheet } from "@/lib/design-chat";
 import { prepareGiftCopy, sheetLook, homeSheet } from "@/lib/design-agent";
 import { setSheetExtras, sheetExtras } from "@/lib/me-account";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
-import { outfitLock } from "@/lib/sheet-poses";
+import { joinOutfit, outfitLock, splitOutfit } from "@/lib/sheet-poses";
 import { planSheetEdit, stickerCaptions } from "@/lib/vision";
 import { moderatePrompt } from "@/lib/moderation";
 import { conceptFromWords } from "@/lib/scene-theme";
@@ -24,7 +24,7 @@ const SUFFIX = ". Full body, just the character and their props.";
 export async function POST(req: NextRequest) {
   if (!studioOn()) return NextResponse.json({ error: "Not available right now" }, { status: 503 });
   if (!checkRateLimit(`me-edit:${getClientIP(req)}`, 40, 3600_000).allowed) return NextResponse.json({ error: "Too many changes, take a break" }, { status: 429 });
-  const b = (await req.json().catch(() => ({}))) as { k?: string; sheet?: number; text?: string };
+  const b = (await req.json().catch(() => ({}))) as { k?: string; sheet?: number; text?: string; /** they've only seen the first sticker: the other 11 aren't drawn yet */ first?: boolean };
   const o = await linkOwner(b.k);
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: o.status });
   const text = typeof b.text === "string" ? b.text.trim().slice(0, 400) : "";
@@ -47,14 +47,15 @@ export async function POST(req: NextRequest) {
   const x = await sheetExtras(base.id);
   let plan: Awaited<ReturnType<typeof planSheetEdit>>;
   try {
-    plan = await planSheetEdit(text, [heroIdea, ...ideas], x.title);
+    plan = await planSheetEdit(text, [heroIdea, ...ideas], x.title, b.first === true);
   } catch (e) {
     console.error("[me/edit] plan", e);
+    if ((e as { status?: number })?.status === 429) return NextResponse.json({ error: "Our sticker artist is taking a quick break. Try again in a few minutes." }, { status: 503 });
     return NextResponse.json({ error: "Something hiccuped, try that again?" }, { status: 502 });
   }
   // another drawing style, or different clothes everywhere, means every sticker again
   const newStyle = plan.style && plan.style !== base.look ? plan.style : null;
-  const restyle = plan.restyle || (newStyle || (plan.outfit && !plan.changes.length) ? plan.outfit || "same moment" : null);
+  const restyle = plan.restyle || (newStyle || plan.looks || (plan.outfit && (!plan.changes.length || b.first)) ? plan.outfit || "same moment" : null);
   const titleAsked = (typeof plan.title === "string" && plan.title.trim()) || /\b(no|remove|without|delete|drop)\b.{0,12}\b(name|title)\b/i.test(text);
   if (!plan.changes.length && !titleAsked && !restyle && !plan.theme) return NextResponse.json({ error: "Not sure what to change. Try e.g. \"swap sticker 6 for her surfing\"." }, { status: 400 });
 
@@ -69,7 +70,9 @@ export async function POST(req: NextRequest) {
     await prepareGiftCopy(id, base.id).catch((e) => console.error("[me/edit] gift copy", e));
     if (newStyle) await setSheetLookPhoto(id, newStyle, null);
     // new clothes for the whole sheet replace the ones from the photo (the groovy look brings its own)
-    if (restyle && (plan.outfit || newStyle === "retro")) await setSheetExtras(id, { outfit: newStyle === "retro" ? null : plan.outfit });
+    const was = splitOutfit(x.outfit);
+    if (restyle && (plan.outfit || plan.looks || newStyle === "retro"))
+      await setSheetExtras(id, { outfit: joinOutfit(newStyle === "retro" ? null : plan.outfit ?? was.outfit, [was.looks, plan.looks].filter(Boolean).join("; ").slice(-300) || null) });
     const copy = (await sheetById(id))!;
     await setSheetIdeas(id, ideas.map((t) => t + SUFFIX));
     // a whole new look: every sticker again, with the new look folded in (kept as this version's note)

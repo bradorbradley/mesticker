@@ -6,7 +6,7 @@ import { ready, setHandle } from "@/lib/ig/store";
 /** Every Instagram chat, for the owner's admin. No message text: we don't keep any. */
 export interface AdminChat {
   id: string; handle: string | null; name: string | null; at: string;
-  state: "needsYou" | "yours" | "drawing" | "paid" | "sheetSent" | "stopped" | "started";
+  state: "needsYou" | "yours" | "drawing" | "paid" | "sheetSent" | "stopped" | "waiting" | "started";
   paidSheets: number; picture: string | null; problem: string | null; problemAt: string | null; quiet: boolean;
 }
 
@@ -24,7 +24,7 @@ export async function listChats(): Promise<AdminChat[]> {
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
   return rows.map((r) => ({
     id: String(r.igsid), handle: (r.handle as string) || null, name: (r.name as string) ?? null, at: iso(r.updated_at)!,
-    state: r.human ? (r.quiet === "person" ? "yours" : "needsYou") : r.busy ? "drawing" : Number(r.paid) > 0 ? "paid" : r.delivered ? "sheetSent" : r.sheet_id ? "stopped" : "started",
+    state: r.human ? (r.quiet === "person" ? "yours" : "needsYou") : r.busy ? "drawing" : Number(r.paid) > 0 ? "paid" : r.review != null && r.review === r.sheet_id ? "waiting" : r.delivered ? "sheetSent" : r.sheet_id ? "stopped" : "started",
     paidSheets: Number(r.paid), picture: (r.sheet_url as string) || (r.hero as string) || null,
     problem: (r.problem as string) ?? null, problemAt: iso(r.problem_at), quiet: !!r.human,
   }));

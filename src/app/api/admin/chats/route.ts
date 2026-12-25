@@ -3,7 +3,7 @@ import { denied, reply } from "@/lib/admin/auth";
 import { dbOn } from "@/lib/db";
 import { igOn } from "@/lib/ig/api";
 import { listChats } from "@/lib/ig/chats";
-import { wakeBot } from "@/lib/ig/store";
+import { clearProblem, wakeBot } from "@/lib/ig/store";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +28,7 @@ export async function POST(req: NextRequest) {
   if (typeof id !== "string" || !id || id.length > 100) return reply({ error: "Which chat?" }, 400);
   try {
     await wakeBot(id);
+    await clearProblem(id);
     return reply(await state());
   } catch (e) {
     console.error("[admin] chat failed:", e);

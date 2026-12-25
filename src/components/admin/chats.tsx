@@ -13,6 +13,7 @@ const STATE: Record<AdminChat["state"], { is: "ok" | "wait" | "problem"; word: s
   paid: { is: "ok", word: "Paid", text: "They bought it. It's in your queue." },
   sheetSent: { is: "ok", word: "Sheet sent", text: "They have their sheet and the Buy buttons." },
   stopped: { is: "problem", word: "Didn't finish", text: "The drawing stopped before the sheet was sent." },
+  waiting: { is: "wait", word: "Their turn", text: "They got the first sticker. The bot is waiting for their OK to draw the rest." },
   started: { is: "wait", word: "No photo yet", text: "They wrote, but haven't sent a photo we could draw." },
 };
 const who = (c: AdminChat) => (c.handle ? `@${c.handle}` : c.name ?? "Someone on Instagram");

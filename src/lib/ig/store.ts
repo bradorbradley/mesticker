@@ -1,6 +1,10 @@
 import { getDb } from "@/lib/db";
 
-/** Where each Instagram chat is up to. We keep no message text, only ids and the state of their sheet. */
+/**
+ * Where each Instagram chat is up to. We keep no message text, only ids and the state of their sheet
+ * (the one exception: a change sent while we draw waits in `pending` for a minute, then it's gone).
+ */
+const OLD_HANDOVER = "They asked something the bot can't answer. Read it in Instagram.";
 let made: Promise<unknown> | null = null;
 const ensure = () =>
   (made ??= (async () => {
@@ -11,9 +15,14 @@ const ensure = () =>
     await sql`CREATE INDEX IF NOT EXISTS ig_chats_order ON ig_chats (order_id)`;
     // quiet: why the bot is quiet. problem: the last thing that went wrong (our words or Instagram's, never the customer's)
     await sql`ALTER TABLE ig_chats ADD COLUMN IF NOT EXISTS quiet TEXT, ADD COLUMN IF NOT EXISTS handle TEXT, ADD COLUMN IF NOT EXISTS problem TEXT, ADD COLUMN IF NOT EXISTS problem_at TIMESTAMPTZ`;
+    // pending: a change they sent while we were drawing. review: the sheet whose first sticker they still have to OK
+    await sql`ALTER TABLE ig_chats ADD COLUMN IF NOT EXISTS pending TEXT, ADD COLUMN IF NOT EXISTS review INT`;
+    // the bot used to hand over anything it didn't understand, and stay quiet: let it answer those chats again (the owner still sees the note)
+    await sql`UPDATE ig_chats SET human_until = NULL, quiet = NULL WHERE quiet = 'asked' AND problem = ${OLD_HANDOVER}`;
     // every message id seen (theirs) or sent (ours): Meta repeats deliveries, and echoes our own messages back
     await sql`CREATE TABLE IF NOT EXISTS ig_messages (mid TEXT PRIMARY KEY, ours BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
     await sql`CREATE TABLE IF NOT EXISTS ig_draws (id SERIAL PRIMARY KEY, igsid TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
+    await sql`ALTER TABLE ig_draws ADD COLUMN IF NOT EXISTS units INT NOT NULL DEFAULT 4`;
   })().catch((e) => {
     made = null;
     throw e;
@@ -22,7 +31,7 @@ export const ready = ensure;
 
 /** a person typed in the Instagram app · they asked for something the bot can't do · something broke */
 export type Quiet = "person" | "asked" | "broke";
-export interface Chat { id: string; orderId: string | null; sheetId: number | null; name: string | null; step: string | null; busy: boolean; human: boolean; quiet: Quiet | null }
+export interface Chat { id: string; orderId: string | null; sheetId: number | null; name: string | null; step: string | null; busy: boolean; human: boolean; quiet: Quiet | null; /** the owner typed in this chat in the last half hour */ ownerHere: boolean; /** waiting for their OK on the first sticker */ review: boolean }
 
 /** First time we see this message? */
 export async function firstTime(mid: string): Promise<boolean> {
@@ -45,12 +54,16 @@ export async function isOurs(mid: string): Promise<boolean> {
 const chatFrom = (r: Record<string, unknown>): Chat => ({
   id: String(r.igsid), orderId: (r.order_id as string) ?? null, sheetId: (r.sheet_id as number) ?? null, name: (r.name as string) ?? null,
   step: (r.step as string) ?? null, busy: !!r.busy, human: !!r.human, quiet: (r.quiet as Quiet) ?? null,
+  ownerHere: !!r.owner_here, review: r.review != null && r.review === r.sheet_id,
 });
+
+/** How long the bot leaves a chat to the owner after they typed in it. */
+export const PERSON_HOURS = 12;
 
 export async function getChat(id: string): Promise<Chat> {
   await ensure();
   const [r] = await getDb()`INSERT INTO ig_chats (igsid) VALUES (${id}) ON CONFLICT (igsid) DO UPDATE SET updated_at = NOW()
-    RETURNING *, busy_until > NOW() AS busy, human_until > NOW() AS human`;
+    RETURNING *, busy_until > NOW() AS busy, human_until > NOW() AS human, (quiet = 'person' AND human_until > NOW() + make_interval(mins => ${PERSON_HOURS * 60 - 30})) AS owner_here`;
   return chatFrom(r);
 }
 export async function chatOfOrder(orderId: string): Promise<string | null> {
@@ -61,6 +74,21 @@ export async function chatOfOrder(orderId: string): Promise<string | null> {
 export const setOrder = (id: string, orderId: string) => getDb()`UPDATE ig_chats SET order_id = ${orderId} WHERE igsid = ${id}`;
 export const setSheet = (id: string, sheetId: number) => getDb()`UPDATE ig_chats SET sheet_id = ${sheetId} WHERE igsid = ${id}`;
 export const setName = (id: string, name: string | null) => getDb()`UPDATE ig_chats SET name = ${name}, step = NULL WHERE igsid = ${id}`;
+export const setReview = (id: string, sheetId: number | null) => getDb()`UPDATE ig_chats SET review = ${sheetId} WHERE igsid = ${id}`;
+
+/** Keep a change they sent while we draw. False when we aren't drawing (any more): do it right away instead. */
+export async function holdChange(id: string, text: string): Promise<boolean> {
+  return !!(await getDb()`UPDATE ig_chats SET pending = LEFT(CASE WHEN pending IS NULL THEN ${text}::text ELSE pending || '. Also: ' || ${text}::text END, 400) WHERE igsid = ${id} AND busy_until > NOW() RETURNING igsid`).length;
+}
+export async function changeWaiting(id: string): Promise<boolean> {
+  return !!(await getDb()`SELECT 1 FROM ig_chats WHERE igsid = ${id} AND pending IS NOT NULL`).length;
+}
+/** Take it (once). */
+export async function takeChange(id: string): Promise<string | null> {
+  const [r] = await getDb()`WITH was AS (SELECT igsid, pending FROM ig_chats WHERE igsid = ${id} FOR UPDATE)
+    UPDATE ig_chats c SET pending = NULL FROM was WHERE c.igsid = was.igsid RETURNING was.pending`;
+  return (r?.pending as string) ?? null;
+}
 export const setStep = (id: string, step: string | null) => getDb()`UPDATE ig_chats SET step = ${step} WHERE igsid = ${id}`;
 
 /** One drawing at a time per chat. False when one is already going. */
@@ -80,24 +108,28 @@ export async function wakeBot(id: string) {
   await getDb()`UPDATE ig_chats SET human_until = NULL, quiet = NULL WHERE igsid = ${id}`;
 }
 export const setHandle = (id: string, handle: string) => getDb()`UPDATE ig_chats SET handle = ${handle} WHERE igsid = ${id}`;
-/** What the owner sees in /admin. Null = all good again. */
-export const setProblem = (id: string, text: string | null) => getDb()`UPDATE ig_chats SET problem = ${text}, problem_at = CASE WHEN ${text}::text IS NULL THEN NULL ELSE NOW() END WHERE igsid = ${id}`;
+/** Something they asked for that only a person can do: stays on the owner's list until the owner has been there. */
+export const ASKED = "They need a person";
+/** What the owner sees in /admin. Null = all good again (but an open question for a person stays). */
+export const setProblem = (id: string, text: string | null) => getDb()`UPDATE ig_chats SET problem = ${text}, problem_at = CASE WHEN ${text}::text IS NULL THEN NULL ELSE NOW() END WHERE igsid = ${id} AND (${text}::text IS NOT NULL OR problem IS NULL OR problem NOT LIKE ${ASKED + "%"})`;
+/** The owner has been there: whatever was open is theirs now. */
+export const clearProblem = (id: string) => getDb()`UPDATE ig_chats SET problem = NULL, problem_at = NULL WHERE igsid = ${id}`;
 
 /** The same picture of the same sheet goes out once, whoever finishes it. */
 export async function claimDelivery(id: string, key: string): Promise<boolean> {
   return !!(await getDb()`UPDATE ig_chats SET delivered = ${key} WHERE igsid = ${id} AND delivered IS DISTINCT FROM ${key} RETURNING igsid`).length;
 }
 
-/** Drawings cost us money: a few per person a day, and a ceiling for everyone together each hour. */
+/** Drawings cost us money: a few sheets per person a day, and a ceiling for everyone together each hour. In units: a sheet is 4, one sticker 1. */
 const PER_DAY = Number(process.env.IG_DAILY_DRAWS) || 6;
 const PER_HOUR = Number(process.env.IG_HOURLY_DRAWS) || 60;
-export async function spend(id: string): Promise<"ok" | "person" | "everyone"> {
+export async function spend(id: string, units: number): Promise<"ok" | "person" | "everyone"> {
   const sql = getDb();
-  const [n] = await sql`SELECT COUNT(*) FILTER (WHERE igsid = ${id})::int AS mine, COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour')::int AS all_hour
+  const [n] = await sql`SELECT COALESCE(SUM(units) FILTER (WHERE igsid = ${id}), 0)::int AS mine, COALESCE(SUM(units) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour'), 0)::int AS all_hour
     FROM ig_draws WHERE created_at > NOW() - INTERVAL '24 hours'`;
-  if (Number(n.mine) >= PER_DAY) return "person";
-  if (Number(n.all_hour) >= PER_HOUR) return "everyone";
-  await sql`INSERT INTO ig_draws (igsid) VALUES (${id})`;
+  if (Number(n.mine) >= PER_DAY * 4) return "person";
+  if (Number(n.all_hour) >= PER_HOUR * 4) return "everyone";
+  await sql`INSERT INTO ig_draws (igsid, units) VALUES (${id}, ${units})`;
   return "ok";
 }
 /** Nothing was drawn after all (only the name changed): it doesn't count. */
