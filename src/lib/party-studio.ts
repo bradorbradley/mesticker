@@ -8,6 +8,7 @@ import { saveImage } from "@/lib/image-store";
 import { uploadImage } from "@/lib/storage";
 import { dbOn } from "@/lib/db";
 import { r2On } from "@/lib/r2";
+import { spareDecor, spareTitle } from "@/lib/spare-art";
 
 /**
  * Guest-page sheets on the party template (server side): the hero and its 11 poses laid out with
@@ -25,38 +26,56 @@ const titleKey = (title: string, theme: PartyTheme) => `title|${theme.id}|${titl
 const decorKey = (idea: string, theme: PartyTheme) => `decor|${theme.id}|${idea}`;
 const frameKey = (theme: PartyTheme) => `frame|${theme.id}|v1`;
 
-/** A piece of art from the cache, or drawn now (null if it can't be drawn). */
-async function art(key: string, prompt: string, aspect: string): Promise<Buffer | null> {
+/**
+ * A piece of art from the cache, or drawn now. A sheet never goes out with a piece missing: when the
+ * drawing is refused we ask in other words (`prompts`, in order), then use our own ready-made one (`spare`).
+ */
+async function art(key: string, prompts: string[], aspect: string, spare: () => Promise<Buffer>): Promise<Buffer | null> {
   const hit = await cachedArt(key).catch(() => null);
-  if (hit) return loadImageBuffer(hit).catch(() => null);
+  const saved = hit ? await loadImageBuffer(hit).catch(() => null) : null;
+  if (saved) return saved;
   // being drawn already (e.g. the title, warmed when they typed their name): wait for that one
   let claim = await claimArt(key).catch(() => "mine" as const);
   for (let n = 0; claim === "wait" && n < 90; n++) {
     await new Promise((r) => setTimeout(r, 1000));
     claim = await claimArt(key).catch(() => "mine" as const);
   }
-  if (typeof claim === "object") return loadImageBuffer(claim.url).catch(() => null);
-  try {
-    const png = await drawArt(prompt, aspect);
-    await saveArt(key, await keep(png, "image/png")).catch(() => {});
-    return png;
-  } catch (e) {
-    await releaseArt(key).catch(() => {});
-    console.warn("[party-studio] art failed:", key, e instanceof Error ? e.message : e);
-    return null;
+  if (typeof claim === "object") {
+    const theirs = await loadImageBuffer(claim.url).catch(() => null);
+    if (theirs) return theirs;
   }
+  for (const prompt of prompts) {
+    try {
+      const png = await drawArt(prompt, aspect);
+      await saveArt(key, await keep(png, "image/png")).catch(() => {});
+      return png;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      console.warn("[party-studio] art failed:", key, why);
+      if (/out of credit/i.test(why)) break;
+    }
+  }
+  // not saved: the next sheet gets to try the real drawing again
+  await releaseArt(key).catch(() => {});
+  return spare().catch((e) => (console.error("[party-studio] spare art", e), null));
 }
+
+const ORIGINAL = " A brand-new, original, simple design, not based on any existing artwork, clip art, emoji or character.";
+const titleArt = (t: string, theme: PartyTheme) =>
+  art(titleKey(t, theme), [titlePrompt(t, theme), titlePrompt(t, theme) + ORIGINAL, titlePrompt(t, { ...theme, logo: `chunky rounded hand-drawn letters in ${theme.palette}, thick dark outline` })], "16:9", () => spareTitle(t, theme));
+const decorArt = (idea: string, theme: PartyTheme, i: number) =>
+  art(decorKey(idea, theme), [decorPrompt(idea, theme), decorPrompt(idea, theme) + ORIGINAL, decorPrompt(i ? "a chubby smiling heart" : "a chubby smiling star", theme) + ORIGINAL], "1:1", () => spareDecor(i, theme));
 
 /** Draw a sheet's title logo ahead of time (while the stickers are still drawing). */
 export async function warmTitle(title: string, themeId: string) {
   const t = title.trim().slice(0, 24);
   if (!t) return;
   const theme = partyTheme(themeId);
-  await art(titleKey(t, theme), titlePrompt(t, theme), "16:9");
+  await titleArt(t, theme);
 }
 export async function warmDecor(decor: [string, string], themeId: string) {
   const theme = partyTheme(themeId);
-  await Promise.all(decor.map((d) => art(decorKey(d, theme), decorPrompt(d, theme), "1:1")));
+  await Promise.all(decor.map((d, i) => decorArt(d, theme, i)));
 }
 
 /**
@@ -73,17 +92,17 @@ export async function finishPartySheet(id: number, title?: string | null, force 
   const decor = x.decor ?? theme.decor;
 
   const t0 = Date.now(), lap: Record<string, number> = {};
-  const [stickers, titleArt, d0, d1] = await Promise.all([
+  const [stickers, title1, d0, d1] = await Promise.all([
     Promise.all([s.hero, ...(s.poses as string[])].map((u) => loadImageBuffer(u))),
-    want ? art(titleKey(want, theme), titlePrompt(want, theme), "16:9") : Promise.resolve(null),
-    art(decorKey(decor[0], theme), decorPrompt(decor[0], theme), "1:1"),
-    art(decorKey(decor[1], theme), decorPrompt(decor[1], theme), "1:1"),
+    want ? titleArt(want, theme) : Promise.resolve(null),
+    decorArt(decor[0], theme, 0),
+    decorArt(decor[1], theme, 1),
   ]);
   lap.inputs = Date.now() - t0;
   // guest sheets keep the decor in the corners even before they add a name (the title drops in later)
   // a version of a design-studio sheet keeps that sheet's own trim
   const ownFrame = s.projectId && x.frame ? await loadImageBuffer(x.frame).catch(() => null) : null;
-  const sheet = await composePartySheet({ stickers, theme, art: { title: titleArt, decor: [d0, d1] }, decorInCorners: true, frame: ownFrame });
+  const sheet = await composePartySheet({ stickers, theme, art: { title: title1, decor: [d0, d1] }, decorInCorners: true, frame: ownFrame, ...(s.look === "cute" && s.people < 2 ? { rows: [2, 3, 3, 4] } : {}) });
 
   lap.compose = Date.now() - t0;
   let frame = ownFrame ? x.frame : await cachedArt(frameKey(theme)).catch(() => null);

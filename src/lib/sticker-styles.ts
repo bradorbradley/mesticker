@@ -10,6 +10,8 @@
  * the style's party theme (trim, tag and title lettering).
  */
 
+import { CUTE_LOOK } from "@/lib/cute-look";
+
 export interface StickerStyle {
   id: string;
   name: string;
@@ -67,6 +69,18 @@ export const STICKER_STYLES: StickerStyle[] = [
     decor: ["a glossy pink star with little sparkles", "a shiny purple heart with a sparkle"],
     prompt: signatureLook("a fun, confident party mood with a big happy smile"),
     hero: " The main sticker: waving hello with their biggest, warmest smile.",
+    poses: GENERAL_POSES.map(pose),
+  },
+  {
+    // the new cute look (src/lib/bold-sheet.ts), used by the Instagram chat for now; not a tile on the page
+    id: "cute",
+    retired: true,
+    name: "MeSticker",
+    tile: "/styles/default.webp",
+    theme: "classic",
+    decor: ["a glossy pink star with little sparkles", "a shiny purple heart with a sparkle"],
+    prompt: CUTE_LOOK,
+    hero: " HEAD faces the viewer straight on, chin up. FEELING: pure joy, at full volume. FACE: eyes squeezed happily shut or sparkling, a huge open laugh. POSE: from the knees up, one arm thrown up in the air, bursting with energy. No backdrop, only a few small sparkles touching them.",
     poses: GENERAL_POSES.map(pose),
   },
   {

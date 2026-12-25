@@ -37,7 +37,7 @@ export const POST = (req: NextRequest) => makeOnce(req, draw);
 async function draw(req: NextRequest): Promise<NextResponse> {
   if (!studioOn()) return NextResponse.json({ error: "Not available right now" }, { status: 503 });
   if (!checkRateLimit(`me-make:${getClientIP(req)}`, 20, 3600_000).allowed) return NextResponse.json({ error: "Too many tries, take a break and come back" }, { status: 429 });
-  const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string; versionOf?: number; feedback?: string };
+  const b = (await req.json().catch(() => ({}))) as { k?: string; style?: string; styleId?: number; idea?: string; photo?: string; photoUrl?: string; title?: string; versionOf?: number; feedback?: string; pause?: boolean };
   let o = await pageOwner(b.k);
   // already signed in, on a page they started on the website before signing in: it's theirs, never ask again
   if (!("error" in o) && !o.hasContact && o.creation.event === "web") {
@@ -76,6 +76,8 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   const left0 = await sheetsLeft(o.ownerId);
   // an Instagram chat is its own account: no email to ask for, and the chat has its own daily limit (src/lib/ig)
   const inChat = o.creation.event === "instagram";
+  // the chat shows the first sticker and waits for their OK: the other 11 (and the lettering) are drawn after that
+  const pause = inChat && b.pause === true;
   if (left0.used >= 1 && !o.hasContact && !inChat) return NextResponse.json({ error: "Add your email to save your stickers and make more", needAccount: true }, { status: 403 });
   if (left0.used >= left0.allowed && !inChat) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
 
@@ -122,11 +124,11 @@ async function draw(req: NextRequest): Promise<NextResponse> {
 
   // in parallel (they're quick): how many people, and what they're wearing in the photo, so the main
   // sticker and all 11 poses can start together and still match (styles with their own costume skip it)
-  const keepsClothes = !!preset && ["default", "chibi", "yellow"].includes(preset.id) && !preset.prompt.includes("Outfit: a ");
+  const keepsClothes = !!preset && ["default", "cute", "chibi", "yellow"].includes(preset.id) && !preset.prompt.includes("Outfit: a ");
   const t0 = Date.now();
   // the sheet's concept from the photo (trim, lettering, corner stickers, poses that fit the scene). It takes a
   // few seconds longer than the rest, so the main sticker starts without it and only the poses wait for it
-  const scene = keepsClothes && !kept
+  const scene = keepsClothes && !kept && !pause // the chat plans the sheet after they pick a theme
     ? Promise.race([conceptFromPhoto(source), new Promise<null>((r) => setTimeout(() => r(null), 12_000))])
     : null;
   const [people, photoOutfit] = await Promise.all([
@@ -139,7 +141,7 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   let decor = kept?.decor ?? (preset ? preset.decor : custom!.decor);
   const guest = o.guestId ? await getGuest(o.guestId).catch(() => null) : null;
   const title = (typeof b.title === "string" ? b.title.trim() : guest?.name?.split(" ")[0] ?? "").slice(0, 24) || null;
-  const id = await reserveSheet({ guestId: o.ownerId, orderId: o.orderId, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, ideas: poses });
+  const id = await reserveSheet({ guestId: o.ownerId, orderId: o.orderId, look: preset ? preset.id : `style:${custom!.id}`, label: preset ? preset.name : custom!.name, photoUrl, people, ideas: poses, chat: inChat });
   if (id === null) return NextResponse.json({ error: "You've made all your free sheets. Order one to unlock 5 more!", limit: true }, { status: 429 });
   // the theme stays empty until the concept is in, so nothing is lettered in the wrong colours meanwhile
   await setSheetExtras(id, { ...(scene ? {} : { theme }), decor, title, styleId: custom?.id ?? null, ...(photoOutfit ? { outfit: photoOutfit } : {}) });
@@ -162,7 +164,7 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   // and the page's pose calls just pick them up
   const reserved = await getStudioSheet(id, o.ownerId, o.orderId).catch(() => null);
   let posesRun: Promise<unknown> | null = null;
-  if (reserved) {
+  if (reserved && !pause) {
     await markPrefetch(id).catch(() => {});
     posesRun = Promise.all(
       reserved.ideas.map((_, i) =>
@@ -173,7 +175,7 @@ async function draw(req: NextRequest): Promise<NextResponse> {
     );
   }
   // the corner decor and the title logo get drawn while the stickers are
-  const artRun = Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {});
+  const artRun = pause ? Promise.resolve() : Promise.all([warmDecor(decor, theme), title ? warmTitle(title, theme) : null]).catch(() => {});
   after(() => artRun);
 
   try {

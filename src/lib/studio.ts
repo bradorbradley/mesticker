@@ -278,6 +278,13 @@ export async function deleteVersion(id: number): Promise<boolean> {
   return true;
 }
 /** A copy of a sheet (its stickers, ideas and settings) as its newest, active version, to edit. */
+/** The version of this sheet made before this one (finished, unless `any`), or null. */
+export async function versionBefore(id: number, any = false): Promise<number | null> {
+  const s = await sheetById(id);
+  if (!s) return null;
+  const [r] = await getDb()`SELECT id FROM studio_sheets WHERE COALESCE(group_id, id) = ${s.groupId} AND id < ${id} AND NOT hidden AND hero IS NOT NULL AND (${any} OR sheet_url IS NOT NULL) ORDER BY id DESC LIMIT 1`;
+  return r ? Number(r.id) : null;
+}
 export async function cloneAsVersion(baseId: number, note: string | null, opts: { activate?: boolean } = {}): Promise<number | null> {
   await ensure();
   const sql = getDb();
@@ -339,8 +346,8 @@ export async function sheetsLeft(guestId: string): Promise<{ used: number; allow
   return { used: Number(u.n), allowed: SHEET_LIMIT + SHEETS_PER_ORDER * Number(p.n) };
 }
 /** Start a sheet if they have one left; null when they've used them all. */
-export async function reserveSheet(o: { guestId: string; orderId: string; look: string; label: string | null; photoUrl: string; people: number; ideas: string[] }): Promise<number | null> {
-  const { allowed } = await sheetsLeft(o.guestId);
+export async function reserveSheet(o: { guestId: string; orderId: string; look: string; label: string | null; photoUrl: string; people: number; ideas: string[]; /** an Instagram chat: it keeps its own daily limit */ chat?: boolean }): Promise<number | null> {
+  const allowed = o.chat ? 1e6 : (await sheetsLeft(o.guestId)).allowed;
   const rows = await getDb()`
     INSERT INTO studio_sheets (guest_id, order_id, look, label, photo_url, people, ideas, poses)
     SELECT ${o.guestId}, ${o.orderId}, ${o.look}, ${o.label}, ${o.photoUrl}, ${o.people}, ${JSON.stringify(o.ideas)}::jsonb, ${JSON.stringify(o.ideas.map(() => null))}::jsonb

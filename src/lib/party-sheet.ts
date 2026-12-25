@@ -182,13 +182,18 @@ const tight = async (png: Buffer) => {
 };
 
 /** The 12 sticker boxes, row by row (see GRID). */
-async function stickerBoxes(pngs: Buffer[]): Promise<Box[]> {
+async function stickerBoxes(pngs: Buffer[], rows: number[] = [3, 3, 3, 3]): Promise<Box[]> {
   const sizes = await Promise.all(pngs.map((b) => sharp(b).metadata().then((m) => ({ w: m.width!, h: m.height! }))));
   const W = GRID.x1 - GRID.x0;
-  const rowH = Math.floor((GRID.y1 - GRID.y0 - 3 * GAP) / 4);
+  // fewer stickers in a row = a taller row (two big stars on top, small ones below)
+  const share = rows.map((n) => 1 / n ** 0.75), total = share.reduce((a, b) => a + b, 0);
+  const heights = share.map((s) => Math.floor(((GRID.y1 - GRID.y0 - (rows.length - 1) * GAP) * s) / total));
+  let from = 0, top = GRID.y0;
   const boxes: Box[] = [];
-  for (let r = 0; r < 4; r++) {
-    const row = sizes.slice(r * 3, r * 3 + 3);
+  for (let r = 0; r < rows.length; r++) {
+    const rowH = heights[r];
+    const row = sizes.slice(from, from + rows[r]);
+    from += rows[r];
     const aspects = row.map((z) => z.w / z.h);
     // as tall as the row, unless the three side by side are too wide for it
     const k = Math.min(1, (W - (row.length - 1) * GAP) / (aspects.reduce((a, b) => a + b, 0) * rowH));
@@ -198,7 +203,8 @@ async function stickerBoxes(pngs: Buffer[]): Promise<Box[]> {
     const space = Math.max(GAP, Math.floor(spare / (row.length + 1)));
     // evenly spread; if the edges would be tighter than the gaps, pin the outer ones to the edges
     let x = GRID.x0 + (space * (row.length + 1) > spare ? Math.floor((spare - space * (row.length - 1)) / 2) : space);
-    const y = GRID.y0 + r * (rowH + GAP) + Math.floor((rowH - h) / 2);
+    const y = top + Math.floor((rowH - h) / 2);
+    top += rowH + GAP;
     for (const w of ws) {
       boxes.push([x, y, w, h]);
       x += w + space;
@@ -315,7 +321,7 @@ async function fit(png: Buffer, [x, y, w, h]: Box, fill = FILL) {
  * Lay out a party sheet. `stickers` are the sheet's stickers (transparent PNGs; fewer than 12
  * repeat in order). `art` is the title logo and decor (transparent, unbordered; any may be null).
  */
-export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] }; decorInCorners?: boolean; frame?: Buffer | null }): Promise<PartySheet> {
+export async function composePartySheet(opts: { stickers: Buffer[]; theme: PartyTheme | string; art: { title: Buffer | null; decor: (Buffer | null)[] }; decorInCorners?: boolean; frame?: Buffer | null; rows?: number[] }): Promise<PartySheet> {
   if (!opts.stickers.length) throw new Error("No stickers to place");
   const theme = typeof opts.theme === "string" ? partyTheme(opts.theme) : opts.theme;
   // nothing on the sheet is printed bigger than ~500 px, so the 1024 px drawings are shrunk first:
@@ -335,7 +341,7 @@ export async function composePartySheet(opts: { stickers: Buffer[]; theme: Party
   const decorBoxes = title || opts.decorInCorners ? DECOR_BOXES : DECOR_BOXES_NO_TITLE;
   decor.forEach((d, i) => d && i < 2 && plan.push({ kind: "decor", png: d, box: decorBoxes[i] }));
   const srcs = Array.from({ length: PARTY_STICKERS }, (_, i) => i % bordered.length);
-  const boxes = await growBoxes(srcs.map((i) => bordered[i]), await stickerBoxes(srcs.map((i) => bordered[i])));
+  const boxes = await growBoxes(srcs.map((i) => bordered[i]), await stickerBoxes(srcs.map((i) => bordered[i]), opts.rows));
   srcs.forEach((src, i) => plan.push({ kind: "sticker", png: bordered[src], box: boxes[i], src }));
   plan.push({ kind: "tag", png: tag, box: TAG_BOX });
 

@@ -121,12 +121,12 @@ const inline = (dataUrl: string) => {
 };
 
 /** Draw with Nano Banana from a prompt and any number of photos. Returns a PNG data URL. */
-export async function nanoBanana(images: string[], prompt: string, o: { transparent: boolean; aspect?: string }): Promise<string> {
+export async function nanoBanana(images: string[], prompt: string, o: { transparent: boolean; aspect?: string; size?: "1K" | "2K" }): Promise<string> {
   const model = IMAGE_MODEL();
   const j = await interact({
     model,
     input: [{ type: "text", text: prompt }, ...images.map((i) => ({ type: "image", ...inline(i) }))],
-    response_format: { type: "image", mime_type: "image/png", aspect_ratio: o.aspect ?? "1:1", image_size: "1K", background: o.transparent ? "transparent" : "opaque" },
+    response_format: { type: "image", mime_type: "image/png", aspect_ratio: o.aspect ?? "1:1", image_size: o.size ?? "1K", background: o.transparent ? "transparent" : "opaque" },
     generation_config: { thinking_level: "minimal" }, // thinking is billed too
   });
   const by = (m: string) => j.usage?.input_tokens_by_modality?.find((x) => x.modality.toLowerCase() === m)?.tokens ?? 0;

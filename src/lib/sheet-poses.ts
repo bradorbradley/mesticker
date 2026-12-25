@@ -3,6 +3,7 @@ import { SAFE_POSES, customPosePrompt, deckLook, deckPosePrompt } from "@/lib/st
 import { customLook, posePrompt, styleById } from "@/lib/sticker-styles";
 import { styleByIdAny, type SheetExtras } from "@/lib/me-account";
 import { drawSticker } from "@/lib/studio-draw";
+import { splitIdea } from "@/lib/sheet-ideas";
 
 /** The prompt for pose i of a sheet, and a safe stand-in if that one is refused. */
 async function basePrompts(sheet: StudioSheet, i: number): Promise<[string, string]> {
@@ -23,13 +24,22 @@ async function basePrompts(sheet: StudioSheet, i: number): Promise<[string, stri
 }
 
 /** The outfit lock every sticker on a sheet gets (the main sticker too), so the clothes match. */
-export const outfitLock = (outfit: string | null | undefined) =>
-  outfit ? ` OUTFIT LOCK: wear exactly this outfit: ${outfit}. Same colors, same pants, same shoes, same accessories, unless this pose explicitly calls for a costume.` : "";
+export const outfitLock = (stored: string | null | undefined, wearing: string | null = null) => {
+  const { outfit, looks } = splitOutfit(stored);
+  return (wearing ? ` OUTFIT for this sticker, instead of the clothes in the photo: ${wearing}.` : outfit ? ` OUTFIT LOCK: wear exactly this outfit: ${outfit}. Same colors, same pants, same shoes, same accessories, unless this pose explicitly calls for a costume.` : "") + (looks ? ` THEY CORRECTED HOW THEY LOOK, follow it in every sticker (kind and flattering, still clearly the person in the photo): ${looks}.` : "");
+};
+/** A sheet's outfit is stored with any correction of their looks (hair, glasses, face) behind it: every sticker needs both. */
+const LOOKS = " // looks: ";
+export const splitOutfit = (stored: string | null | undefined) => {
+  const [outfit, looks] = (stored ?? "").split(LOOKS);
+  return { outfit: outfit?.trim() || null, looks: looks?.trim() || null };
+};
+export const joinOutfit = (outfit: string | null, looks: string | null) => (looks ? `${outfit ?? ""}${LOOKS}${looks}` : outfit);
 
 /** Pose i's prompt (with the outfit lock and, for a version drawn from scratch, the change asked for) and its safe stand-in. */
 export async function posePrompts(sheet: StudioSheet, i: number, outfit: string | null | undefined, change = ""): Promise<[string, string]> {
   const [p0, s0] = await basePrompts(sheet, i);
-  const lock = outfitLock(outfit);
+  const lock = outfitLock(outfit, splitIdea(sheet.ideas[i] ?? "").wearing);
   return [p0 + lock + change, s0 + lock];
 }
 
