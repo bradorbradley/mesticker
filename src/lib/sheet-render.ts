@@ -13,6 +13,8 @@ export async function loadImageBuffer(src: string): Promise<Buffer> {
   const m = src.match(/^data:[^;]+;base64,(.*)$/);
   if (m) return Buffer.from(m[1], "base64");
   if (!/^https?:\/\//.test(src)) throw new Error(`Not an image URL: ${src.slice(0, 60)}`);
+  const own = await (await import("@/lib/image-store")).getImage(src.split("/").pop()!.split("?")[0]).catch(() => null); // TEST BRANCH ONLY
+  if (own) return own.data;
   const res = await fetch(src);
   if (!res.ok) throw new Error(`Couldn't fetch ${src} (${res.status})`);
   return Buffer.from(await res.arrayBuffer());
