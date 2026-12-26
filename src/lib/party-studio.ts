@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { composePartySheet, decorPrompt, drawArt, partyFrame, titlePrompt } from "@/lib/party-sheet";
 import { partyTheme, type PartyTheme } from "@/lib/party-themes";
 import { setSheetFinal, sheetById } from "@/lib/studio";
+import { canLetter, logoTitle } from "@/lib/logo-title";
 import { cachedArt, claimArt, releaseArt, saveArt, setSheetExtras, sheetExtras } from "@/lib/me-account";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { saveImage } from "@/lib/image-store";
@@ -22,7 +23,7 @@ async function keep(buf: Buffer, type: "image/png" | "image/jpeg"): Promise<stri
 }
 
 const titleKey = (title: string, theme: PartyTheme) => `title|${theme.id}|${title}`;
-const decorKey = (idea: string, theme: PartyTheme) => `decor|${theme.id}|${idea}`;
+const decorKey = (idea: string, theme: PartyTheme) => `decor|${theme.from ?? theme.id}|${idea}`;
 const frameKey = (theme: PartyTheme) => `frame|${theme.id}|v1`;
 
 /** A piece of art from the cache, or drawn now (null if it can't be drawn). */
@@ -47,12 +48,19 @@ async function art(key: string, prompt: string, aspect: string): Promise<Buffer 
   }
 }
 
+/**
+ * The name on top: in our logo's letters (in code: instant and free), or drawn when the guest asked for
+ * a certain lettering, for a sheet from before this (it keeps the name it has), and for letters we don't have.
+ */
+const lettered = (theme: PartyTheme, title: string) => (theme.lettering === "logo" || (!theme.lettering && !theme.id.startsWith("scene-"))) && canLetter(title);
+const titleArtOf = (title: string, theme: PartyTheme) => (lettered(theme, title) ? logoTitle(title, theme) : art(titleKey(title, theme), titlePrompt(title, theme), "16:9"));
+
 /** Draw a sheet's title logo ahead of time (while the stickers are still drawing). */
 export async function warmTitle(title: string, themeId: string) {
   const t = title.trim().slice(0, 24);
   if (!t) return;
   const theme = partyTheme(themeId);
-  await art(titleKey(t, theme), titlePrompt(t, theme), "16:9");
+  if (!lettered(theme, t)) await titleArtOf(t, theme);
 }
 export async function warmDecor(decor: [string, string], themeId: string) {
   const theme = partyTheme(themeId);
@@ -75,7 +83,7 @@ export async function finishPartySheet(id: number, title?: string | null, force 
   const t0 = Date.now(), lap: Record<string, number> = {};
   const [stickers, titleArt, d0, d1] = await Promise.all([
     Promise.all([s.hero, ...(s.poses as string[])].map((u) => loadImageBuffer(u))),
-    want ? art(titleKey(want, theme), titlePrompt(want, theme), "16:9") : Promise.resolve(null),
+    want ? (s.projectId ? art(titleKey(want, theme), titlePrompt(want, theme), "16:9") : titleArtOf(want, theme)) : Promise.resolve(null),
     art(decorKey(decor[0], theme), decorPrompt(decor[0], theme), "1:1"),
     art(decorKey(decor[1], theme), decorPrompt(decor[1], theme), "1:1"),
   ]);

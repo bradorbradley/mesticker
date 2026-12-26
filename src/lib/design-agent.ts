@@ -3,7 +3,7 @@ import { openai } from "@/lib/ai";
 import { randomUUID } from "node:crypto";
 import { MAX_PREVIEWS, MAX_REDRAWS, MAX_TURNS, resetSticker, setSheetRefs, unfinishSheet, type DesignChat, type Idea, type LlmMessage, type Plan, type UiMessage } from "@/lib/design-chat";
 import { customLook, styleById } from "@/lib/sticker-styles";
-import { PARTY_THEMES, partyTheme } from "@/lib/party-themes";
+import { PARTY_THEMES, dressTheme, partyTheme, pickTrim } from "@/lib/party-themes";
 import { getProject, photosById } from "@/lib/design-studio";
 import { cloneAsVersion, joinVersions, reserveSheet, setSheetHero, setSheetLookPhoto, sheetById, sheetsLeft } from "@/lib/studio";
 import { cachedArt, saveArt, saveStyle, setSheetExtras, setStylePreview, sheetExtras, styleByIdAny } from "@/lib/me-account";
@@ -283,7 +283,7 @@ async function runTool(ctx: TurnCtx, name: string, args: Record<string, unknown>
       while (ideas.length < 11) ideas.push(ideas[ideas.length % Math.max(1, p.ideas.length)] ?? "big happy wave" + SUFFIX);
       const id = await reserveSheet({ guestId: ctx.ownerId, orderId: ctx.orderId, look: `style:${style.id}`, label: p.name, photoUrl: st.photos[0].url, people: st.people, ideas });
       if (id === null) return "LIMIT: out of free sheets.";
-      await setSheetExtras(id, { theme: p.partyTheme, decor: p.decor, title: p.title, styleId: style.id });
+      await setSheetExtras(id, { theme: dressTheme(p.partyTheme, { trim: pickTrim() }), decor: p.decor, title: p.title, styleId: style.id });
       const extras = st.photos.slice(1).map((ph) => ({ url: ph.url, who: ph.who }));
       if (extras.length) await setSheetRefs(id, { photos: extras, per: [p.hero.with, ...p.ideas.map((i) => i.with)] });
       void Promise.all([warmDecor(p.decor, p.partyTheme), p.title ? warmTitle(p.title, p.partyTheme) : null]).catch(() => {});

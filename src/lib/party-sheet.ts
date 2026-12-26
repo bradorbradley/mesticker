@@ -18,6 +18,7 @@ import { cutoutWhiteBackground } from "@/lib/cutout";
 import { generateScene, hasGemini, hasKey } from "@/lib/image-providers";
 import { drawIllustration } from "@/lib/generation";
 import { TAG_TEXT_MASK } from "@/lib/party-sheet-tag";
+import { trimSvg } from "@/lib/trims";
 import { decorIdeas, partyTheme, type PartyTheme, type RGB } from "@/lib/party-themes";
 
 export const PARTY_STICKERS = 12;
@@ -48,20 +49,8 @@ const svgPng = (svg: string) => sharp(Buffer.from(svg)).png().toBuffer();
 
 // ---------------------------------------------------------------- frame + tag
 
-/** The trim: thick rounded band with white dots, a thin inner line and a light one inside it. */
-export function partyFrame(theme: PartyTheme): Promise<Buffer> {
-  const { outer, inner, light, dot } = theme.frame;
-  const W = SHEET_W, H = SHEET_H;
-  const dots: string[] = [];
-  for (let x = 60; x < W - 40; x += 78) for (const cy of [19, H - 20]) dots.push(`<circle cx="${x}" cy="${cy}" r="6"/>`);
-  for (let y = 70; y < H - 50; y += 78) for (const cx of [19, W - 20]) dots.push(`<circle cx="${cx}" cy="${y}" r="6"/>`);
-  return svgPng(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
-    <rect x="19" y="19" width="${W - 38}" height="${H - 38}" rx="33" fill="none" stroke="${rgb(outer)}" stroke-width="26"/>
-    <rect x="34.5" y="34.5" width="${W - 69}" height="${H - 69}" rx="27.5" fill="none" stroke="${rgb(inner)}" stroke-width="5"/>
-    <rect x="41.5" y="41.5" width="${W - 83}" height="${H - 83}" rx="22.5" fill="none" stroke="${rgb(light)}" stroke-width="3"/>
-    <g fill="${rgb(dot)}">${dots.join("")}</g>
-  </svg>`);
-}
+/** The trim, full sheet size, in the theme's pattern and colours (trims.ts). */
+export const partyFrame = (theme: PartyTheme): Promise<Buffer> => svgPng(trimSvg(theme));
 
 /** The @mesticker.fun pill in the theme's colours, already with its white die-cut edge. */
 export async function partyTag(theme: PartyTheme): Promise<Buffer> {

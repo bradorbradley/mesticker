@@ -4,6 +4,8 @@
  * Client-safe (no sharp): the studio page lists these.
  */
 
+import { isTrim, TRIMS, type Trim } from "@/lib/trims";
+
 export type RGB = [number, number, number];
 
 export interface PartyTheme {
@@ -19,6 +21,12 @@ export interface PartyTheme {
   palette: string;
   /** the two corner decor stickers when the owner doesn't name their own */
   decor: [string, string];
+  /** the trim's pattern (trims.ts); none = the original dots */
+  trim?: Trim;
+  /** "logo" = the name in our logo's letters (the default for new sheets); "own" = drawn in `logo`'s style */
+  lettering?: "logo" | "own";
+  /** one of ours with another trim: whose corner art it shares */
+  from?: string;
 }
 
 export const PARTY_THEMES: PartyTheme[] = [
@@ -128,7 +136,7 @@ function hash(s: string) {
 }
 
 /** Check a made-up theme and fix its colours so the trim, its dots and the tag always read well when printed. */
-export function sceneTheme(t: { name?: unknown; logo?: unknown; palette?: unknown; decor?: unknown; frame?: Record<string, unknown>; tag?: Record<string, unknown> }): PartyTheme | null {
+export function sceneTheme(t: { trim?: unknown; lettering?: unknown; name?: unknown; logo?: unknown; palette?: unknown; decor?: unknown; frame?: Record<string, unknown>; tag?: Record<string, unknown> }): PartyTheme | null {
   const outer0 = toRgb(t.frame?.outer);
   const logo = words(t.logo, 220), palette = words(t.palette, 90);
   const decor = Array.isArray(t.decor) ? t.decor.map((d) => words(d, 90)).filter(Boolean) : [];
@@ -143,21 +151,35 @@ export function sceneTheme(t: { name?: unknown; logo?: unknown; palette?: unknow
   const text = contrast(text0, fill) >= 4.5 ? text0 : contrast(WHITE, fill) >= contrast(INK, fill) ? WHITE : INK;
   const rim = standOut(toRgb(t.tag?.rim) ?? inner, fill, 1.5);
   const body = { name: words(t.name, 40) || "Your scene", frame: { outer, inner, light, dot }, tag: { fill, rim, text }, logo, palette, decor: [decor[0], decor[1]] as [string, string] };
-  return { id: `scene-${hash(JSON.stringify(body))}`, ...body };
+  // no pattern asked for: one that depends on the theme, so sheets don't all get the same
+  const seed = hash(JSON.stringify(body));
+  const more = { trim: isTrim(t.trim) ? t.trim : TRIMS[parseInt(seed.slice(0, 6), 36) % TRIMS.length], lettering: t.lettering === "own" ? ("own" as const) : ("logo" as const) };
+  return { id: `scene-${hash(JSON.stringify({ ...body, ...more }))}`, ...body, ...more };
 }
 /** How a sheet's own theme is stored (studio_sheets.theme): JSON without the id, which comes from the content. */
-export const themeText = (t: PartyTheme) => JSON.stringify({ name: t.name, frame: t.frame, tag: t.tag, logo: t.logo, palette: t.palette, decor: t.decor });
+export const themeText = (t: PartyTheme) => JSON.stringify({ name: t.name, frame: t.frame, tag: t.tag, logo: t.logo, palette: t.palette, decor: t.decor, trim: t.trim, lettering: t.lettering, from: t.from });
 function parseTheme(json: string): PartyTheme | null {
   try {
     const t = JSON.parse(json) as PartyTheme;
     const rgbs = [t.frame?.outer, t.frame?.inner, t.frame?.light, t.frame?.dot, t.tag?.fill, t.tag?.rim, t.tag?.text];
     if (!rgbs.every(toRgb) || !t.logo || !t.palette || !(t.decor?.length >= 2)) return null;
-    return { ...t, id: `scene-${hash(json)}` };
+    return { ...t, trim: isTrim(t.trim) ? t.trim : undefined, id: `scene-${hash(json)}` };
   } catch {
     return null;
   }
 }
 export const isSceneTheme = (theme: string | null | undefined) => !!theme?.startsWith("{");
+
+/** One of our own themes with another trim (and colours from the photo), as stored on a sheet. */
+export function dressTheme(id: string, change: { trim: Trim; frame?: PartyTheme["frame"]; tag?: PartyTheme["tag"] }): string {
+  const t = partyTheme(id);
+  return themeText({ ...t, ...change, lettering: "logo", from: t.from ?? t.id });
+}
+/** A pattern at random, not one of `avoid` (their last sheets) when there's another. */
+export function pickTrim(from: readonly Trim[] = TRIMS, avoid: (Trim | undefined)[] = []): Trim {
+  const list = from.filter((t) => !avoid.includes(t)), all = list.length ? list : from.length ? from : TRIMS;
+  return all[Math.floor(Math.random() * all.length)];
+}
 
 /** The sheet's title by default: the people's names, from the project name ("Mom: Japan trip" → "Mom"). */
 export function defaultTitle(projectName: string): string {
