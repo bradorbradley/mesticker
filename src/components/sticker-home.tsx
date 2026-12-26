@@ -359,7 +359,7 @@ function StickerHomeScreen(p: Props) {
   const image = building ? null : cur?.sheetUrl ?? curParty?.url ?? null;
   const activePhoto = shown?.photoUrl ?? p.linkPhoto;
   /** the pictures for their sticker video, from the sheet they're on */
-  const clip: Clip | null = cur?.hero && cur.sheetUrl ? { photo: cur.photoUrl, hero: cur.hero, stickers: [cur.hero, ...cur.poses].filter((x): x is string => !!x), sheet: cur.sheetUrl, name: cur.title ?? first(name) } : null;
+  const clip: Clip | null = GUEST_VIDEO && cur?.hero && cur.sheetUrl ? { photo: cur.photoUrl, hero: cur.hero, stickers: [cur.hero, ...cur.poses].filter((x): x is string => !!x), sheet: cur.sheetUrl, name: cur.title ?? first(name) } : null;
   const freeGift = !!p.gift?.free && cur?.id === p.gift.sheetId;
   const madeAny = sheets.some((s) => s.look !== "gift");
   // the tab bar shows once they have something to look at
@@ -1480,6 +1480,8 @@ function PrintedBadge({ n }: { n: number }) {
 
 /** A sheet's versions, one per page like phone home screens: swipe, see which is in use, pick or delete. */
 /** A sheet sized so the whole thing fits on the phone screen at once (between the top bar and the tabs). */
+/** Guests making a video of their stickers: hidden for now (true brings back both places). */
+const GUEST_VIDEO: boolean = false;
 const SHEET_FIT: React.CSSProperties = { height: "min(calc(100svh - 196px), calc((min(100vw, 448px) - 40px) * 2010 / 1170))", aspectRatio: "1170 / 2010", maxWidth: "100%" };
 
 function VersionCarousel({ versions, current, drafts, onUse, onDelete, onZoom }: {
@@ -1648,17 +1650,25 @@ function BigCartoon({ src }: { src: string }) {
 
 function RevealCard({ photo, hero, big, flash, name, onName, onPlayed }: { photo: string; hero: string; big: boolean; /** the sheet is still filling in: comic outline on the yellow burst */ flash?: boolean; name: string; onName?: (t: string) => void; onPlayed: () => void }) {
   const [side, setSide] = useState(0);
+  const [tall, setTall] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setSide(Math.min(el.clientWidth, Math.round(window.innerHeight * 0.46)));
+    // as wide as the screen allows (a little past the page's margins) and portrait like the photo,
+    // as tall as what's below it allows
+    const measure = () => {
+      const w = el.clientWidth;
+      setSide(w);
+      // the new-sheet reveal has nothing to tap below it; an opened sheet has Buy now, kept above the tab bar
+      setTall(Math.round(Math.max(w * 0.95, Math.min(w * 1.2, big ? window.innerHeight * 0.64 : window.innerHeight - 350))));
+    };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, []);
+  }, [big]);
   return (
-    <section ref={box} className="relative pt-3" aria-label="Your cartoon">
+    <section ref={box} className="relative -mx-3 pt-3" aria-label="Your cartoon">
       {big && (
         <>
           <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={cn(DISPLAY, "!font-flash mb-3 text-center text-[27px] !font-normal leading-tight")}>
@@ -1684,7 +1694,7 @@ function RevealCard({ photo, hero, big, flash, name, onName, onPlayed }: { photo
           animate={{ scale: 1, rotate: 0, opacity: 1 }}
           transition={{ type: "spring", stiffness: 170, damping: 15 }}
         >
-          <ImageRevealSlider beforeSrc={small(photo, 800)} afterSrc={small(hero, 800)} altBefore="Photo" altAfter="Cartoon" height={side} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFFFFF" className={cn("border-[5px] [&_.text-xs]:whitespace-nowrap [&_.text-xs]:text-[13px]", flash ? "!rounded-[20px] border-ink !shadow-pop" : "!rounded-[28px] border-white !shadow-lift")} />
+          <ImageRevealSlider beforeSrc={small(photo, 800)} afterSrc={small(hero, 800)} altBefore="Photo" altAfter="Cartoon" height={tall} sweep={big} onLoaded={big ? onPlayed : undefined} noHint={!big} initial={big ? 1 : 55} afterBg="#FFFFFF" className={cn("border-[5px] [&_.text-xs]:whitespace-nowrap [&_.text-xs]:text-[13px]", flash ? "!rounded-[20px] border-ink !shadow-pop" : "!rounded-[28px] border-white !shadow-lift")} />
           {/* the camera flash, then the photo wipes to the cartoon */}
           {big && flash && <motion.div className="pointer-events-none fixed inset-0 z-20 bg-white" initial={{ opacity: 0.9 }} animate={{ opacity: 0 }} transition={{ duration: 0.25 }} />}
         </motion.div>
