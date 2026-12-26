@@ -2,11 +2,11 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { pageOwner } from "@/lib/studio-guest";
 import { addGuestPhoto, dropSheet, getStudioSheet, setSheetPose, guestPhotos, joinVersions, reserveSheet, setSheetHero, setSheetIdeas, sheetsLeft, studioOn, studioPhoto, studioSheets } from "@/lib/studio";
 import { DEFAULT_STYLE_ID, customLook, styleById, type CustomStyle } from "@/lib/sticker-styles";
-import { PARTY_THEMES, isSceneTheme } from "@/lib/party-themes";
-import { conceptFromPhoto } from "@/lib/scene-theme";
+import { PARTY_THEMES, isSceneTheme, partyTheme } from "@/lib/party-themes";
+import { conceptFromPhoto, quickTheme } from "@/lib/scene-theme";
 import { drawSticker, studioSource } from "@/lib/studio-draw";
 import { loggedInAccount } from "@/lib/account-link";
-import { signInPage, getStyle, markPrefetch, prefetchFailed, saveStyle, setSheetExtras, setStylePreview, sheetExtras } from "@/lib/me-account";
+import { signInPage, getStyle, markPrefetch, prefetchFailed, saveStyle, setSheetExtras, setStylePreview, sheetExtras, sheetsExtras } from "@/lib/me-account";
 import { drawPose, outfitLock } from "@/lib/sheet-poses";
 import { warmDecor, warmTitle } from "@/lib/party-studio";
 import { moderatePrompt } from "@/lib/moderation";
@@ -126,8 +126,10 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   const t0 = Date.now();
   // the sheet's concept from the photo (trim, lettering, corner stickers, poses that fit the scene). It takes a
   // few seconds longer than the rest, so the main sticker starts without it and only the poses wait for it
+  // the trims of their last sheets, so the next one looks different
+  const recent = kept ? [] : await studioSheets(o.ownerId, o.orderId).then((all) => sheetsExtras(all.slice(0, 4).map((s) => s.id))).then((m) => [...m.values()].map((x) => partyTheme(x.theme).trim)).catch(() => []);
   const scene = keepsClothes && !kept
-    ? Promise.race([conceptFromPhoto(source), new Promise<null>((r) => setTimeout(() => r(null), 12_000))])
+    ? Promise.race([conceptFromPhoto(source, undefined, recent), new Promise<null>((r) => setTimeout(() => r(null), 12_000))])
     : null;
   const [people, photoOutfit] = await Promise.all([
     countPeople(source).catch(() => 1),
@@ -136,6 +138,8 @@ async function draw(req: NextRequest): Promise<NextResponse> {
   const look = preset ? preset.prompt : customLook(custom!);
   let poses = kept && base!.ideas.length === 11 ? base!.ideas : preset ? preset.poses : custom!.poses.map((p) => `${p}. Full body, just the character and their props.`);
   let theme = kept?.theme ?? (preset ? preset.theme : custom!.partyTheme);
+  // styles with their own costume keep their colours, with a trim of their own
+  if (!kept && !scene) theme = await quickTheme(theme, null, recent);
   let decor = kept?.decor ?? (preset ? preset.decor : custom!.decor);
   const guest = o.guestId ? await getGuest(o.guestId).catch(() => null) : null;
   const title = (typeof b.title === "string" ? b.title.trim() : guest?.name?.split(" ")[0] ?? "").slice(0, 24) || null;
@@ -154,7 +158,7 @@ async function draw(req: NextRequest): Promise<NextResponse> {
       decor = c.decor;
       poses = [...c.poses.map((p) => `${p}. Full body, just the character and their props.`), ...poses].slice(0, 11);
       await setSheetIdeas(id, poses);
-    }
+    } else theme = await quickTheme(theme, source, recent);
     await setSheetExtras(id, { theme, decor });
     console.log(`[me/make] scene ${id} ${Date.now() - t0} ms:`, c ? c.theme.name : "none, using the style's own");
   }

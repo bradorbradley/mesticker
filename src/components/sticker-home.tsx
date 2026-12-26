@@ -22,6 +22,7 @@ import { takeSnap } from "@/lib/snap";
 import { lookName, track, trackRef, trackSheet } from "@/lib/track";
 import { WEAK, isOffline, loadImage, pause, post } from "@/lib/net";
 import { isSceneTheme, partyTheme } from "@/lib/party-themes";
+import { trimSvg } from "@/lib/trims";
 import { cn } from "@/lib/utils";
 
 export interface HomeSheet {
@@ -1698,15 +1699,16 @@ function RevealCard({ photo, hero, big, flash, name, onName, onPlayed }: { photo
 function SheetBuilding({ sheet, name, phase, error, weak, onRetry }: { sheet: HomeSheet; name: string; phase: Making["phase"]; error?: string; weak?: boolean; onRetry: () => void }) {
   const all = [sheet.hero, ...sheet.poses].slice(0, 12);
   const done = all.filter(Boolean).length;
-  const { frame, tag } = partyTheme(sheet.theme);
+  const theme = partyTheme(sheet.theme), { frame, tag } = theme;
   const css = (c: number[]) => `rgb(${c.join(",")})`;
   return (
     <div className="mx-auto w-full max-w-[340px]">
-      <div className="relative aspect-[1170/2010] w-full rounded-[22px] p-[3.5%] shadow-[6px_7px_0_#3A0A1E]" style={{ background: css(frame.outer) }}>
-        <div className="pointer-events-none absolute inset-[1.4%] rounded-[19px] border-[3px] border-dotted" style={{ borderColor: css(frame.dot) }} />
+      <div className="relative aspect-[1170/2010] w-full rounded-[22px] p-[3.5%] shadow-[6px_7px_0_#3A0A1E]" style={{ background: "#fff" }}>
+        {/* the sheet's real trim */}
+        <div className="pointer-events-none absolute inset-0" style={{ background: `url("data:image/svg+xml,${encodeURIComponent(trimSvg(theme))}") center / 100% 100%` }} />
         <div className="relative flex h-full flex-col rounded-[16px] bg-white px-[4%] pb-[4%] pt-[3%]">
           <div className="flex h-[12%] items-center justify-center">
-            <span className={cn(DISPLAY, "max-w-full truncate bg-gradient-to-b from-[#FF6BB5] to-pop bg-clip-text", name.length > 12 ? "text-[22px]" : "text-[34px]", "font-bold text-transparent [-webkit-text-stroke:1px_rgba(255,255,255,0.6)]")} style={isSceneTheme(sheet.theme) ? { backgroundImage: "none", backgroundColor: css(frame.outer) } : undefined}>{name || "Your name"}</span>
+            <span className={cn(DISPLAY, "!font-flash max-w-full truncate bg-gradient-to-b from-[#FF6BB5] to-pop bg-clip-text", name.length > 12 ? "text-[22px]" : "text-[34px]", "font-bold text-transparent [-webkit-text-stroke:1px_rgba(255,255,255,0.6)]")} style={isSceneTheme(sheet.theme) ? { backgroundImage: "none", backgroundColor: css(frame.outer) } : undefined}>{name || "Your name"}</span>
           </div>
           <div className="grid flex-1 grid-cols-3 grid-rows-4 gap-[2%]">
             {all.map((u, i) => (
