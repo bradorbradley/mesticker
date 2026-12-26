@@ -1656,16 +1656,17 @@ function RevealCard({ photo, hero, big, flash, name, onName, onPlayed }: { photo
     const el = box.current;
     if (!el) return;
     // as wide as the screen allows (a little past the page's margins) and portrait like the photo,
-    // but the start of what's below stays in sight
+    // as tall as what's below it allows
     const measure = () => {
       const w = el.clientWidth;
       setSide(w);
-      setTall(Math.round(Math.max(w * 0.8, Math.min(w * 1.2, window.innerHeight * 0.64))));
+      // the new-sheet reveal has nothing to tap below it; an opened sheet has Buy now, kept above the tab bar
+      setTall(Math.round(Math.max(w * 0.95, Math.min(w * 1.2, big ? window.innerHeight * 0.64 : window.innerHeight - 350))));
     };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, []);
+  }, [big]);
   return (
     <section ref={box} className="relative -mx-3 pt-3" aria-label="Your cartoon">
       {big && (
