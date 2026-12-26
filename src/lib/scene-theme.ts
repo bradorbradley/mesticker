@@ -2,7 +2,7 @@ import { openai } from "@/lib/ai";
 import sharp from "sharp";
 import { loadImageBuffer } from "@/lib/sheet-render";
 import { dressTheme, pickTrim, sceneTheme, themeText, type PartyTheme, type RGB } from "@/lib/party-themes";
-import { greyish, hex, hueGap, hueOf, photoColours, type PhotoColour } from "@/lib/photo-colors";
+import { NO_PALETTE, greyish, hex, hueGap, hueOf, photoColours, type PhotoPalette } from "@/lib/photo-colors";
 import { TRIMS, TRIM_GUIDE, isTrim, type Trim } from "@/lib/trims";
 import { moderatePrompt, nameIn } from "@/lib/moderation";
 
@@ -26,12 +26,12 @@ const MOODS = [
   "rainy-day cozy: slate blue, butter yellow and cream",
 ];
 
-const system = (from: "photo" | "words", poses: boolean, colours: PhotoColour[]) => `You are the star art director at MeSticker. You design printed sheets of 12 cartoon stickers that make people scream "that's SO us!". ${from === "photo" ? "Design one for everyone in this photo: look at WHERE they are, what they wear, hold and are doing, and the occasion. Be a detective about the setting: name the most specific place or moment the OBJECTS and clothes point to (a chef's jacket + chopsticks + a wooden counter = a sushi bar; matching team jerseys = game day; tuxedo + corsage = a wedding), then commit to it 100%." : "The guest told you the theme they want in words. Commit to it 100%."}
+const system = (from: "photo" | "words", poses: boolean, { strong: colours }: PhotoPalette) => `You are the star art director at MeSticker. You design printed sheets of 12 cartoon stickers that make people scream "that's SO us!". ${from === "photo" ? "Design one for everyone in this photo: look at WHERE they are, what they wear, hold and are doing, and the occasion. Be a detective about the setting: name the most specific place or moment the OBJECTS and clothes point to (a chef's jacket + chopsticks + a wooden counter = a sushi bar; matching team jerseys = game day; tuxedo + corsage = a wedding), then commit to it 100%." : "The guest told you the theme they want in words. Commit to it 100%."}
 ${from === "photo" ? `Base the theme ONLY on the place, decor, objects, food, clothing, activity and event you can see. NEVER base it on anyone's ethnicity, nationality, skin, face, hair, age, gender or body, and never guess from how someone looks. If nothing suggests a real setting (a plain selfie, a car, a wall, someone just smiling), don't invent a bland one like "evening glow": use this mood instead and make it playful: MOOD.
 ` : ""}Never name a brand, restaurant, team, franchise, character, celebrity or trademark. Family-friendly and kind: no alcohol, smoking or drugs if anyone could be under 21, no weapons (a chef's knife with food is fine), nothing that mocks a culture.
 Reply with compact JSON only, in this order:
 {"setting":"the specific place and moment, under 12 words","name":"2-3 word theme name","outer":"#hex","inner":"#hex","light":"#hex","dot":"#hex","tag_fill":"#hex","tag_rim":"#hex","tag_text":"#hex","trims":["...","...","..."],${from === "words" ? `"own_lettering":false,` : ""}"logo":"...","palette":"...","decor":["...","..."]${poses ? `,"poses":["...", 11 in total]` : ""}}
-- Colours: ${colours.length ? `they come from THIS photo, so the sheet looks made for it. Its strong colours, measured, biggest first: ${colours.map((c) => `${hex(c.rgb)} (${Math.max(1, Math.round(c.share * 100))}%)`).join(", ")}. outer and inner are two of these (prefer the clothes and the things that stand out over a plain wall), made richer if needed; add only white, black or gold to them. The theme's mood never replaces them.` : "the bold signature colours people instantly connect with that setting (sushi bar: lacquer red, ink black, gold; beach: aqua, coral, sand; ski lodge: ice blue, pine, red)."} outer = the thick trim, saturated and medium-dark; inner = a thin accent line that pops on it; light = a pale tint; dot = small high-contrast dots on the trim. Avoid brown, beige, grey and purple trims unless ${colours.length ? "that is what the photo is full of" : "the setting demands them"}.
+- Colours: ${colours.length ? `they come from THIS photo, so the sheet looks made for it. Its strong colours, measured, biggest first: ${colours.map((c) => `${hex(c.rgb)} (${Math.max(1, Math.round(c.share * 100))}%)`).join(", ")}. outer and inner are two of these (prefer the clothes and the things that stand out over a plain wall), or another colour you clearly see on clothes or things, always made bold and saturated for print (a faded sage hoodie becomes a rich green); add only white, black or gold to them. The theme's mood never replaces them.` : "the bold signature colours people instantly connect with that setting (sushi bar: lacquer red, ink black, gold; beach: aqua, coral, sand; ski lodge: ice blue, pine, red)."} outer = the thick trim, saturated and medium-dark; inner = a thin accent line that pops on it; light = a pale tint; dot = small high-contrast dots on the trim. Avoid brown, beige, grey and purple trims unless ${colours.length ? "that is what the photo is full of" : "the setting demands them"}.
 - trims: the 3 border patterns that suit it best, different in character, from: ${TRIM_GUIDE}.${from === "words" ? " If they ask for a certain pattern, give only that one." : " Don't default to dots or stars."}${from === "words" ? "\n- own_lettering: true only if they ask for a certain style of letters or font for the name." : ""}
 - tag_*: a small pill label, easy to read.
 - logo: how a name would be lettered (under 25 words): letter style, colours and one small ornament from the setting. Describe the style only; never include words to write. Real Latin letters, bold and easy to read.
@@ -43,19 +43,19 @@ Reply with compact JSON only, in this order:
 const isStr = (x: unknown): x is string => typeof x === "string" && !!x.trim();
 
 /** Hold the trim to the photo: a colour that isn't in it becomes the closest one that is. */
-function toPhoto(c: unknown, colours: PhotoColour[], not?: unknown): unknown {
+function toPhoto(c: unknown, { strong: colours, has }: PhotoPalette, not?: unknown): unknown {
   const m = typeof c === "string" ? c.trim().match(/^#?([0-9a-f]{6})$/i) : null;
   if (!m || !colours.length) return c;
   const v = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) as RGB;
   if (greyish(v) && not) return c; // a black, white or grey accent is fine
-  if (!greyish(v) && colours.some((p) => hueGap(hueOf(p.rgb), hueOf(v)) <= 28)) return c;
+  if (!greyish(v) && has(hueOf(v))) return c;
   const free = colours.filter((p) => hex(p.rgb) !== not);
   if (!free.length) return c;
   return hex((greyish(v) ? free[0] : [...free].sort((a, b) => hueGap(hueOf(a.rgb), hueOf(v)) - hueGap(hueOf(b.rgb), hueOf(v)))[0]).rgb);
 }
 
-async function design(from: "photo" | "words", input: string, opts: { poses: boolean; model?: string; colours?: PhotoColour[]; avoid?: (Trim | undefined)[] }): Promise<SceneConcept | null> {
-  const colours = opts.colours ?? [];
+async function design(from: "photo" | "words", input: string, opts: { poses: boolean; model?: string; colours?: PhotoPalette; avoid?: (Trim | undefined)[] }): Promise<SceneConcept | null> {
+  const colours = opts.colours ?? NO_PALETTE;
   const r = await openai.chat.completions.create({
     model: opts.model || MODEL,
     max_tokens: opts.poses ? 900 : 400,
@@ -85,7 +85,7 @@ async function design(from: "photo" | "words", input: string, opts: { poses: boo
 
 /** No concept in time: the style's own theme, in the photo's colours when it has strong ones, with a fresh trim. */
 export async function quickTheme(id: string, photo: string | null, avoid: (Trim | undefined)[] = []): Promise<string> {
-  const c = photo ? await loadImageBuffer(photo).then((b) => photoColours(b)).catch(() => []) : [];
+  const { strong: c } = photo ? await loadImageBuffer(photo).then((b) => photoColours(b)).catch(() => NO_PALETTE) : NO_PALETTE;
   const trim = pickTrim(TRIMS, avoid);
   if (!c.length) return dressTheme(id, { trim });
   const made = sceneTheme({ logo: "bubble letters", palette: "photo", decor: ["a", "b"], frame: { outer: c[0].rgb, inner: c[1]?.rgb ?? [255, 200, 40], light: undefined, dot: [255, 255, 255] }, tag: {} });
@@ -103,7 +103,7 @@ async function lookAt(photo: string): Promise<string> {
 /** The sheet concept for a photo (data URL or link), or null (then the style's own trim and poses are used). */
 export async function conceptFromPhoto(photo: string, model?: string, avoid: (Trim | undefined)[] = []): Promise<SceneConcept | null> {
   try {
-    const [view, colours] = await Promise.all([lookAt(photo), loadImageBuffer(photo).then((b) => photoColours(b)).catch(() => [])]);
+    const [view, colours] = await Promise.all([lookAt(photo), loadImageBuffer(photo).then((b) => photoColours(b)).catch(() => NO_PALETTE)]);
     const c = await design("photo", view, { poses: true, model, colours, avoid });
     return c && c.poses.length >= 8 ? c : null;
   } catch (e) {

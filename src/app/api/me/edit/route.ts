@@ -1,3 +1,4 @@
+import { partyTheme, themeText } from "@/lib/party-themes";
 import { NextRequest, NextResponse } from "next/server";
 import { linkOwner } from "@/lib/studio-guest";
 import { LIMITS_ON, cloneAsVersion, getStudioSheet, setSheetHidden, setSheetHero, setSheetIdeas, setSheetLookPhoto, sheetById, sheetsLeft, studioOn } from "@/lib/studio";
@@ -56,7 +57,9 @@ export async function POST(req: NextRequest) {
   const newStyle = plan.style && plan.style !== base.look ? plan.style : null;
   const restyle = plan.restyle || (newStyle || (plan.outfit && !plan.changes.length) ? plan.outfit || "same moment" : null);
   const titleAsked = (typeof plan.title === "string" && plan.title.trim()) || /\b(no|remove|without|delete|drop)\b.{0,12}\b(name|title)\b/i.test(text);
-  if (!plan.changes.length && !titleAsked && !restyle && !plan.theme) return NextResponse.json({ error: "Not sure what to change. Try e.g. \"swap sticker 6 for her surfing\"." }, { status: 400 });
+  // "make the font like the mesticker logo": sheets from before that lettering switch to it
+  const logoFont = /\b(font|letter\w*)\b/i.test(text) && /\b(me ?sticker|logo)\b/i.test(text);
+  if (!plan.changes.length && !titleAsked && !restyle && !plan.theme && !logoFont) return NextResponse.json({ error: "Not sure what to change. Try e.g. \"swap sticker 6 for her surfing\"." }, { status: 400 });
 
   // a new theme: trim, title lettering and corner stickers (and fresh poses when every sticker changes too)
   const words = `${plan.theme}. Their words: "${text}"`;
@@ -86,6 +89,7 @@ export async function POST(req: NextRequest) {
     }
     // the old trim is dropped, so the draft is laid out in the new one
     if (concept) await setSheetExtras(id, { theme: concept.stored, decor: concept.decor, frame: null });
+    if (!concept && logoFont && x.theme) await setSheetExtras(id, { theme: themeText({ ...partyTheme(x.theme), lettering: "logo" }) });
     // a new name only when they asked for one (the model's null means "unchanged" unless they asked to remove it)
     const newTitle = typeof plan.title === "string" ? plan.title.trim().slice(0, 24) : "";
     if (newTitle) await setSheetExtras(id, { title: newTitle });
